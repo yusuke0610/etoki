@@ -46,7 +46,7 @@ React フロントエンドからなる、単一ユーザー向けのローカ�
 | `.claude/skills/rv/`               | 実装後のセルフレビュー（`/rv`）                                        |
 | `.claude/skills/mutate/`           | 守りを壊してテストが落ちるかを確かめる（`/mutate`）                    |
 | `.claude/skills/pr-review/`        | PR に付いたレビュー指摘への対応                                        |
-| `.claude/skills/pr-watch/`         | full review の枠・依頼・待ち・0 件の判定（`/pr-watch`）                |
+| `.claude/skills/pr-watch/`         | full review の枠・依頼・待ち・決着の判定（`/pr-watch`）                |
 | `.claude/skills/land/`             | マージの条件の判定、マージ順の表、マージと後続（`/land`）              |
 | `.claude/skills/sync-prs/`         | main が進んだあと、取り込みが要る PR だけを追従させる（`/sync-prs`）   |
 | `.claude/skills/triage/`           | 閉じられる issue と着手できる issue の振り分け（`/triage`）            |
@@ -218,19 +218,18 @@ frame と中身を同時に作るなら帰属を推測する場面は無い、�
 MCP のトークンの持ち主の 3 箇所で照らす。照らす場所を認証基盤のアダプタに
 移さないこと（セッションとトークンが照らされなくなる）。
 
-GitHub App を設定するとログインを要求する（ADR 0015）。継ぎ目は **3 つに割って
-ある**。1 つにまとめないこと。まとめると「GitHub 以外を差せる」と言いながら
-GitHub の形しか差せなくなる。
+GitHub App を設定するとログインを要求する（ADR 0015）。**ログインは誰であるかを
+決めるだけで、GitHub は認証の有無によらず PAT 1 本で叩く**（ADR 0106）。ログインで
+受け取った GitHub のトークンは、誰であるかを確かめたら捨てる。**保存も更新も
+しない。** 利用者ごとのトークンに戻すなら ADR 0106 の判断ごと見直す。
 
-| 差し替える対象                  | 継ぎ目                   |
-| ------------------------------- | ------------------------ |
-| 誰であるかを決める基盤          | `port.IdentityProvider`  |
-| GitHub を叩くトークンの出どころ | `port.GitHubTokenSource` |
-| セッションの置き場所            | `port.SessionRepository` |
+| 差し替える対象         | 継ぎ目                   |
+| ---------------------- | ------------------------ |
+| 誰であるかを決める基盤 | `port.IdentityProvider`  |
+| セッションの置き場所   | `port.SessionRepository` |
 
 - **利用者は `context.Context` で運ぶ。** 出入口は `port.ContextWithUserID` /
-  `port.UserIDFromContext`。`port/` に置いてあるのは、外部リポジトリが
-  `GitHubTokenSource` を自前実装するときに読む必要があるため。
+  `port.UserIDFromContext`。読むのはボードの認可と LLM の上限。
 - **MCP の入口（`/mcp`）は、認証ありの構成では etoki が発行したトークンでだけ
   通す**（ADR 0076）。etoki が認可サーバーになり、「誰であるか」は既存のログイン
   （`port.IdentityProvider`）で決め、利用者は同じく `port.ContextWithUserID` で運ぶ。
@@ -240,14 +239,9 @@ GitHub の形しか差せなくなる。
 
 配線（`cmd/etoki`）の約束:
 
-- **`Authenticator` は 1 つだけ作る。** GitHub クライアントの `TokenSource` と
-  `etoki.Options.Auth` に同じものを渡す。2 つ作るとトークン更新の直列化が効かず、
-  GitHub が使い捨てにした refresh token を掴む。
-- **リポジトリ一覧は `github.Config.Mode` で分岐する。** GitHub App では
-  インストール経由の REST、PAT では GraphQL。「使えるリポジトリ」の定義が
-  GitHub 側で違うため。判断するのは `cmd/etoki` だけ。
-- **OAuth を設定したら PAT は無視する。** フォールバックにすると作成の主体が
-  リクエストごとに変わり、誰が作ったのか追えなくなる。
+- **GitHub クライアントは `ETOKI_GITHUB_TOKEN` だけで組み立てる。** 認証の設定を
+  見て分岐しない。作成先の候補は PAT の持ち主が見えるリポジトリ（GraphQL）の
+  1 本で、App のインストール経由の経路は持たない（ADR 0106）。
 
 ボードの持ち主と権限は `internal/CLAUDE.md`。Gin ハンドラと MCP の入口の約束、
 Origin 検証は `.claude/rules/http-handlers.md`。
@@ -298,8 +292,10 @@ Origin 検証は `.claude/rules/http-handlers.md`。
   日本語で「なぜそうしたか」。常に緑のコミットにする。
 - **PR 本文は `.github/pull_request_template.md` の見出しに沿って埋める。**
   該当しない節は消す。各節に何を書くかは `CONTRIBUTING.md`。
-- **マージしてよいのは、最新の head に対する full review で指摘が 0 件だった PR
-  だけ。** それ以外は仕上げてユーザーに渡す。条件は `CONTRIBUTING.md`。
+- **マージの条件は変更の重さで分ける。** 軽い（文書・規約・テストだけ・
+  Dependabot の依存の更新だけ）は CI が緑、ふつうは full review の指摘が決着して CI が緑なら、
+  Claude がマージする。重い（GitHub への書き込み・マイグレーション・認証）は
+  仕上げてユーザーに渡す。条件は `CONTRIBUTING.md`。
 
 ## 実装の進め方
 
@@ -328,8 +324,8 @@ Origin 検証は `.claude/rules/http-handlers.md`。
 
 | やること                                | スキル       |
 | --------------------------------------- | ------------ |
-| 枠・依頼・待ちを回し、0 件かを判定する  | `/pr-watch`  |
-| 付いた指摘を、なくなるまで決着させる    | `/pr-review` |
+| 枠・依頼・待ちを回し、決着したかを判定  | `/pr-watch`  |
+| 付いた指摘を全部決着させ、まとめを書く  | `/pr-review` |
 | マージしてよいかを確かめ、マージする    | `/land`      |
 | main が進んだあと、開いている PR を追従 | `/sync-prs`  |
 
