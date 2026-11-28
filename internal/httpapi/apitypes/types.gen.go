@@ -1151,6 +1151,15 @@ type Granularity string
 type HealthResponse struct {
 	// Status Example: ok
 	Status string `json:"status"`
+
+	// Version 動いている etoki の版（ADR 0109）。make がビルド時に
+	// `git describe --tags --always --dirty` で埋める（タグは打たないので、
+	// ふつうはコミットの短い SHA）。埋めずに作ったものは、Go がビルド時に
+	// 埋めた値か `(devel)` を返す。
+	//
+	//
+	// Example: 64344ad
+	Version string `json:"version"`
 }
 
 // InterpretRequest 解釈のリクエストボディ。テキストは保存済みシーンから取るので、ここには

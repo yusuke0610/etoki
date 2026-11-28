@@ -53,7 +53,14 @@ etoki は 1 人専用のツールで、クラウドに載せて使います
 - **画面も etoki に配らせる。** `ETOKI_WEB_DIR` にビルドした成果物を渡します
   （[dev サーバーを使わずに動かす](#dev-サーバーを使わずに動かす)）。
 
-コンテナイメージは、まだこのリポジトリで作っていません。
+**イメージは main に入るたびに作ります**
+（[ADR 0109](docs/adr/0109-container-image-on-main.md)）。
+`ghcr.io/yusuke0610/etoki:<コミットの短い SHA>`（linux/amd64）で、`latest` は
+付けません。中では `0.0.0.0:8080` で待ち受け（`ETOKI_ADDR`）、DB は
+`/var/lib/etoki/etoki.db` に置き（`ETOKI_DB_PATH`）、同梱した画面を配ります
+（`ETOKI_WEB_DIR`）。ループバックの外で待ち受けるので、上の認証の設定が要ります。
+動いている版は `etoki version` か `/healthz` の `version` で確かめられます。
+手元で組むなら `make image`（ホストの docker を使う）です。
 
 ## 開発
 
