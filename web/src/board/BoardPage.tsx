@@ -245,7 +245,10 @@ export function BoardPage({
     useAnnotationDetail(annotations);
   // 作成先の Project に書けるかどうか（`useProjectAccess`）。表示用で、判定には
   // 使わない（ADR 0017）。
-  const projectAccess = useProjectAccess(board.id);
+  // 確かめるまでは null。画面の判断（作成の帯・下の帯の「書けません」）は
+  // unknown と同じに扱い、確かめ終えたかは下の帯の印にだけ出す。
+  const checkedAccess = useProjectAccess(board.id);
+  const projectAccess = checkedAccess ?? "unknown";
   // ボードそのものの管理（`useBoardManagement`）。改名・削除・作成先の名前の
   // 取り直しは互いに関わらないので、フックも分けてある。
   const {
@@ -597,6 +600,7 @@ export function BoardPage({
         linkHref={linkHref}
         linkExact={linkExact}
         projectAccess={projectAccess}
+        projectAccessChecked={checkedAccess !== null}
         targetLocked={board.targetLocked}
         sceneBytes={sceneBytes}
       />
@@ -607,6 +611,7 @@ export function BoardPage({
       board.targetLocked,
       targetLabel,
       projectAccess,
+      checkedAccess,
       linkHref,
       linkExact,
       sceneBytes,

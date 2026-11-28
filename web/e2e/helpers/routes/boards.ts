@@ -287,8 +287,20 @@ export async function installBoardRoutes(page: Page, mock: ApiMock): Promise<voi
         return;
       }
 
+      // サーバーは、無いボードにもメンバーでないボードにも 404 を返す
+      // （ErrBoardNotFound）。ここで owner を補うと、違う ID で権限を引く画面の
+      // 誤りを E2E が見逃す。
+      const detail = mock.details[id];
+      if (!detail) {
+        await json(route, 404, {
+          code: "not_found",
+          error: "not found",
+        } satisfies ErrorResponse);
+        return;
+      }
+
       await json(route, 200, {
-        role: mock.details[id]?.role ?? "owner",
+        role: detail.role,
         projectAccess: "unknown",
       } satisfies BoardAccess);
     },

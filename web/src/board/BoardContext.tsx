@@ -11,6 +11,8 @@ type Props = {
   /** 開く先が Project 本体か（false ならリポジトリの Projects 一覧）。 */
   linkExact: boolean;
   projectAccess: ProjectAccess;
+  /** 作成先の Project に書けるかを確かめ終えたか（`useProjectAccess`）。 */
+  projectAccessChecked: boolean;
   targetLocked: boolean;
   /** いまのシーンのバイト数。まだ測っていなければ null。 */
   sceneBytes: number | null;
@@ -29,11 +31,18 @@ export function BoardContext({
   linkHref,
   linkExact,
   projectAccess,
+  projectAccessChecked,
   targetLocked,
   sceneBytes,
 }: Props) {
   return (
-    <div className="board-context etoki-ui">
+    // 確かめ終えたかは印にだけ出す（`data-project-access`）。帯は allowed と
+    // unknown のとき何も出さないので、印が無いと「書けません」が出ていないことを
+    // 確かめ終える前の画面で見てしまう（`web/e2e/projectAccess.spec.ts`）。
+    <div
+      className="board-context etoki-ui"
+      data-project-access={projectAccessChecked ? projectAccess : "checking"}
+    >
       {/*
         どこに作られるのかは、作る直前ではなく常に見えている必要がある。
         作った draft issue は取り消せない（ADR 0009）。
