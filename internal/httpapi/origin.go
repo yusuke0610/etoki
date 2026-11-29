@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -57,7 +58,14 @@ func newOriginGuard(allowed []string, hint string) originGuard {
 		// オリジンから host[:port] を取り出しておく。利用者に 2 つの環境変数を
 		// 書き分けさせると、片方だけ足して 403 のままになる。
 		if u, err := url.Parse(origin); err == nil && u.Host != "" {
-			g.hosts[strings.ToLower(u.Host)] = struct{}{}
+			host := strings.ToLower(u.Host)
+			g.hosts[host] = struct{}{}
+			// オリジンは既定のポートを落として揃えてあるが、Host ヘッダは
+			// etoki.example:443 のように既定のポートを付けて届くこともある。
+			// 同じオリジンなので、付いた形も許す。
+			if u.Port() == "" {
+				g.hosts[host+":"+defaultPorts[u.Scheme]] = struct{}{}
+			}
 		}
 	}
 
@@ -113,6 +121,12 @@ func ParseOrigin(raw string) (string, error) {
 		}
 		return "", fmt.Errorf("origin is not a URL: %w", err)
 	}
+	// "https:user:secret@etoki.example" のように // の無い形は、残りが丸ごと
+	// Opaque に入る。資格情報も User ではなくそこに入り、Redacted は伏せないので、
+	// 値を載せずに弾く（下の検査はどれも Redacted を載せる）。
+	if u.Opaque != "" {
+		return "", errors.New("origin must be written as scheme://host[:port]")
+	}
 
 	// スキームは url.Parse が小文字に揃えて返す（"HTTPS://…" は "https"）。
 	// ホストは揃えないので、下で揃える。
@@ -129,6 +143,13 @@ func ParseOrigin(raw string) (string, error) {
 	}
 	if strings.HasSuffix(u.Host, ":") {
 		return "", fmt.Errorf("origin %q: port is empty", u.Redacted())
+	}
+	// url.Parse はポートが数字だけかしか見ないので、:65536 も通す。ブラウザは
+	// その URL を開けないので、書き損じとして弾く。
+	if port := u.Port(); port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return "", fmt.Errorf("origin %q: port is out of range", u.Redacted())
+		}
 	}
 	if u.Path != "" && u.Path != "/" {
 		return "", fmt.Errorf("origin %q: path is not allowed", u.Redacted())

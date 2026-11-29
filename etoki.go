@@ -223,8 +223,9 @@ type Options struct {
 	// AllowedOrigins はループバックと PublicURL のほかに追加で許すオリジン。任意。
 	//
 	// ブラウザ由来の cross-site リクエストは既定で弾く（ADR 0013）。ループバックは
-	// 常に許し、PublicURL のオリジンも許すので、ふつうは空でよい。別のドメイン
-	// からも開くときだけ足す。**1 つでもオリジンの形でなければ New が落ちる**
+	// 常に許し、PublicURL のオリジンも許すので、ふつうは空でよい。PublicURL と別の
+	// オリジン（スキーム・ホスト・ポートのどれかが違う URL）からも開くときだけ
+	// 足す。**1 つでもオリジンの形でなければ New が落ちる**
 	// （httpapi.ParseOrigin、#507）。黙って捨てると、全部 403 になってから気づく。
 	AllowedOrigins []string
 

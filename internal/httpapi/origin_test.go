@@ -271,6 +271,28 @@ func TestOriginGuard_ConfiguredOriginWithDefaultPortMatchesBrowser(t *testing.T)
 	}
 }
 
+// 既定のポートを付けた Host も、同じオリジンとして許す。オリジンは揃えて既定の
+// ポートを落とすが、Host ヘッダは :443 を付けて届くこともある。**設定がどちらの
+// 書き方でも同じに扱う。** 既定でないポートと、ほかのスキームの既定のポート
+// （https に対する :80）は別のオリジンなので通さない。
+func TestOriginGuard_AllowsHostWithDefaultPort(t *testing.T) {
+	t.Parallel()
+
+	for _, allowed := range []string{"https://etoki.example", "https://etoki.example:443"} {
+		r := newGuardedRouter(t, allowed)
+		for host, want := range map[string]int{
+			"etoki.example":      http.StatusOK,
+			"etoki.example:443":  http.StatusOK,
+			"etoki.example:8443": http.StatusForbidden,
+			"etoki.example:80":   http.StatusForbidden,
+		} {
+			if rec := request(t, r, http.MethodGet, "/healthz", host, nil, ""); rec.Code != want {
+				t.Errorf("許すオリジン %q、Host %q: status = %d, want %d", allowed, host, rec.Code, want)
+			}
+		}
+	}
+}
+
 // 設定に書かれたオリジンは、オリジンの形だけを通し、揃えて返す（#507）。
 //
 // **通す側は揃えた値まで見る。** 弾かないだけの実装（受け取ったまま返す）は
@@ -280,13 +302,14 @@ func TestParseOrigin(t *testing.T) {
 	t.Parallel()
 
 	valid := map[string]string{
-		"https://etoki.example":      "https://etoki.example",
-		"HTTPS://Etoki.Example":      "https://etoki.example",
-		"https://etoki.example/":     "https://etoki.example",
-		"https://etoki.example:443":  "https://etoki.example",
-		"http://127.0.0.1:80":        "http://127.0.0.1",
-		"http://127.0.0.1:5173":      "http://127.0.0.1:5173",
-		"https://etoki.example:8443": "https://etoki.example:8443",
+		"https://etoki.example":       "https://etoki.example",
+		"HTTPS://Etoki.Example":       "https://etoki.example",
+		"https://etoki.example/":      "https://etoki.example",
+		"https://etoki.example:443":   "https://etoki.example",
+		"http://127.0.0.1:80":         "http://127.0.0.1",
+		"http://127.0.0.1:5173":       "http://127.0.0.1:5173",
+		"https://etoki.example:8443":  "https://etoki.example:8443",
+		"https://etoki.example:65535": "https://etoki.example:65535",
 		// 既定でないポートは揃えない。https の :80 は既定ではない。
 		"https://etoki.example:80": "https://etoki.example:80",
 		"https://[::1]:443":        "https://[::1]",
@@ -314,8 +337,10 @@ func TestParseOrigin(t *testing.T) {
 		"ftp://etoki.example":               "scheme must be http or https",
 		"://etoki.example":                  "not a URL",
 		"https://":                          "host is missing",
-		"https:etoki.example":               "host is missing",
+		"https:etoki.example":               "must be written as scheme://host[:port]",
 		"https://etoki.example:":            "port is empty",
+		"https://etoki.example:65536":       "port is out of range",
+		"https://etoki.example:0":           "port is out of range",
 		"https://etoki.example/app":         "path is not allowed",
 		"https://etoki.example?x=1":         "query and fragment are not allowed",
 		"https://etoki.example?":            "query and fragment are not allowed",
@@ -324,6 +349,8 @@ func TestParseOrigin(t *testing.T) {
 		"https://user:secret@etoki.example": "credentials are not allowed",
 		// 読む前に弾く経路でも、値をそのまま載せて秘密を出さない。
 		" https://user:secret@etoki.example": "surrounding spaces",
+		// // が無いと資格情報が Opaque に入り、Redacted では伏せられない。
+		"https:user:secret@etoki.example": "must be written as scheme://host[:port]",
 	}
 	for raw, want := range invalid {
 		t.Run("弾く/"+raw, func(t *testing.T) {
