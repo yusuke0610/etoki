@@ -11,10 +11,14 @@ import {
 import { BOARD_ID, BOARD_NAME, baseMock } from "./helpers/fixtures";
 
 type SavedElement = {
+  id: string;
   type: string;
   isDeleted?: boolean;
   groupIds?: string[];
   customData?: Record<string, unknown>;
+  backgroundColor?: string;
+  containerId?: string | null;
+  text?: string;
 };
 
 /** 保存して、送られたシーンの要素を返す。消した要素は数えない。 */
@@ -50,6 +54,41 @@ test.describe("表", () => {
     // 手で描いた矩形と区別しない。印も frame も付けない。
     expect(cells.some((el) => el.customData !== undefined)).toBe(false);
     expect(elements.filter((el) => el.type === "frame")).toHaveLength(3);
+    // 地は塗らない。見えている範囲の中央にある付箋の文字を隠さない（#454）。
+    expect(new Set(cells.map((el) => el.backgroundColor))).toEqual(
+      new Set(["transparent"]),
+    );
+  });
+
+  // 地を透明にしても、セルに文字を書けることは変わらない（#454）。Excalidraw は
+  // 透明な矩形の中を押しても選ばないので、文字をセルに入れるのは中央付近の
+  // ダブルクリック。人が既定のまま描いた矩形と同じ振る舞い。
+  //
+  // 切れると: セルの中央をダブルクリックしても、セルに属さない文字になる。表を
+  // 動かしても文字が付いてこない。
+  test("置いた表のセルの中央をダブルクリックすると、そのセルの文字になる", async ({
+    page,
+  }) => {
+    const mock = await installApi(page, baseMock());
+    await page.goto("/");
+    await openBoard(page, BOARD_NAME);
+
+    await placeTable(page);
+    // 表は見えている範囲の中央に置かれるので、真ん中のセルの中央はキャンバスの
+    // 中央にある。1 回目で group の中に入り（セル 1 枚を選ぶ）、2 回目で書き始める。
+    const canvas = await page.locator(".excalidraw canvas").first().boundingBox();
+    if (!canvas) throw new Error("キャンバスが表示されていない");
+    const center = { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height / 2 };
+    await page.mouse.dblclick(center.x, center.y);
+    await page.mouse.dblclick(center.x, center.y);
+    await page.keyboard.type("セル");
+    await page.keyboard.press("Escape");
+
+    const elements = await saveAndRead(page, mock);
+    const text = elements.find((el) => el.type === "text" && el.text === "セル");
+    const cell = elements.find((el) => el.id === text?.containerId);
+    expect(cell?.type).toBe("rectangle");
+    expect(cell?.groupIds).toHaveLength(1);
   });
 
   // 置いた直後は group ごと選ばれている。9 枚とも消えるなら、そう選ばれている。
