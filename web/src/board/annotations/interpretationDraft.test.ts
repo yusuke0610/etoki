@@ -236,7 +236,15 @@ describe("blockingReasons", () => {
   it("1 件も選ばれていなければ止める", () => {
     const draft: Draft = { ...createDraft(sample()), items: [] };
 
-    expect(blockingReasons(draft, "")).toHaveLength(1);
+    expect(blockingReasons(draft, "")).toEqual(["作るものが 1 件も選ばれていません。"]);
+  });
+
+  // まだ何も送っていない下書きで全部外したときは、選んでいないことを言う。送り
+  // 終えたと言うと、作っていないのに作ったと読む。
+  it("何も送らずに全部外したなら、送り終えたとは言わない", () => {
+    const draft = toggleItem(toggleItem(createDraft(sample()), "e1"), "i3");
+
+    expect(blockingReasons(draft, "")).toEqual(["作るものが 1 件も選ばれていません。"]);
   });
 
   // サーバーは空白のみの title も弾く。
@@ -608,13 +616,73 @@ describe("markCreated", () => {
     expect(selectedIds(draft)).toEqual(["i2", "i3"]);
   });
 
-  it("全部作れたら、作るものが 1 件も選ばれていない理由で止まる", () => {
+  // 送り終えた下書きに「選ばれていません」と言うと、失敗の言い方に読めて押し直し
+  // たくなる（#513）。**粒度 epic の理由も重ねない。** 「epic を選んでください」は、
+  // 作った epic を選び直して書き換えさせる案内になる。
+  it("全部作れたら、送り終えたことだけを理由にして止まる", () => {
     const draft = markCreated(
       createDraft(sample()),
       ["e1", "i1", "i2", "i3"].map((id) => created(id, `PVTI_${id}`)),
     );
 
-    expect(blockingReasons(draft, "")).toContain("作るものが 1 件も選ばれていません。");
+    expect(blockingReasons(draft, "")).toEqual([
+      "選んだものは GitHub に送り終えました。",
+    ]);
+    expect(blockingReasons(draft, "epic")).toEqual([
+      "選んだものは GitHub に送り終えました。",
+    ]);
+  });
+
+  // 「作り終えた」と言わないのは、書き換えと届いたか分からない書き込み（ADR 0056）も
+  // ここに来るため。どちらも送ったことまでは確か。
+  it("届いたか分からない項目だけを送ったあとも、送り終えたと言う", () => {
+    const draft = markCreated(
+      createDraft(sample()),
+      ["e1", "i1", "i2", "i3"].map((id) => ({ ...created(id, ""), confirmed: false })),
+    );
+
+    expect(blockingReasons(draft, "")).toEqual([
+      "選んだものは GitHub に送り終えました。",
+    ]);
+  });
+
+  it("送ったあとに選び直したなら、送り終えたとは言わない", () => {
+    let draft = markCreated(
+      createDraft(sample()),
+      ["e1", "i1", "i2", "i3"].map((id) => created(id, `PVTI_${id}`)),
+    );
+    draft = toggleItem(draft, "i3");
+
+    expect(blockingReasons(draft, "")).toEqual([]);
+    // 選んだものの不備は、これまでどおり言う。
+    expect(blockingReasons(setTitle(draft, "i3", " "), "")).toEqual([
+      "タイトルが空の項目があります。",
+    ]);
+  });
+
+  // 作ったのか書き換えたのかは応答の action で控える（#513）。下書きの印が
+  // 「作成した」しか持たないと、書き換えたものを新しく作ったと読む。
+  it("作ったか書き換えたかを、応答の action のまま控える", () => {
+    const draft = markCreated(createDraft(sample()), [
+      created("e1", "PVTI_e1"),
+      { ...created("i1", "PVTI_i1"), action: "updated" },
+    ]);
+    const byId = new Map(draft.items.map((d) => [d.item.localId, d]));
+
+    expect(byId.get("e1")?.lastAction).toBe("created");
+    expect(byId.get("i1")?.lastAction).toBe("updated");
+    // 送っていない項目は何も控えない。
+    expect(byId.get("i2")?.lastAction).toBeUndefined();
+  });
+
+  // 作ったものを選び直して送ると、2 回目は書き換えになる。印は最後に送ったときの
+  // ものにする。
+  it("作ったあとに選び直して送ったら、最後に送ったときの action に置き換える", () => {
+    let draft = markCreated(createDraft(sample()), [created("e1", "PVTI_e1")]);
+    draft = toggleItem(draft, "e1");
+    draft = markCreated(draft, [{ ...created("e1", "PVTI_e1"), action: "updated" }]);
+
+    expect(draft.items.find((d) => d.item.localId === "e1")?.lastAction).toBe("updated");
   });
 
   // **選び直しても新規には戻らない。** 作った ID を更新先として送るので、

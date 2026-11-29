@@ -223,6 +223,24 @@ test.describe("changed の注釈を更新する", () => {
         .filter({ hasText: "セッションの有効期限を延ばす" })
         .getByText("更新"),
     ).toBeVisible();
+
+    // 下書きの印も、作ったか書き換えたかで分ける（#513）。書き換えたものを
+    // 「作成した」と言うと、新しく作ったのか書き換えたのかを取り違える。**種類ごとに
+    // 見る。** 片方だけ見ると、全部を同じ印にしても通る。
+    const row = (ordinal: number) =>
+      detail.locator(".draft-item").filter({
+        has: page.getByLabel(`${ordinal} 件目のタイトル`),
+      });
+    await expect(row(1).locator(".badge")).toHaveText("更新した");
+    await expect(
+      row(1).getByText(
+        "更新しました。選び直すと、同じ draft issue をもう一度書き換えます。",
+      ),
+    ).toBeVisible();
+    await expect(row(2).locator(".badge")).toHaveText("作成した");
+    await expect(
+      row(2).getByText("作成しました。選び直すと、作成した draft issue を書き換えます。"),
+    ).toBeVisible();
   });
 
   test("対応づけは作成リクエストにそのまま載る", async ({ page }) => {
