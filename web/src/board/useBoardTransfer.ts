@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useRef, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
 
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 import { sceneFileUnreadableFailure, type Failure } from "../api/errorMessage";
+import type { AnnotationStatus } from "../api/types";
 import type { SceneElement } from "../excalidraw/annotation";
 import {
   exportFileName,
@@ -22,9 +23,56 @@ type Options = {
   exclusive: Exclusion;
   /** 未保存かどうか。**待ちを挟んで読むので ref 側から**（`useDirtyScene`）。 */
   isDirty: () => boolean;
+  /**
+   * 保存済みの注釈と、その 3 状態（`useAnnotationStates`）。作成済みの絵があるかを
+   * 訊く前に数える。**読むのは訊く時点の値**で、押した時点の値ではない（下の
+   * `latestAnnotations`）。
+   */
+  annotations: readonly AnnotationStatus[];
   updateElements: (next: SceneElement[], appState?: Record<string, unknown>) => void;
   onError: (failure: Failure) => void;
 };
+
+/**
+ * draft issue を作成した絵の数。作成済みと変更ありを数える。
+ *
+ * **どちらも GitHub にものがあり、取り込むとその印が外れる。** 取り込んだ絵には
+ * 新しい ID を振るので（ADR 0045）、同じ囲みでも未作成から始まる。
+ *
+ * **一覧が壊れていても投げない。** 投げると取り込みが何も言わずに止まる（呼ぶ側は
+ * `void` で捨てる）。読めない要素は数えない（`railBadgesOf` と同じ読み方）。
+ */
+function createdCount(annotations: readonly AnnotationStatus[]): number {
+  if (!Array.isArray(annotations)) return 0;
+  let count = 0;
+  // 契約の外の値（null など）も来うるものとして読む。
+  for (const a of annotations as readonly (Partial<AnnotationStatus> | null)[]) {
+    if (a?.state === "created" || a?.state === "changed") count++;
+  }
+  return count;
+}
+
+/**
+ * 取り込む前に訊く文。失うものが無ければ null（訊かない）。
+ *
+ * **失うものを言い分け、1 つの確認にまとめる**（`useBoardNavigation` の
+ * `discardMessage` と同じ形）。2 つに分けると、片方に答えたあとでもう片方が出て、
+ * 何に答えたのかが崩れる。
+ */
+function importConfirmMessage(unsaved: boolean, created: number): string | null {
+  if (!unsaved && created === 0) return null;
+  let message = "取り込むと、いまキャンバスにある内容は置き換わります。";
+  if (unsaved) message += "未保存の変更は失われます。";
+  if (created > 0) {
+    // 「作成し直すと」と条件を付けるのは、別のボードから持ってきたファイルなら
+    // 作っても重なるものが無いため。どこから来たかは etoki には分からない
+    // （ADR 0045）。
+    message +=
+      `このボードには draft issue を作成した絵が ${created} 件あります。` +
+      "取り込んだ絵は同じ囲みでも未作成から始まり、作成し直すと GitHub の draft issue が重複します。";
+  }
+  return message;
+}
 
 export type BoardTransfer = {
   /** 取り込むファイルを選ばせる隠し `<input>`。押す口はボタン 1 つ。 */
@@ -44,9 +92,19 @@ export function useBoardTransfer({
   boardName,
   exclusive,
   isDirty,
+  annotations,
   updateElements,
   onError,
 }: Options): BoardTransfer {
+  // 訊く時点で読む保存済みの注釈。取り込みはファイルを読む待ちを挟むので、押した
+  // 時点の値を握ったままだと、読むあいだに届いた状態を見ずに訊く（開いた直後は
+  // まだ届いていない）。描画のたびに置き直す（`useEkidoki` の `latestCanvasMetas`
+  // と同じ形）。
+  const latestAnnotations = useRef(annotations);
+  useEffect(() => {
+    latestAnnotations.current = annotations;
+  });
+
   /**
    * いまのキャンバスを `.excalidraw` として書き出す。
    *
@@ -111,12 +169,16 @@ export function useBoardTransfer({
 
         // **ここから先に待ちは無い。** 挟むと、待っているあいだの描き足しを
         // 確認なしで捨てる。
-        if (
-          isDirty() &&
-          !window.confirm(
-            "取り込むと、いまキャンバスにある内容は置き換わります。未保存の変更は失われます。",
-          )
-        ) {
+        //
+        // **作成済みの絵があれば、未保存でなくても訊く**（#508）。取り込んだ絵は
+        // 未作成から始まるので、同じボードの書き出しを戻して作り直すと、消せない
+        // draft issue が重複する（ADR 0009）。どのボードのファイルかを ID で
+        // 見分けて訊き分けはしない。どこから来たかは証明できない（ADR 0045）。
+        const message = importConfirmMessage(
+          isDirty(),
+          createdCount(latestAnnotations.current),
+        );
+        if (message !== null && !window.confirm(message)) {
           return;
         }
 
