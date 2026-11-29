@@ -227,6 +227,18 @@ PR を飛ばし、依頼しても「Review skipped」で終わる（#424）。�
 （[`.claude/skills/land/SKILL.md`](.claude/skills/land/SKILL.md)）が正本。** 走って
 いる最中の full review を 0 件と読んでマージした例がある（#256）。
 
+## イメージ
+
+**main に入るたびに、[`.github/workflows/image.yml`](.github/workflows/image.yml) が
+linux/amd64 のイメージを作り、`make image-check` で確かめてから
+`ghcr.io/yusuke0610/etoki:<コミット>` に送る**
+（[ADR 0109](docs/adr/0109-container-image-on-main.md)）。送るまでで、デプロイは
+基盤の側で行う（スコープ外）。
+
+イメージの手順に関わるファイル（どれかは `image.yml` の `paths`）を触った PR では、
+同じワークフローがイメージを組んで起動まで確かめる（送らない）。手元に docker の
+デーモンが無くても、ここで壊れたことが分かる。
+
 ## CI
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) が PR ごとに走る。job は

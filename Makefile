@@ -81,6 +81,15 @@ DB_PATH ?= etoki.db
 ETOKI_ADDR ?= 127.0.0.1:8080
 FAKE_ADDR ?= 127.0.0.1:8090
 
+# 版。ビルドのたびにバイナリへ埋める（internal/version、ADR 0109）。
+#
+# **git に訊く。** Go が VCS から埋める値は、作業ツリー（.claude/worktrees/）の
+# 中では外側のチェックアウトの版になる。git の外（展開したソースなど）では空に
+# なり、バイナリは Go の値か (devel) を言う。そのときは VERSION=… で渡す。
+# タグは打たないので、ふつうはコミットの短い SHA になる。
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null)
+GO_LDFLAGS = -X github.com/yusuke0610/etoki/internal/version.value=$(VERSION)
+
 # ローカルで動かすときの鍵の置き場（gitignore 済み）。無くてもよい。
 #
 # make の include ではなく shell の `.` で読む。include すると `$` を含む値が
@@ -94,7 +103,7 @@ ENV_FILE := .env
 LOAD_ENV := set -a; [ -f $(ENV_FILE) ] && . ./$(ENV_FILE); set +a;
 
 .PHONY: help setup dev dev-api dev-web build build-api build-web build-fakeupstream start \
-        try-fake fake-stack \
+        try-fake fake-stack dist image image-check \
         test test-go test-web test-scripts test-e2e test-e2e-stack lint lint-go lint-web lint-docs lint-fmt \
         lint-nix lint-actions lint-sh fmt \
         codegen codegen-go codegen-web migrate token-report mutate clean reset-db vulncheck
@@ -160,7 +169,101 @@ build-fakeupstream:
 	go build -o $(BIN_DIR)/etoki-fakeupstream ./cmd/etoki-fakeupstream
 
 build-api:
-	go build -o $(BINARY) ./cmd/etoki
+	go build -ldflags "$(GO_LDFLAGS)" -o $(BINARY) ./cmd/etoki
+
+dist: build-web ## イメージに詰める linux/amd64 の配布物を dist/ に作る。版は VERSION（既定は git describe）
+	@# 道具は devShell のものだけを使う（ADR 0002）。Dockerfile はここで作ったものを
+	@# 詰めるだけで、自分ではビルドしない（ADR 0109）。置き場所は dist/ に固定する。
+	@# 変数にすると、make dist DIST=… で消す先（下の rm）を外から変えられる。
+	@# CGO を切るのは、SQLite（modernc）が純 Go で、手元の OS / CPU を問わず
+	@# linux/amd64 向けにそのまま組めるため。-trimpath は、手元のパスをバイナリに
+	@# 残さないため。
+	@# 公開のイメージは配布にあたるので、Go の依存のライセンスを写す（ADR 0109）。
+	@# etoki 自身は LICENSE を置くので外す。go-licenses の警告（アセンブリを読め
+	@# ない、など）は落ちたときだけ見せる。go-licenses は LICENSE しか写さないので、
+	@# モジュールの根にある NOTICE 類（取り込んだコードの表示）は別に写す。Go 本体
+	@# （標準ライブラリ）は go-licenses が数えず、Nix の Go は LICENSE を持たないので、
+	@# Go のリポジトリから写したもの（third_party/go/LICENSE）を置く。
+	@# pipefail を付けるのは、依存の一覧（go list）が落ちたときに NOTICE 類を写さない
+	@# まま進まないようにするため。
+	@if [ -z "$(VERSION)" ]; then \
+		echo "VERSION が空です。git の外で作るなら VERSION=… を渡してください"; exit 1; \
+	fi
+	rm -rf dist
+	@set -eo pipefail; dir=dist/linux_amd64/etoki; \
+	mkdir -p "$$dir"; \
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+		go build -trimpath -ldflags "$(GO_LDFLAGS)" -o "$$dir/etoki" ./cmd/etoki; \
+	cp -R $(WEB_DIR)/dist "$$dir/web"; \
+	cp LICENSE "$$dir/LICENSE"; \
+	GOOS=linux GOARCH=amd64 go-licenses save ./cmd/etoki --save_path "$$dir/licenses" \
+		--ignore github.com/yusuke0610/etoki 2>dist/go-licenses.log \
+		|| { cat dist/go-licenses.log; exit 1; }; \
+	GOOS=linux GOARCH=amd64 go list -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' ./cmd/etoki \
+		| sort -u | while read -r mod moddir; do \
+			[ "$$mod" = github.com/yusuke0610/etoki ] && continue; \
+			for f in "$$moddir"/NOTICE* "$$moddir"/THIRD-PARTY-NOTICES*; do \
+				[ -f "$$f" ] || continue; \
+				mkdir -p "$$dir/licenses/$$mod"; \
+				cp "$$f" "$$dir/licenses/$$mod/"; \
+			done; \
+		done; \
+	mkdir -p "$$dir/licenses/go"; \
+	cp third_party/go/LICENSE "$$dir/licenses/go/LICENSE"
+	@# DB の置き場所の雛形。Dockerfile が持ち主ごと写す（RUN を置かないため）。
+	mkdir -p dist/data
+
+image: dist ## dist/ の配布物を linux/amd64 のコンテナイメージに詰める（ホストの docker を使う）
+	@# docker は devShell に入れない。デーモンはホストのもので、gh と同じ扱い
+	@# （ADR 0002 の追記）。--platform を渡すのは、手元が amd64 でなくても
+	@# Cloud Run が引く linux/amd64 で組むため（Dockerfile に RUN が無いので真似は
+	@# 要らない）。source のラベルは、GHCR がイメージをこのリポジトリに結ぶのに使う。
+	docker build --platform linux/amd64 \
+		--label "org.opencontainers.image.source=https://github.com/yusuke0610/etoki" \
+		--label "org.opencontainers.image.revision=$$(git rev-parse HEAD)" \
+		--label "org.opencontainers.image.version=$(VERSION)" \
+		--label "org.opencontainers.image.licenses=MIT" \
+		-t "etoki:$(VERSION)" .
+
+image-check: image ## イメージが起動し、版・/healthz・画面を返すかを確かめる（ホストの docker を使う）
+	@# 手元に docker のデーモンが無くても PR で確かめられるよう、イメージの
+	@# ワークフローもこれを通る（ADR 0109）。DB は使い捨てのボリュームに作り、
+	@# ホストの空いているポートにだけ出す。落ちても片付けてから抜ける。
+	@# イメージはループバックの外（0.0.0.0）で待ち受けるので、認証を設定しないと
+	@# 起動しない（ADR 0105）。確かめるのは起動・/healthz・画面だけなので、使い捨ての
+	@# 値を渡す。GitHub には繋がない（ログインを始めない限り使われない）。
+	@name="etoki-check-$$$$"; \
+	cleanup() { \
+		status=$$?; \
+		trap - EXIT INT TERM; \
+		docker rm -f "$$name" >/dev/null 2>&1 || :; \
+		docker volume rm "$$name" >/dev/null 2>&1 || :; \
+		exit "$$status"; \
+	}; \
+	trap cleanup EXIT INT TERM; \
+	docker run --rm "etoki:$(VERSION)" version | grep -qxF "etoki $(VERSION)" \
+		|| { echo "image-check: etoki version が $(VERSION) を言わない"; exit 1; }; \
+	docker volume create "$$name" >/dev/null \
+		|| { echo "image-check: ボリュームを作れない"; exit 1; }; \
+	docker run --rm -v "$$name:/var/lib/etoki" "etoki:$(VERSION)" migrate \
+		|| { echo "image-check: migrate が落ちた"; exit 1; }; \
+	docker run -d --name "$$name" -p 127.0.0.1::8080 -v "$$name:/var/lib/etoki" \
+		-e ETOKI_GITHUB_APP_CLIENT_ID=image-check \
+		-e ETOKI_GITHUB_APP_CLIENT_SECRET=image-check \
+		-e ETOKI_ALLOWED_GITHUB_USER_ID=1 \
+		"etoki:$(VERSION)" >/dev/null \
+		|| { echo "image-check: コンテナを起動できない"; exit 1; }; \
+	port=$$(docker port "$$name" 8080/tcp | head -n 1 | sed 's/.*://'); \
+	[ -n "$$port" ] || { echo "image-check: 出したポートが分からない"; docker logs "$$name"; exit 1; }; \
+	for _ in $$(seq 1 30); do \
+		curl -fsS -o /dev/null "http://127.0.0.1:$$port/healthz" 2>/dev/null && break; \
+		sleep 1; \
+	done; \
+	curl -fsS "http://127.0.0.1:$$port/healthz" | grep -qF '"version":"$(VERSION)"' \
+		|| { echo "image-check: /healthz が $(VERSION) を言わない"; docker logs "$$name"; exit 1; }; \
+	curl -fsS -o /dev/null "http://127.0.0.1:$$port/" \
+		|| { echo "image-check: 画面（ETOKI_WEB_DIR）が配られていない"; docker logs "$$name"; exit 1; }; \
+	echo "image-check: etoki:$(VERSION) は起動し、版と画面を返した"
 
 build-web:
 	cd $(WEB_DIR) && bun run build
@@ -271,7 +374,7 @@ clean: ## 生成物を削除する（etoki.db には触らない）
 	@# DB は生成物ではなく利用者のデータ。sync_runs / sync_items は作成の瞬間に
 	@# 控えたもので取り直せない（ADR 0023）。ビルドをやり直すつもりの 1 コマンドで
 	@# 消えないよう、消すのは reset-db に分けてある。
-	rm -rf $(BIN_DIR) $(WEB_DIR)/dist $(WEB_DIR)/node_modules $(WEB_DIR)/e2e-output
+	rm -rf $(BIN_DIR) dist $(WEB_DIR)/dist $(WEB_DIR)/node_modules $(WEB_DIR)/e2e-output
 
 reset-db: ## ボードと作成の記録（etoki.db）を消す。etoki を止めて CONFIRM=1 を付ける
 	@# 名前と説明で「データを消す」と分かるだけでは足りない。補完や履歴から

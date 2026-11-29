@@ -1,0 +1,99 @@
+name: Image
+
+# main に入るたびに linux/amd64 のイメージを作り、確かめてから GHCR に送る
+# （ADR 0109）。名前はコミットの短い SHA で、latest は付けない。基盤の側は SHA を
+# 指定して引く。デプロイはここではしない（スコープ外）。
+#
+# PR では、イメージの手順に関わるファイルを触ったときだけ、同じ手順で組んで起動まで
+# 確かめる（送らない）。手元に docker のデーモンが無くても、イメージが壊れていない
+# ことを PR で知るため。
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - Makefile
+      - flake.nix
+      - flake.lock
+      - .github/workflows/image.yml
+
+# 送っている途中は止めない。PR の確かめは新しい push で止めてよい。main に続けて
+# 入ったときは、あとのものが前のものの終わりを待つ（同じ group）。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # PR の確かめ。書く権限は持たない。
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      # 依存コードを動かす（make setup 以降）ので、checkout が .git に残す
+      # トークンを読ませない（ci.yml と同じ、#338）。
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: setup
+        run: nix develop --command make setup
+
+      # 配布物を作り、イメージに詰めて起動まで見る。
+      - name: image-check
+        run: nix develop --command make image-check
+
+  # main に入ったときだけ動く。書く権限（GHCR）はこの job にだけ渡す。
+  publish:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # git describe が版を言うために、履歴を取る。タグは打たないので、ふつうは
+      # コミットの短い SHA になる。
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: version
+        id: version
+        run: echo "value=$(git describe --tags --always --dirty)" >> "$GITHUB_OUTPUT"
+
+      - name: setup
+        run: nix develop --command make setup
+
+      # 送るものと同じものを確かめる。**トークンを使うのはこの後だけ。** リポジトリの
+      # コード（依存を含む）が動くあいだ、書けるトークンは環境にもファイルにも置かない。
+      - name: image-check
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: nix develop --command make image-check VERSION="$VERSION"
+
+      # 確かめたイメージに名前を付け直して送る。組み直さない。
+      - name: push the image
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          IMAGE: ghcr.io/${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker tag "etoki:$VERSION" "$IMAGE:$VERSION"
+          docker push "$IMAGE:$VERSION"
