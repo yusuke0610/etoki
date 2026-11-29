@@ -78,24 +78,8 @@ devShell の中から呼ばれ、`flake.nix` か `flake.lock` が違うときも
 **ただし `go test` や `bunx vitest` を直に叩く経路は包まれない。** そちらは
 従来どおり、その作業ツリーの devShell の中で実行する。
 
-**一覧の正本は `make help`**（Makefile の `##` コメント）。下は使う頻度の高い
-ものだけで、全部ではない。
-
-```sh
-nix develop      # 開発シェル（Go / Bun / SQLite / golangci-lint / air）
-make help        # ターゲット一覧
-make setup       # 依存取得と DB 初期化（migrate を含む）
-make dev         # バックエンド(:8080)とフロントエンド(:5173)を同時起動
-make start       # ビルド済みの成果物で起動する（dev サーバーを使わない）
-make try-fake    # 偽の GitHub / LLM に向けて通しで動かす（CI には入れない）
-make lint        # Go / フロントエンド / Markdown / Nix / Actions / シェルと整形を検査する
-make fmt         # Go / フロントエンド / Markdown / Nix を整形する
-make test        # go test + vitest + bun test
-make test-e2e    # Playwright（test には含まれない）
-make test-e2e-stack # 実物の etoki と偽の上流に繋いだ E2E（test には含まれない）
-make codegen     # api/openapi.yaml から Go / TS の型を再生成する
-make migrate     # etoki migrate サブコマンドを呼ぶ
-```
+**ターゲットの一覧と中身の正本は [`Makefile`](Makefile)**（`##` コメント。
+`make help` で一覧が出る）。ここには書き写さない。
 
 コミット前に通す検査と、`make test-e2e` を回す条件は `CONTRIBUTING.md` の
 「コミット前に通すもの」。
@@ -111,9 +95,6 @@ go test ./internal/adapter/sqlite/ -run TestSaveRun -v
 `.envrc` があるので、direnv を使っているなら `direnv allow` 一度で `cd` 時に
 devShell が有効になる（`nix develop` を毎回打たなくてよい）。direnv は任意で、
 サポートする導線はあくまで `nix develop`。
-
-`make dev` は `trap 'kill 0'` でプロセスグループごと止める。air と bun が
-取り残されないようにするため。
 
 ## アーキテクチャ
 

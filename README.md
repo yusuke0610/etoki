@@ -65,17 +65,12 @@ etoki は 1 人専用のツールで、クラウドに載せて使います
 ## 開発
 
 手元で動かすのは、開発と確かめのためです。[Nix](https://nixos.org/) があれば
-他に何もインストールする必要はありません。
+他に何もインストールする必要はありません。Go / Bun / SQLite / lint などが
+揃った開発用シェルには `nix develop` で入ります。
 
-```sh
-nix develop      # 開発用シェルに入る（Go / Bun / SQLite / lint などが揃う）
-make setup       # 依存関係の取得と DB 初期化
-make dev         # バックエンドとフロントエンドを同時に起動
-make help        # ターゲット一覧
-```
-
-**ターゲットの一覧は `make help` が出します。** ここに書き写すと、Makefile に
-足したものが漏れたまま残ります。
+**使えるターゲットと、それぞれが何をするかは [`Makefile`](Makefile) にあります**
+（`make help` で一覧が出ます）。ここに書き写すと、Makefile に足したものが
+漏れたまま残ります。
 
 `make` は `nix develop` に入り忘れても、自分で開発用シェルに入り直して動きます。
 
@@ -155,19 +150,9 @@ direnv allow
 
 `make dev` は Vite の開発サーバー（:5173）が画面を配ります。**クラウドに載せた
 etoki では、ビルドした成果物を etoki 自身に配らせてください。** 手元の
-`make start` は、その形を確かめるためのものです。
-
-```sh
-make start   # make build のあと ETOKI_WEB_DIR=web/dist で起動する
-```
-
-`make build` で作った `web/dist` を `ETOKI_WEB_DIR` で渡しているだけなので、
-バイナリを直接動かしても同じです。
-
-```sh
-make build
-ETOKI_WEB_DIR=web/dist bin/etoki
-```
+`make start` は、その形を確かめるためのものです。`make build` で作った
+`web/dist` を `ETOKI_WEB_DIR` で渡しているだけなので、バイナリ（`bin/etoki`）を
+直接動かしても同じです。
 
 **ブラウザがいるのは :8080 になります**（`ETOKI_ADDR` を変えたならそのポート）。
 GitHub App を設定しているなら、Callback URL と `ETOKI_PUBLIC_URL` もそちらに
@@ -222,13 +207,10 @@ sqlite3 "${ETOKI_DB_PATH:-etoki.db}" ".backup 'etoki-backup.db'"
 同じ起動の上で、保存や作成の往復だけは数本の E2E（`make test-e2e-stack`）が
 CI で PR ごとに通します（[ADR 0097](docs/adr/0097-stack-e2e-in-ci.md)）。
 
-```sh
-make try-fake   # 偽の上流（:8090）と、それに向けた etoki（:8080）を起動する
-```
-
-`.env` は読まず、DB は起動のたびに一時ディレクトリへ作り直します。止めると
-消えます。ポートは `ETOKI_ADDR` と `FAKE_ADDR=127.0.0.1:18090` のように変え
-られます。
+`make try-fake` で、偽の上流（:8090）と、それに向けた etoki（:8080）が
+立ちます。`.env` は読まず、DB は起動のたびに一時ディレクトリへ作り直します。
+止めると消えます。ポートは `ETOKI_ADDR` と `FAKE_ADDR=127.0.0.1:18090` の
+ように変えられます。
 
 通す筋道:
 

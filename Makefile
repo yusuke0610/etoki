@@ -357,7 +357,7 @@ vulncheck: ## 依存と Go ツールチェーンの既知の脆弱性を調べ�
 migrate: ## マイグレーションを適用する
 	ETOKI_DB_PATH="$(DB_PATH)" go run ./cmd/etoki migrate
 
-token-report: ## 直近のセッションのトークン消費の内訳を出す（docs/token-budget.md）
+token-report: ## 直近のセッションのトークン消費の内訳を出す（SESSION=JSONL のパスで指定もできる。docs/token-budget.md）
 	@# lint には入れない。読むのは Claude Code が手元に残す transcript で、CI には
 	@# 存在しない。検査ではなく、削る先を決めるための道具（#125）。
 	@# SESSION はクォートして 1 個の引数として渡す。transcript のパスは
