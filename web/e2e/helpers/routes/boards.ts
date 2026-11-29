@@ -47,8 +47,6 @@ export async function installBoardRoutes(page: Page, mock: ApiMock): Promise<voi
     return {
       id: `board-new-${issued}`,
       name,
-      // 作った本人は必ず owner（ADR 0017）。
-      role: "owner",
       createdAt: "2026-08-05T10:00:00Z",
       updatedAt: "2026-08-05T10:00:00Z",
       scene: scene ?? emptyScene(),
@@ -288,10 +286,9 @@ export async function installBoardRoutes(page: Page, mock: ApiMock): Promise<voi
       }
 
       // サーバーは、無いボードにもメンバーでないボードにも 404 を返す
-      // （ErrBoardNotFound）。ここで owner を補うと、違う ID で権限を引く画面の
+      // （ErrBoardNotFound）。ここで 200 を補うと、違う ID で権限を引く画面の
       // 誤りを E2E が見逃す。
-      const detail = mock.details[id];
-      if (!detail) {
+      if (!mock.details[id]) {
         await json(route, 404, {
           code: "not_found",
           error: "not found",
@@ -299,10 +296,7 @@ export async function installBoardRoutes(page: Page, mock: ApiMock): Promise<voi
         return;
       }
 
-      await json(route, 200, {
-        role: detail.role,
-        projectAccess: "unknown",
-      } satisfies BoardAccess);
+      await json(route, 200, { projectAccess: "unknown" } satisfies BoardAccess);
     },
   );
 
