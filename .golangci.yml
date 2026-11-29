@@ -18,8 +18,10 @@ linters:
     revive:
       rules:
         - name: exported
-          # 公開 API 面（etoki.go / port/）は外部リポジトリが直接読むため、
-          # doc コメントを必須にする。
+          # exported な名前に doc コメントを必須にする。パッケージをまたいで
+          # 読まれる名前なので（internal/ の中も同じ）。etoki.go と port/ を
+          # 外部リポジトリが読むことを理由に入れたが、その約束は外した
+          # （ADR 0001 の追記）。
           arguments:
             - disableStutteringCheck
   exclusions:

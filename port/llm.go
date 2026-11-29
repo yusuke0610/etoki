@@ -7,7 +7,7 @@ import (
 
 // LLM の呼び出しが失敗した原因のうち、打ち手が違うもの（ADR 0087）。
 //
-// **外部の LLMClient 実装は返さなくてよい。** 返さなければ、ユースケース層は
+// **LLMClient の実装は返さなくてよい。** 返さなければ、ユースケース層は
 // 原因の分からない失敗として扱い、画面には `llm_unavailable` の文が出る。
 // それで動かなくなるものは無く、案内が「設定と接続を確かめる」に寄るだけ。
 // 返すなら fmt.Errorf("%w: ...", port.ErrLLMTruncated) のように包み、原因の
@@ -82,9 +82,9 @@ type Usage struct {
 // LLMClient は Vision 対応 LLM を 1 回呼び出す。
 //
 // プロンプト構築・JSON スキーマ検証・修正指示つき再送はユースケース層が持ち、
-// この実装には含めない。外部リポジトリが独自実装を差し込む際のコストを
-// 最小化するための切り方である。判断の経緯は
-// docs/adr/0005-llm-client-abstraction.md を参照。
+// この実装には含めない。実装が持つものを 1 回の呼び出しだけにし、再送と
+// スキーマ検証を偽物の LLMClient で確かめられるようにするための切り方である。
+// 判断の経緯は docs/adr/0005-llm-client-abstraction.md を参照。
 //
 // 失敗の原因は ErrLLMTruncated / ErrLLMRefused / ErrLLMOverloaded で名乗れる。
 // **名乗るかどうかは実装の任意**で、名乗らない失敗も同じように扱われる
