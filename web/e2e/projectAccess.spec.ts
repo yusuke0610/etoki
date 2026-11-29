@@ -33,12 +33,15 @@ test.describe("作成先に書けるか", () => {
       detail.getByText("ログインの入口まわりを 1 つの epic として読みました。"),
     ).toBeVisible();
 
-    // 作成だけができない。押させずに理由を出す。
+    // 作成だけができない。押させずに理由を出す。理由の文は 2 文とも見る。
+    // 後ろの文（続けられること）を消しても通る形にしない。
     await expect(detail.getByRole("button", { name: "GitHub に作成する" })).toHaveCount(
       0,
     );
     await expect(
-      detail.getByText("この Project に書き込む権限がありません。"),
+      detail.getByText(
+        "この Project に書き込む権限がありません。ブレストと絵解きはこのまま続けられます。",
+      ),
     ).toBeVisible();
   });
 
@@ -55,25 +58,20 @@ test.describe("作成先に書けるか", () => {
       mock.access = {
         [BOARD_ID]: { status: 200, body: { projectAccess } },
       };
-      const accessed = page.waitForResponse((r) =>
-        /^\/api\/boards\/[^/]+\/access$/.test(new URL(r.url()).pathname),
-      );
       await openBoardWithMock(page, mock);
-      await accessed;
 
       const footer = page.locator(".board-context");
       // 作成先は Project まで書く。リポジトリ名だけでは作る先が決まらない。
       await expect(footer.locator(".badge-target")).toHaveText(
         "acme/web › #1 ロードマップ",
       );
+      // 確かめ終えたことを待ってから見る。allowed と unknown は帯に何も出さない
+      // ので、待たずに「出ていない」を見ると、応答が描かれる前の画面を見て通る。
+      await expect(footer).toHaveAttribute("data-project-access", projectAccess);
       const denied = footer.getByText("書けません", { exact: true });
       if (shown) {
         await expect(denied).toBeVisible();
       } else {
-        // 応答を受けてから 1 回描かれるのを待ち、出ていないことを見る。
-        await page.evaluate(
-          () => new Promise((resolve) => requestAnimationFrame(() => resolve(null))),
-        );
         await expect(denied).toHaveCount(0);
       }
     });
