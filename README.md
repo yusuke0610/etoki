@@ -479,7 +479,9 @@ etoki claim <あなたの GitHub login>
 #### 作成先に書けるか
 
 **ボードを作るには、書き込める Projects v2 が 1 つ以上必要です。** 作成時に
-作成先を選ぶので、選択肢が無いとボードを作れません。
+作成先を選ぶので、選択肢が無いとボードを作れません。GitHub を設定していない
+構成だけは、作成先を選ばずに作れます。draft issue は作れません
+（[ADR 0090](docs/adr/0090-boards-without-target-when-github-is-unset.md)）。
 
 **draft issue を作れるかを最終的に決めるのは GitHub です。** etoki が GitHub を
 叩く資格情報に、その Project への書き込み権限が無ければ GitHub 側が拒みます。
