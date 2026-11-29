@@ -96,6 +96,9 @@ export type BoardNavigation = {
    * **保存のたびには差し替えない。** 保存の版は `useSceneSave` が持ち回るので、
    * ここのシーン・版・画像は最後の保存より古いことがある。キャンバスを作り直す
    * 導線（作成先の選択から戻る）は、開く口で取り直してから作り直す（#241）。
+   *
+   * **作成先の固定（`targetLocked`）は作成のたびに追う**（`lockTarget`、#514）。
+   * 画面はこれで「作成先を変更」を出すかを決めるので、古いと押した先で 409 になる。
    */
   current: BoardWithFiles | null;
   /**
@@ -119,6 +122,8 @@ export type BoardNavigation = {
   createWithoutTarget: () => Promise<void>;
   /** サーバーが返したボードで手元を差し替える（改名と表示名の取り直し）。 */
   replaceBoard: (board: BoardDetail) => void;
+  /** 作成の応答が届いたので、そのボードの作成先を固定済みにする（#514）。 */
+  lockTarget: (id: string) => void;
   /** 削除されたので手元から外す。 */
   handleDeleted: (id: string) => void;
   /** 開いているボードの作成先の選び直しを始める。 */
@@ -472,6 +477,27 @@ export function useBoardNavigation({
   );
 
   /**
+   * 作成の応答が届いたので、そのボードの作成先を固定済みにする（ADR 0014、#514）。
+   *
+   * **取り直さずに手元で立てる。** 固定は「run が 1 件でもあるか」で決まり、
+   * 作成の応答（201）はサーバーが run を記録したときにしか返らない。届いた時点で、
+   * 取り直したときと同じ答えが分かっている。取り直すと、画像を全部運ぶ開く口
+   * （ADR 0074）を 1 つの真偽値のために叩き、応答の版を基準にしない持ち越し
+   * （ADR 0092、`replaceBoard`）を導線ごとに増やすことになる。
+   *
+   * **開いているのが応答のボードのときだけ立てる**（`replaceBoard` と同じ理由）。
+   * 作成を待つあいだにボードを移れる。
+   *
+   * **一覧は引き直さない。** 一覧へ戻るときに読み直す（`closeBoard`）。
+   */
+  const lockTarget = useCallback((id: string) => {
+    // 固定は解けないので、立っていれば何もしない。同じものを返せば描き直さない。
+    setCurrent((open) =>
+      open?.id === id && !open.targetLocked ? { ...open, targetLocked: true } : open,
+    );
+  }, []);
+
+  /**
    * 削除されたので手元から外す。
    *
    * **未保存の確認は通さない。** 消えたのはボードそのもので、捨てるか
@@ -687,6 +713,7 @@ export function useBoardNavigation({
       createWithTarget,
       createWithoutTarget,
       replaceBoard,
+      lockTarget,
       handleDeleted,
       startPicking,
       changeTarget,
@@ -704,6 +731,7 @@ export function useBoardNavigation({
       createWithTarget,
       createWithoutTarget,
       replaceBoard,
+      lockTarget,
       handleDeleted,
       startPicking,
       changeTarget,
