@@ -257,6 +257,93 @@ func TestOriginGuard_ConfiguredOriginDoesNotOpenOthers(t *testing.T) {
 	}
 }
 
+// 既定のポートを書いた設定も、ブラウザの Origin（既定のポートを付けない）と
+// 一致させる（#507）。揃えないと、設定したのに画面と API が全部 403 になる。
+func TestOriginGuard_ConfiguredOriginWithDefaultPortMatchesBrowser(t *testing.T) {
+	t.Parallel()
+
+	r := newGuardedRouter(t, "https://etoki.example:443")
+	rec := request(t, r, http.MethodGet, "/healthz", "etoki.example",
+		map[string]string{"Origin": "https://etoki.example"}, "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body)
+	}
+}
+
+// 設定に書かれたオリジンは、オリジンの形だけを通し、揃えて返す（#507）。
+//
+// **通す側は揃えた値まで見る。** 弾かないだけの実装（受け取ったまま返す）は
+// 揃えるはずの大文字・既定のポート・末尾の / で落ちる。**弾く側は理由の句まで
+// 見る。** 何でも弾く実装は通す側で落ちる。
+func TestParseOrigin(t *testing.T) {
+	t.Parallel()
+
+	valid := map[string]string{
+		"https://etoki.example":      "https://etoki.example",
+		"HTTPS://Etoki.Example":      "https://etoki.example",
+		"https://etoki.example/":     "https://etoki.example",
+		"https://etoki.example:443":  "https://etoki.example",
+		"http://127.0.0.1:80":        "http://127.0.0.1",
+		"http://127.0.0.1:5173":      "http://127.0.0.1:5173",
+		"https://etoki.example:8443": "https://etoki.example:8443",
+		// 既定でないポートは揃えない。https の :80 は既定ではない。
+		"https://etoki.example:80": "https://etoki.example:80",
+		"https://[::1]:443":        "https://[::1]",
+		"http://[::1]:8080":        "http://[::1]:8080",
+	}
+	for raw, want := range valid {
+		t.Run("通す/"+raw, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := httpapi.ParseOrigin(raw)
+			if err != nil {
+				t.Fatalf("ParseOrigin(%q) = %v, want %q", raw, err, want)
+			}
+			if got != want {
+				t.Errorf("ParseOrigin(%q) = %q, want %q", raw, got, want)
+			}
+		})
+	}
+
+	invalid := map[string]string{
+		"":                                  "empty",
+		" https://etoki.example":            "surrounding spaces",
+		"https://etoki.example ":            "surrounding spaces",
+		"etoki-abc.run.app":                 "scheme must be http or https",
+		"ftp://etoki.example":               "scheme must be http or https",
+		"://etoki.example":                  "not a URL",
+		"https://":                          "host is missing",
+		"https:etoki.example":               "host is missing",
+		"https://etoki.example:":            "port is empty",
+		"https://etoki.example/app":         "path is not allowed",
+		"https://etoki.example?x=1":         "query and fragment are not allowed",
+		"https://etoki.example?":            "query and fragment are not allowed",
+		"https://etoki.example#":            "query and fragment are not allowed",
+		"https://etoki.example#top":         "query and fragment are not allowed",
+		"https://user:secret@etoki.example": "credentials are not allowed",
+		// 読む前に弾く経路でも、値をそのまま載せて秘密を出さない。
+		" https://user:secret@etoki.example": "surrounding spaces",
+	}
+	for raw, want := range invalid {
+		t.Run("弾く/"+raw, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := httpapi.ParseOrigin(raw)
+			if err == nil {
+				t.Fatalf("ParseOrigin(%q) = %q, want an error containing %q", raw, got, want)
+			}
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("ParseOrigin(%q) error = %q, want it to contain %q", raw, err, want)
+			}
+			// 設定の誤りを知らせるエラーに、秘密を載せない。
+			if strings.Contains(err.Error(), "secret") {
+				t.Errorf("ParseOrigin(%q) error = %q, leaks the credentials", raw, err)
+			}
+		})
+	}
+}
+
 // /healthz も同じ扱いにする。守る情報は無いが、経路ごとに規則が変わると
 // 「ここは素通し」が増えていく。
 func TestOriginGuard_AppliesToHealthz(t *testing.T) {

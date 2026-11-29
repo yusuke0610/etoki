@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -62,18 +64,86 @@ func newOriginGuard(allowed []string, hint string) originGuard {
 	return g
 }
 
-// normalizeOrigin は比較できる形に揃える。末尾のスラッシュとパスは捨てる。
+// normalizeOrigin は比較できる形に揃える。オリジンとして読めなければ空を返す。
+//
+// 規則は ParseOrigin と同じ。許すオリジンの設定は組み立て口（etoki.New）が
+// 先に ParseOrigin で検査して止めているので、ここで空になるのはブラウザが
+// 送ってきた Origin（"null" など）のほう。
 func normalizeOrigin(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
+	origin, err := ParseOrigin(raw)
+	if err != nil {
 		return ""
+	}
+	return origin
+}
+
+// defaultPorts はスキームごとの既定のポート。ブラウザは Origin に付けない。
+var defaultPorts = map[string]string{"http": "80", "https": "443"}
+
+// ParseOrigin は設定に書かれたオリジン（公開 URL と、追加で許すオリジン）を
+// 読み、比べられる形（scheme://host[:port]）に揃えて返す（#507）。
+//
+// **通すのはオリジンの形だけ。** http / https 以外のスキーム、ホストの欠け、
+// パス・クエリ・フラグメント・資格情報（user:pass@）、前後の空白があれば
+// 弾く。揃えるのは大文字小文字、既定のポート（https の :443、http の :80）、
+// 末尾の "/" だけ。**黙って捨てない。** 以前はスキームの無い値を捨て、パスを
+// 落としていたので、書き損じたまま起動し、画面と API が全部 403 になってから
+// 気づくことになった。etoki はサブパスで配らないので、パス付きの値は書き損じ。
+//
+// **公開しているのは組み立て口（etoki.New）が同じ規則で起動を止めるため。**
+// 守る側（originGuard）と止める側で規則を書き写すと、片方だけ緩む。
+//
+// エラーには値を載せるが、資格情報は伏せる（Redacted）。
+func ParseOrigin(raw string) (string, error) {
+	if raw == "" {
+		return "", errors.New("origin is empty")
+	}
+	// 値は載せない。読む前なので伏せる手段が無く、資格情報まで出る。
+	if strings.TrimSpace(raw) != raw {
+		return "", errors.New("origin has surrounding spaces")
 	}
 
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return ""
+	if err != nil {
+		// *url.Error は入力をそのまま文字列に載せるので、資格情報まで出る
+		// （internal/baseurl と同じ理由）。運ぶのは中の理由だけにする。
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return "", fmt.Errorf("origin is not a URL: %w", err)
 	}
-	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+
+	// スキームは url.Parse が小文字に揃えて返す（"HTTPS://…" は "https"）。
+	// ホストは揃えないので、下で揃える。
+	scheme := u.Scheme
+	if _, ok := defaultPorts[scheme]; !ok {
+		return "", fmt.Errorf("origin %q: scheme must be http or https", u.Redacted())
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("origin %q: credentials are not allowed", u.Redacted())
+	}
+	// url.Parse は "https:example.com"（Opaque）や "https://" も通す。
+	if u.Hostname() == "" {
+		return "", fmt.Errorf("origin %q: host is missing", u.Redacted())
+	}
+	if strings.HasSuffix(u.Host, ":") {
+		return "", fmt.Errorf("origin %q: port is empty", u.Redacted())
+	}
+	if u.Path != "" && u.Path != "/" {
+		return "", fmt.Errorf("origin %q: path is not allowed", u.Redacted())
+	}
+	// 空の "?"（ForceQuery）と空の "#" も弾く。url.Parse は空の fragment を
+	// 落とすので、元の文字列で見る。
+	if u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
+		return "", fmt.Errorf("origin %q: query and fragment are not allowed", u.Redacted())
+	}
+
+	host := strings.ToLower(u.Host)
+	if port := u.Port(); port == defaultPorts[scheme] {
+		host = strings.TrimSuffix(host, ":"+port)
+	}
+	return scheme + "://" + host, nil
 }
 
 // IsLoopbackHost は host[:port] がループバックを指すかを返す。

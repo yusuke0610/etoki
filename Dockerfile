@@ -17,8 +17,9 @@ COPY dist/linux_amd64/etoki/ /opt/etoki/
 COPY --chown=10001:10001 dist/data/ /var/lib/etoki/
 
 # どれも環境変数で上書きできる。コンテナの中ではループバックの外で待ち受けないと
-# 外から届かない。**ループバックの外で待ち受けるので、認証を設定しないと起動しない**
-# （ADR 0105）。
+# 外から届かない。**ループバックの外で待ち受けるので、認証と https の公開 URL
+# （ETOKI_PUBLIC_URL）を設定しないと起動しない**（ADR 0105 / 0110）。公開 URL は
+# 載せる先ごとに違うので、ここでは既定を置かない。
 ENV PATH=/opt/etoki:$PATH \
     ETOKI_ADDR=0.0.0.0:8080 \
     ETOKI_DB_PATH=/var/lib/etoki/etoki.db \

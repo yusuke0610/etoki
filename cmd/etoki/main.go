@@ -44,8 +44,11 @@ var usage = `usage:
 
 environment:
   ETOKI_ADDR            リッスンアドレス（既定: ` + etoki.DefaultAddr + `）
-                        ループバックの外へ広げるなら認証が要る（無ければ起動しない）
-  ETOKI_ALLOWED_ORIGINS 追加で許すオリジン（カンマ区切り）。ループバックは常に許す
+                        ループバックの外へ広げるなら、認証と https の公開 URL
+                        （ETOKI_PUBLIC_URL）が要る（無ければ起動しない）
+  ETOKI_ALLOWED_ORIGINS 追加で許すオリジン（カンマ区切り）。ループバックと
+                        公開 URL（ETOKI_PUBLIC_URL）は常に許す。
+                        オリジンの形でなければ起動しない
   ETOKI_DB_PATH         SQLite ファイルのパス（既定: ` + defaultDBPath + `）
   ETOKI_WEB_DIR         ビルド済みフロントエンドの置き場所（例: web/dist）
                         未設定なら画面を配らない（make dev では Vite が配る）
@@ -73,7 +76,9 @@ environment:
   ETOKI_GITHUB_APP_CLIENT_SECRET  同 client secret
   ETOKI_ALLOWED_GITHUB_USER_ID    ログインを通す 1 人の GitHub の数値 ID（認証を使うなら必須）
                                   それ以外の人はログインできない
-  ETOKI_PUBLIC_URL                認可から戻ってくる先。空ならリクエストの Host から組む
+  ETOKI_PUBLIC_URL                外から開く URL のオリジン（例: https://etoki.example）
+                                  ループバックの外では必須で https に限る。
+                                  ループバックで空ならリクエストの Host から組む
   ETOKI_GITHUB_KIND_FIELD    種別のカスタムフィールド名（既定: ` + etoki.DefaultKindFieldName + `）
   ETOKI_GITHUB_PARENT_FIELD  親のカスタムフィールド名（既定: ` + etoki.DefaultParentFieldName + `）
 
