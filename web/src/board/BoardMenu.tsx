@@ -12,6 +12,7 @@ import {
   premiseIcon,
   refreshTargetIcon,
   renameIcon,
+  searchIcon,
   tableIcon,
 } from "./menuIcons";
 import type { DeletionState } from "./useBoardManagement";
@@ -44,6 +45,8 @@ type Props = {
   importBlocked: string | null;
   importing: boolean;
   onAddTable: () => void;
+  /** キャンバスの中の文字を探す面を開く（`useCanvasCommands` の `openSearch`）。 */
+  onSearch: () => void;
   /** 削除の確認がいまどこにいるか。null なら押されていない（ADR 0042）。 */
   deletion: DeletionState | null;
   onAskDelete: () => void;
@@ -89,6 +92,7 @@ export function BoardMenu({
   importBlocked,
   importing,
   onAddTable,
+  onSearch,
   deletion,
   onAskDelete,
 }: Props) {
@@ -191,7 +195,23 @@ export function BoardMenu({
       </MainMenu.Item>
       <MainMenu.Separator />
       <MainMenu.DefaultItems.SaveAsImage />
-      <MainMenu.DefaultItems.SearchMenu />
+      {/*
+        検索は既定の項目（`DefaultItems.SearchMenu`）を置かず、etoki の項目で置き
+        直す（#454）。0.18.1 の ja-JP には既定の項目の訳が無く、"Find on canvas" の
+        まま出る。
+        ショートカットは「保存」と同じく見える文にせず、属性で伝える（#296）。
+        修飾キーはライブラリの判定（Windows・Linux は Control、macOS は Meta）の
+        両方を書く。
+      */}
+      <MainMenu.Item
+        className="etoki-menu-item"
+        icon={searchIcon}
+        onSelect={onSearch}
+        disabled={!canvasReady}
+        aria-keyshortcuts="Control+F Meta+F"
+      >
+        キャンバス内を検索
+      </MainMenu.Item>
       {/*
         etoki の使い方（ADR 0094）。**誰にでも出す。** Excalidraw の「ヘルプ」は
         キャンバスの操作とショートカットの案内で、囲んで絵解く流れは書いて
