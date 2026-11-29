@@ -11,7 +11,7 @@
 #
 # **土台は alpine。** シェルがあるので、起動の前に移行を当てる手順（`etoki migrate`
 # のあとに `etoki`）を、基盤の側がシェルで書ける（#472）。
-FROM alpine:3.22
+FROM alpine:3.24
 
 COPY dist/linux_amd64/etoki/ /opt/etoki/
 COPY --chown=10001:10001 dist/data/ /var/lib/etoki/
