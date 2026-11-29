@@ -1,9 +1,7 @@
-import type { BoardRole, ProjectAccess } from "../api/types";
+import type { ProjectAccess } from "../api/types";
 import { formatSceneSize } from "../excalidraw/size";
-import { ROLE_LABELS } from "./members/roles";
 
 type Props = {
-  role: BoardRole;
   /** 作る先の見出し（「owner/repo › #1 Project」）。作成先が未選択なら null。 */
   targetLabel: string | null;
   /** `targetLabel` が null のときに出すリポジトリ名。 */
@@ -13,6 +11,8 @@ type Props = {
   /** 開く先が Project 本体か（false ならリポジトリの Projects 一覧）。 */
   linkExact: boolean;
   projectAccess: ProjectAccess;
+  /** 作成先の Project に書けるかを確かめ終えたか（`useProjectAccess`）。 */
+  projectAccessChecked: boolean;
   targetLocked: boolean;
   /** いまのシーンのバイト数。まだ測っていなければ null。 */
   sceneBytes: number | null;
@@ -26,22 +26,23 @@ type Props = {
  * 要素を `useMemo` で持つのは `BoardPage`。
  */
 export function BoardContext({
-  role,
   targetLabel,
   repository,
   linkHref,
   linkExact,
   projectAccess,
+  projectAccessChecked,
   targetLocked,
   sceneBytes,
 }: Props) {
   return (
-    <div className="board-context etoki-ui">
-      {/*
-        自分が何をできるのかは、操作して断られる前に見えている必要がある。
-        共有すると「開けるが書けない」が普通に起きる（ADR 0017）。
-      */}
-      <span className="badge badge-role">{ROLE_LABELS[role]}</span>
+    // 確かめ終えたかは印にだけ出す（`data-project-access`）。帯は allowed と
+    // unknown のとき何も出さないので、印が無いと「書けません」が出ていないことを
+    // 確かめ終える前の画面で見てしまう（`web/e2e/projectAccess.spec.ts`）。
+    <div
+      className="board-context etoki-ui"
+      data-project-access={projectAccessChecked ? projectAccess : "checking"}
+    >
       {/*
         どこに作られるのかは、作る直前ではなく常に見えている必要がある。
         作った draft issue は取り消せない（ADR 0009）。
