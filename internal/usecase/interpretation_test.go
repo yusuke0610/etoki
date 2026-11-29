@@ -711,6 +711,40 @@ func TestInterpret_DoesNotRetryTransportErrors(t *testing.T) {
 	}
 }
 
+// JSON でない出力の指摘は、再送で LLM に渡す文にも、最後に残る詳細にも、読める
+// 形で載る（#445）。encoding/json の文言を包むと、「こ」の先頭のバイトが 'ã' に
+// 化けた文が両方に出ていた。
+func TestInterpret_DescribesNonJSONOutputReadably(t *testing.T) {
+	t.Parallel()
+
+	const prose = "この図には決済まわりの課題が描かれています。"
+	const want = "出力が JSON ではありません（先頭: 「" + prose + "」）"
+
+	llm := &fakeLLM{responses: []string{prose}}
+	svc, _ := newInterpretService(t, newBoard(interpretScene), llm)
+
+	_, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
+	if !errors.Is(err, usecase.ErrInterpretationFailed) {
+		t.Fatalf("interpret() = %v, want ErrInterpretationFailed", err)
+	}
+	if len(llm.requests) < 2 {
+		t.Fatalf("LLM 呼び出し回数 = %d, want 再送を含む 2 回以上", len(llm.requests))
+	}
+
+	retry := llm.requests[1].Text
+	if !strings.Contains(retry, "指摘:\n- parse interpretation: "+want+"\n") {
+		t.Errorf("再送の指摘が読める文になっていない:\n%s", retry)
+	}
+	if !strings.Contains(err.Error(), want) {
+		t.Errorf("詳細が読める文になっていない: %v", err)
+	}
+	for name, s := range map[string]string{"再送": retry, "詳細": err.Error()} {
+		if strings.Contains(s, "ã") {
+			t.Errorf("%sに化けた文字が残っている:\n%s", name, s)
+		}
+	}
+}
+
 func TestInterpret_NotFound(t *testing.T) {
 	t.Parallel()
 
