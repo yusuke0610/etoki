@@ -95,7 +95,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   cross_site_rejected: "別のサイトからの操作として拒否されました。",
   not_found: "見つかりませんでした。消されたか、権限がありません。",
   // 409 はいくつもある。打ち手が全部違うので、ここが畳まれると画面は何も案内できない。
-  scene_conflict: "他の人が先に保存しました。いまの内容を控えて、開き直してください。",
+  scene_conflict:
+    "別のタブか端末で先に保存されました。いまの内容を控えて、開き直してください。",
   target_locked: "作成先はもう変えられません。最初の draft issue を作ったためです。",
   target_mismatch: "作成先が変わっています。ボードを開き直してください。",
   content_hash_mismatch:

@@ -419,7 +419,7 @@ export async function installBoardRoutes(page: Page, mock: ApiMock): Promise<voi
       if (req.baseUpdatedAt !== detail.updatedAt) {
         await json(route, 409, {
           code: "scene_conflict",
-          error: "他の人がこのボードを保存しています",
+          error: "別のタブか端末で先に保存されています",
         } satisfies ErrorResponse);
         return;
       }
