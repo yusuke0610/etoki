@@ -1,5 +1,5 @@
 {
-  "rule": "type === \"frame\" かつ customData.etoki をメタデータとして読める形で持ち、削除済みでない",
+  "rule": "type === \"frame\" かつ customData.etoki をメタデータとして読める形（オブジェクトで、AnnotationMeta のキーがどれも、無いか null か文字列。キーは大文字小文字まで一致）で持ち、削除済みでない",
   "why": "この判定は Go（internal/domain/scene.go）と TypeScript（web/src/excalidraw/annotation.ts）の 2 箇所にある。構造上まとめられないので、判定対象をここに置いて両方から読ませる。片方だけ規則を変えると、この一覧を通したテストが落ちる。",
   "cases": [
     {
@@ -104,6 +104,166 @@
         "type": "frame",
         "customData": {
           "etoki": []
+        }
+      }
+    },
+    {
+      "name": "粒度が数値の frame は注釈ではない。オブジェクトでも、etoki が使うキーの型が違えばメタデータとして読めない",
+      "isAnnotation": false,
+      "element": {
+        "id": "b11",
+        "type": "frame",
+        "customData": {
+          "etoki": {
+            "granularity": 5
+          }
+        }
+      }
+    },
+    {
+      "name": "粒度が真偽値の frame は注釈ではない",
+      "isAnnotation": false,
+      "element": {
+        "id": "b12",
+        "type": "frame",
+        "customData": {
+          "etoki": {
+            "granularity": true
+          }
+        }
+      }
+    },
+    {
+      "name": "粒度がオブジェクトの frame は注釈ではない",
+      "isAnnotation": false,
+      "element": {
+        "id": "b13",
+        "type": "frame",
+        "customData": {
+          "etoki": {
+            "granularity": {}
+          }
+        }
+      }
+    },
+    {
+      "name": "粒度が配列の frame は注釈ではない",
+      "isAnnotation": false,
+      "element": {
+        "id": "b14",
+        "type": "frame",
+        "customData": {
+          "etoki": {
+            "granularity": ["epic"]
+          }
+        }
+      }
+    },
+    {
+      "name": "種別が数値の frame は注釈ではない。粒度が読めても、種別が読めなければメタデータとして読めない",
+      "isAnnotation": false,
+      "element": {
+        "id": "b15",
+        "type": "frame",
+        "customData": {
+          "etoki": {
+            "granularity": "epic",
+            "kind": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "種別が真偽値の frame は注釈ではない",
+      "isAnnotation": false,
+      "element": {
+        "id": "b16",
+        "type": "frame",
+        "customData": {
+          "etoki": {
+            "kind": false
+          }
+        }
+      }
+    },
+    {
+      "name": "種別がオブジェクトの frame は注釈ではない",
+      "isAnnotation": false,
+      "element": {
+        "id": "b17",
+        "type": "frame",
+        "customData": {
+          "etoki": {
+            "kind": {}
+          }
+        }
+      }
+    },
+    {
+      "name": "種別が配列の frame は注釈ではない",
+      "isAnnotation": false,
+      "element": {
+        "id": "b18",
+        "type": "frame",
+        "customData": {
+          "etoki": {
+            "kind": ["sequence"]
+          }
+        }
+      }
+    },
+    {
+      "name": "粒度と種別が null でも注釈。null は「無い」と同じで、指定なしとして読む",
+      "isAnnotation": true,
+      "element": {
+        "id": "a3",
+        "type": "frame",
+        "customData": {
+          "etoki": {
+            "granularity": null,
+            "kind": null
+          }
+        }
+      }
+    },
+    {
+      "name": "知らない粒度の文字列でも注釈。読める形なら注釈で、値を弾くのは保存の検査",
+      "isAnnotation": true,
+      "element": {
+        "id": "a4",
+        "type": "frame",
+        "customData": {
+          "etoki": {
+            "granularity": "project"
+          }
+        }
+      }
+    },
+    {
+      "name": "etoki が使わないキーは、型を問わず無視して注釈",
+      "isAnnotation": true,
+      "element": {
+        "id": "a5",
+        "type": "frame",
+        "customData": {
+          "etoki": {
+            "granularity": "epic",
+            "note": 5
+          }
+        }
+      }
+    },
+    {
+      "name": "キーは大文字小文字まで一致させる。Kind は kind ではなく、使わないキーとして無視して注釈",
+      "isAnnotation": true,
+      "element": {
+        "id": "a6",
+        "type": "frame",
+        "customData": {
+          "etoki": {
+            "granularity": "epic",
+            "Kind": 3
+          }
         }
       }
     },
