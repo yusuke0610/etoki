@@ -670,6 +670,60 @@ func TestInterpret_AcceptsFencedOutput(t *testing.T) {
 	}
 }
 
+// 開発タスクの本文にはコード例が普通に入る。外側のフェンスと同じ ``` が JSON の
+// 文字列の中にあっても、そこで切らずに 1 往復で読む（#511）。切ると正しい JSON が
+// 「unexpected EOF」になり、LLM には直しようのない再送を上限まで払う。
+func TestInterpret_AcceptsFencedOutputWithCodeInBody(t *testing.T) {
+	t.Parallel()
+
+	const fence = "```"
+	// 言語指定のあるコード例（```sh）と無いもの（```）の両方を置く。
+	wantBody := "手順:\n" + fence + "sh\nmake test\n" + fence + "\n結果:\n" + fence + "\nok\n" + fence
+	output := `{"summary":"決済まわりの課題出し。","items":[
+	{"localId":"e1","kind":"epic","title":"決済まわりの整備","body":"","parentLocalId":null},
+	{"localId":"i1","kind":"issue","title":"Stripe SDK の更新","body":"手順:\n` +
+		fence + `sh\nmake test\n` + fence + `\n結果:\n` + fence + `\nok\n` + fence +
+		`","parentLocalId":"e1"}]}`
+
+	// 「前置きのあとのフェンス」と「フェンスなし」は #511 の前から通る。外し方を
+	// 変えたときに、こちらを崩していないかを見る対照として置く。
+	tests := map[string]string{
+		"言語指定ありのフェンス": fence + "json\n" + output + "\n" + fence,
+		"言語指定なしのフェンス": fence + "\n" + output + "\n" + fence,
+		// 閉じフェンスを最後の ``` で探す形では、ここで本文の ``` を閉じフェンスと
+		// みなして切る。
+		"閉じフェンスの書き忘れ": fence + "json\n" + output,
+		"前置きのあとのフェンス": "解釈しました。\n" + fence + "json\n" + output + "\n" + fence,
+		"フェンスなし":      output,
+	}
+
+	for name, text := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			llm := &fakeLLM{responses: []string{text}}
+			svc, _ := newInterpretService(t, newBoard(interpretScene), llm)
+
+			result, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
+			if err != nil {
+				t.Fatalf("interpret() = %v", err)
+			}
+			if len(llm.requests) != 1 {
+				t.Errorf("LLM 呼び出し回数 = %d, want 1", len(llm.requests))
+			}
+			in := result.Interpretation
+			if len(in.Items) != 2 {
+				t.Fatalf("len(Items) = %d, want 2", len(in.Items))
+			}
+			// 本文のコード例が欠けずに残っていること。途中で切れていれば読めないか、
+			// 読めても別の本文になる。
+			if in.Items[1].Body != wantBody {
+				t.Errorf("Items[1].Body = %q, want %q", in.Items[1].Body, wantBody)
+			}
+		})
+	}
+}
+
 func TestInterpret_RetriesOnUnparsableOutput(t *testing.T) {
 	t.Parallel()
 
