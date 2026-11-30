@@ -4,10 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 import { ApiError, boardsApi } from "../api/boards";
-import type { Failure } from "../api/errorMessage";
+import { SAVE_MESSAGES, type Failure } from "../api/errorMessage";
 import type { SaveSceneResponse } from "../api/types";
 import type { SceneElement } from "../excalidraw/annotation";
 import { sceneSignature } from "../excalidraw/dirty";
+import { SAVE_BATCH_CHARS } from "../excalidraw/files";
 import type { NotifyOptions } from "../notification/types";
 import type { Exclusion } from "./exclusion";
 import { SAVE_FAILED, useSceneSave } from "./useSceneSave";
@@ -48,8 +49,19 @@ const file = (id: string) => ({
   created: 1,
 });
 
+/**
+ * 1 枚で 1 回ぶんの目安（`SAVE_BATCH_CHARS`）を超える画像。2 枚あれば必ず 2 回に
+ * 分かれる（ADR 0120）。
+ */
+const bigFile = (id: string) => ({
+  ...file(id),
+  dataURL: `data:image/png;base64,${"x".repeat(SAVE_BATCH_CHARS)}`,
+});
+
 const conflict = new ApiError(409, "scene_conflict", "stale");
 const tooLarge = new ApiError(413, "scene_too_large", "too large");
+// etoki の手前（載せた先の基盤）が JSON でない 413 で断った（`request` の既定）。
+const rejectedBeforeEtoki = new ApiError(413, "request_too_large", "<html>413</html>");
 const boom = new ApiError(500, "test_unknown", "boom");
 
 const saved = (updatedAt: string, fileIds: string[] = []): SaveSceneResponse => ({
@@ -203,6 +215,92 @@ describe("useSceneSave", () => {
     });
   });
 
+  // 1 回の要求を、載せた先の基盤の上限の内側に収めやすくするため、添える画像を
+  // 何回かのリクエストに分ける（ADR 0120）。**押した保存は 1 回のまま。**
+  describe("画像を分けて送る（ADR 0120）", () => {
+    it("1 回に収まらない画像は、同じシーンに添えて次の回で送り、全部通ったら保存済みにする", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockResolvedValueOnce(saved("v2", ["f1"]))
+        .mockResolvedValueOnce(saved("v3", ["f1", "f2"]))
+        .mockResolvedValueOnce(saved("v4", ["f1", "f2"]));
+      const { hook, canvas, markSaved, onSaved, dismiss } = setup();
+      canvas.files = { f1: bigFile("f1"), f2: bigFile("f2") };
+      const sent = sceneSignature(canvas.elements as SceneElement[], canvas.background);
+
+      let written!: boolean;
+      await act(async () => {
+        written = await hook.result.current.save();
+      });
+
+      expect(written).toBe(true);
+      expect(boardsApi.saveScene).toHaveBeenCalledTimes(2);
+      // 画像は 1 回ずつ。シーンは押した時点のものを毎回送る。
+      expect(sentFiles(0)).toEqual(["f1"]);
+      expect(sentFiles(1)).toEqual(["f2"]);
+      expect(sentArgs(1)[1]).toBe(sentArgs(0)[1]);
+      // 回ごとに返った版を次の回の基準にする。据え置くと 2 回目が必ず衝突する。
+      expect(sentBase(0)).toBe("v1");
+      expect(sentBase(1)).toBe("v2");
+      // 保存済みにするのも、捨てるのも、押した保存 1 回につき 1 回。
+      expect(markSaved).toHaveBeenCalledTimes(1);
+      expect(markSaved).toHaveBeenCalledWith(sent);
+      expect(onSaved).toHaveBeenCalledTimes(1);
+      expect(dismiss).toHaveBeenCalledWith(SAVE_FAILED);
+
+      // 最後の回の応答が次の保存の把握になる。何も送り直さない。
+      await act(() => hook.result.current.save());
+      expect(sentFiles(2)).toEqual([]);
+      expect(sentBase(2)).toBe("v3");
+    });
+
+    // 途中で止まっても、書けた回はサーバーに残っている。把握を戻すと、持っている
+    // 画像を送り直すか、進んだ版を古い基準で上書きしようとして 409 になる。
+    it.each([
+      { name: "失敗", error: boom },
+      { name: "衝突", error: conflict },
+    ])(
+      "途中の回で止まったら（$name）、書けた回までを把握に入れ、未保存のまま残す",
+      async ({ error }) => {
+        vi.spyOn(boardsApi, "saveScene")
+          .mockResolvedValueOnce(saved("v2", ["f1"]))
+          .mockRejectedValueOnce(error)
+          .mockResolvedValueOnce(saved("v3", ["f1", "f2"]));
+        const { hook, canvas, markSaved, onSaved } = setup();
+        canvas.files = { f1: bigFile("f1"), f2: bigFile("f2") };
+
+        let written!: boolean;
+        await act(async () => {
+          written = await hook.result.current.save();
+        });
+
+        expect(written).toBe(false);
+        // 送れていない画像があるので、保存済みにしない。閉じると f2 が失われる。
+        expect(markSaved).not.toHaveBeenCalled();
+        // 書けた回でサーバーのシーンはもう変わっている。引いた解釈はもう当たらない。
+        expect(onSaved).toHaveBeenCalledTimes(1);
+
+        // 次の保存は、残った画像だけを書けた回の版の上に送る。
+        await act(() => hook.result.current.save());
+        expect(sentFiles(2)).toEqual(["f2"]);
+        expect(sentBase(2)).toBe("v2");
+        expect(markSaved).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    // 1 回も書けていなければ、保存済みシーンは変わっていない。捨てると、保存して
+    // いないのに引いた解釈が消える。
+    it("最初の回で止まったら、何も捨てない", async () => {
+      vi.spyOn(boardsApi, "saveScene").mockRejectedValueOnce(boom);
+      const { hook, canvas, onSaved } = setup();
+      canvas.files = { f1: bigFile("f1"), f2: bigFile("f2") };
+
+      await act(() => hook.result.current.save());
+
+      expect(boardsApi.saveScene).toHaveBeenCalledTimes(1);
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+  });
+
   describe("衝突（409）", () => {
     it("失敗ではなく状態として持ち、未保存の印は下ろさない", async () => {
       vi.spyOn(boardsApi, "saveScene").mockRejectedValueOnce(conflict);
@@ -240,9 +338,23 @@ describe("useSceneSave", () => {
         name: "上限超え（413）は何度押しても同じなので、再試行を付けない",
         error: tooLarge,
         retry: false,
+        message: undefined,
       },
-      { name: "それ以外は、その場から押し直せる", error: boom, retry: true },
-    ])("$name", async ({ error, retry }) => {
+      // 基盤の上限も、押し直して変わるものではない。文は保存の場面の上書き
+      // （`SAVE_MESSAGES`）で、表の「量を減らして」では何を減らすのか読めない。
+      {
+        name: "etoki の手前が断った 413 も再試行を付けず、手前が断ったと言う",
+        error: rejectedBeforeEtoki,
+        retry: false,
+        message: `保存できませんでした: ${SAVE_MESSAGES.request_too_large}`,
+      },
+      {
+        name: "それ以外は、その場から押し直せる",
+        error: boom,
+        retry: true,
+        message: undefined,
+      },
+    ])("$name", async ({ error, retry, message }) => {
       vi.spyOn(boardsApi, "saveScene").mockRejectedValueOnce(error);
       const { hook, onError, markSaved } = setup();
 
@@ -256,6 +368,7 @@ describe("useSceneSave", () => {
       expect(onError).toHaveBeenCalledTimes(1);
       const [failure, options] = onError.mock.calls[0]!;
       expect(failure.message).toMatch(/^保存できませんでした/);
+      if (message !== undefined) expect(failure.message).toBe(message);
       // 失敗が続いても同じ 1 件を差し替えるだけにする。
       expect(options?.key).toBe(SAVE_FAILED);
       expect(options?.action?.label).toBe(retry ? "再試行" : undefined);

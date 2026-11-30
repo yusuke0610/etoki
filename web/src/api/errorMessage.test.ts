@@ -8,6 +8,7 @@ import {
   mermaidPasteFailure,
   missingProjectFieldsMessage,
   PROJECT_LIST_MESSAGES,
+  SAVE_MESSAGES,
   partialCreationFailure,
   sceneFileUnreadableFailure,
   sceneUnreadableFailure,
@@ -86,6 +87,43 @@ describe("describeFailure", () => {
     );
     expect(PROJECT_LIST_MESSAGES.forbidden_project).toContain(
       "classic PAT の project スコープが要ります",
+    );
+  });
+
+  // 保存の口は自分では request_too_large を返さない（歯止めも scene_too_large に
+  // 写す）。保存で読むのは etoki の手前が JSON でない 413 で断ったときで
+  // （ADR 0120）、表の「量を減らして」では何を減らすのかも、断ったのが誰かも読めない。
+  it("保存の場面では、etoki の手前が断った 413 を上書きの文で言い、本文は畳む", () => {
+    const e = new ApiError(413, "request_too_large", "<html>413 Too Large</html>");
+
+    expect(describeFailure("保存できませんでした", e, SAVE_MESSAGES)).toEqual({
+      message: `保存できませんでした: ${SAVE_MESSAGES.request_too_large}`,
+      detail: "<html>413 Too Large</html>",
+    });
+    // 上書きは表を書き換えない。ほかの場面は元の文のまま。
+    expect(describeFailure("名前を変えられませんでした", e).message).toBe(
+      `名前を変えられませんでした: ${ERROR_MESSAGES.request_too_large}`,
+    );
+    // etoki 自身の上限は上書きしない。打ち手は貼った画像を減らすこと。
+    expect(
+      describeFailure(
+        "保存できませんでした",
+        new ApiError(413, "scene_too_large", "hint"),
+        SAVE_MESSAGES,
+      ).message,
+    ).toBe(`保存できませんでした: ${ERROR_MESSAGES.scene_too_large}`);
+  });
+
+  // 誰が断ったかと、打ち手の 2 つ（画像を貼り替える・基盤の側を確かめる）を句で見る。
+  it("etoki の手前が保存を断ったときは、断ったのが手前であることと打ち手の 2 つを言う", () => {
+    expect(SAVE_MESSAGES.request_too_large).toContain(
+      "etoki の手前（載せている基盤やプロキシ）が、1 回に送る量が大きすぎるとして断りました",
+    );
+    expect(SAVE_MESSAGES.request_too_large).toContain(
+      "大きな画像を小さいものに貼り替える",
+    );
+    expect(SAVE_MESSAGES.request_too_large).toContain(
+      "基盤の側で受けられる大きさを確かめてください",
     );
   });
 

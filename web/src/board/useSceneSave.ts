@@ -3,9 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 import { ApiError, boardsApi } from "../api/boards";
-import { describeFailure, type Failure } from "../api/errorMessage";
+import { describeFailure, SAVE_MESSAGES, type Failure } from "../api/errorMessage";
 import { sceneSignature } from "../excalidraw/dirty";
-import { filesToSave } from "../excalidraw/files";
+import { filesToSave, saveBatches } from "../excalidraw/files";
 import { savedSceneJSON } from "../excalidraw/transfer";
 import type { NotifyOptions } from "../notification/types";
 import type { Exclusion } from "./exclusion";
@@ -76,7 +76,8 @@ export type SceneSave = {
   /**
    * 保存する。**書けたときだけ true を返す。** 押せない（排他に弾かれた）・確認で
    * 断られた・衝突・失敗はどれも false。保存の続きに何かを始める呼び出し側（「絵解き」、#247）が、
-   * 書けていないシーンを前提に走り出さないために返す。
+   * 書けていないシーンを前提に走り出さないために返す。画像を分けて送った保存
+   * （ADR 0120）は、全部の回が書けたときだけ true。
    */
   save: () => Promise<boolean>;
 };
@@ -114,8 +115,9 @@ export function useSceneSave({
 
   // サーバーが持っている画像（ADR 0074）。**サーバーが返したものだけで決める。**
   // 送ったものから手元で導くと、何が残って何が消えるかの規則が 2 箇所になる。
-  // 衝突や失敗では動かさない。書けていないので、サーバーの持ち物も変わって
-  // いない。
+  // 衝突や失敗した回では動かさない。書けていないので、サーバーの持ち物も変わって
+  // いない。分けて送った保存（ADR 0120）が途中で止まったら、書けた回の応答までが
+  // 入る。
   const heldFileIds = useRef<ReadonlySet<string>>(new Set(fileIds));
 
   // 渡された版が変わったら基準も差し替える。改名と作成先の表示名の取り直しは
@@ -143,35 +145,45 @@ export function useSceneSave({
       // おいて何もしないと、承諾した人には保存したように読める。**訊いてから送る
       // までに待ちを挟まない**（押した時点の状態について訊く）。
       if (!confirm()) return;
+      // 1 回でも書けたか。書けたら、サーバーの保存済みシーンはもう変わっている。
+      let wrote = false;
       try {
         const elements = api.getSceneElements();
         // 画像は抜いて、サーバーがまだ持っていないものだけを添える（ADR 0074）。
-        // 図形を動かしただけの保存で画像を送り直さない。
+        // 図形を動かしただけの保存で画像を送り直さない。**添える画像は何回かの
+        // リクエストに分ける**（ADR 0120）。1 回の要求を、載せた先の基盤の上限の
+        // 内側に収めやすくする。
         const scene = savedSceneJSON(api);
-        const files = filesToSave(api, heldFileIds.current);
+        const batches = saveBatches(filesToSave(api, heldFileIds.current));
         // 送った内容そのものを新しい基準にする。保存の待ち時間に編集されていたら
         // 未保存のまま残す必要があるので、`markSaved` が比べ直す。
         // **背景色も `scene` に載っている**ので、基準にも同じものを含める。
         const sent = sceneSignature(elements, currentBackground());
 
-        const saved = await boardsApi.saveScene(
-          boardId,
-          scene,
-          files,
-          baseUpdatedAt.current,
-        );
-        // 返った版が次の基準。捨てると 2 回目の保存が必ず衝突する。
-        baseUpdatedAt.current = saved.updatedAt;
-        // 返った画像が次の保存で送らなくてよいもの。捨てると毎回送り直す。
-        heldFileIds.current = new Set(saved.fileIds);
+        // 毎回、押した時点の同じシーンに次の画像を添える。版と持っている画像は
+        // 回ごとの応答で進める。途中で止まっても、書けた回までの把握は正しい。
+        for (const files of batches) {
+          const saved = await boardsApi.saveScene(
+            boardId,
+            scene,
+            files,
+            baseUpdatedAt.current,
+          );
+          // 返った版が次の基準。捨てると次の回と次の保存が必ず衝突する。
+          baseUpdatedAt.current = saved.updatedAt;
+          // 返った画像が次に送らなくてよいもの。捨てると毎回送り直す。
+          heldFileIds.current = new Set(saved.fileIds);
+          wrote = true;
+        }
         setConflictedFor(null);
         // 前の保存の失敗はもう当てはまらない。残すと、保存できているのに
         // 「保存できませんでした」が読める。
         dismiss(SAVE_FAILED);
         // 保存が成功した = いまのシーンはサーバーの上限を満たしている。
         setOverLimit(false);
+        // **全部の回が通ってから。** 途中で止まったら、送れていない画像があるので
+        // 未保存のまま残す。閉じさせると、その画像が失われる。
         markSaved(sent);
-        await onSaved();
         written = true;
       } catch (e) {
         // 409 は「保存に失敗した」ではなく「他の人が先に保存した」という状態。
@@ -183,15 +195,24 @@ export function useSceneSave({
         }
         // 失敗したら同じ保存をその場から押し直せるようにする。**押し直して解けない
         // ものには出さない。** 409 は上で帯に回してあり、413 は描いたものを減らす
-        // まで何度押しても同じ答えが返る。key を揃えて、失敗が続いても同じ 1 件を
-        // 差し替えるだけにする。
-        const retryable = !(e instanceof ApiError && e.code === "scene_too_large");
-        onError(describeFailure("保存できませんでした", e), {
+        // まで何度押しても同じ答えが返る。etoki の手前が断った 413
+        // （`request_too_large`、ADR 0120）も同じ。key を揃えて、失敗が続いても
+        // 同じ 1 件を差し替えるだけにする。
+        const retryable = !(
+          e instanceof ApiError &&
+          (e.code === "scene_too_large" || e.code === "request_too_large")
+        );
+        onError(describeFailure("保存できませんでした", e, SAVE_MESSAGES), {
           key: SAVE_FAILED,
           action: retryable
             ? { label: "再試行", run: () => void saveRef.current() }
             : undefined,
         });
+      } finally {
+        // 書けた回があれば、保存済みシーンを前提にしていたものを捨てる。**途中で
+        // 止まっても捨てる。** サーバーのシーンはもう押した時点のものに変わって
+        // いて、引いた解釈は当たらない。
+        if (wrote) await onSaved();
       }
     });
     return ran && written;
