@@ -28,7 +28,7 @@ linux/amd64 で（#446）、手元は Nix で開発するので、アーカイ�
 `.github/workflows/image.yml` が main への push ごとにイメージを作り、
 `make image-check` で確かめてから `ghcr.io/yusuke0610/etoki:<コミット>` に送る。
 `latest` は付けない。基盤の側は版を指定して引く。タグもリリースも作らず、SemVer の
-互換も約束しない（公開 API 面の約束は #493 で外す）。
+互換も約束しない（公開 API 面の約束は #493 で外す。ADR 0001 の追記で外した）。
 
 **デプロイはしない。** 送るまでが etoki の持ち分で、引いて載せるのは基盤の側
 （ADR 0108、`CLAUDE.md` の「スコープ外」）。

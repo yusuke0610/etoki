@@ -190,7 +190,7 @@ func (h *handlers) authNotConfigured(c *gin.Context) {
 // notConfigured は設定不足の本文に、配線から受け取った案内を添える（ADR 0083）。
 //
 // **案内が無ければ何も足さない。** 環境変数の名前を知っているのは配線
-// （cmd/etoki）だけで、自前の実装を差し込む構成には案内する名前が無い。
+// （cmd/etoki）だけで、ここで補うと名前の置き場所が 2 つになる。
 func notConfigured(c *gin.Context, code apitypes.ErrorCode, what, hint string) {
 	errorJSON(c, http.StatusServiceUnavailable, code, withHint(what, hint))
 }

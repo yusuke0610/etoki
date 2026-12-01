@@ -9,7 +9,7 @@ paths:
   # 対象にすると、「同時に足す」が要る場面（足し忘れ）で読み込まれない。
   - "internal/**"
   - "web/src/**"
-  # Go の実装は internal/ の外にもある（公開 API 面の port/ と etoki.go、配線の cmd/）。
+  # Go の実装は internal/ の外にもある（port/ と etoki.go、配線の cmd/）。
   - "port/**"
   - "etoki.go"
   - "cmd/**"

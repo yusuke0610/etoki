@@ -73,8 +73,7 @@ func TestNewRejectsInvalidAddr(t *testing.T) {
 	}
 }
 
-// リポジトリは必須。外部リポジトリが差し込みを忘れたまま起動しないよう、
-// 組み立て時点で弾く。
+// リポジトリは必須。配線が渡し忘れたまま起動しないよう、組み立て時点で弾く。
 func TestNewRequiresRepositories(t *testing.T) {
 	t.Parallel()
 
@@ -754,8 +753,8 @@ func TestNewRefusesExposureWithoutAuth(t *testing.T) {
 }
 
 // 止めるときの案内にも、設定の仕方は配線から受け取ったものだけを載せる
-// （ADR 0083）。自前の実装を差し込む構成は ETOKI_* を読まないので、渡されて
-// いなければ名前を出さない。
+// （ADR 0083）。名前を知っているのは配線だけなので、渡されていなければ名前を
+// 出さない。
 func TestNewRefusesExposureWithSetupHint(t *testing.T) {
 	t.Parallel()
 
