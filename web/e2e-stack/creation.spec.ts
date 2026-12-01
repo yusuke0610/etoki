@@ -47,6 +47,11 @@ test("作って、文字を直して保存すると変更ありになり、絵�
   await detail.getByRole("button", { name: "GitHub に作成する" }).click();
   await expect(detail.locator(".creation-result")).toContainText("3 件を作成しました");
   await expect(card).toContainText("作成済み");
+  await expect(detail.locator(".draft-item .badge")).toHaveText([
+    "作成した",
+    "作成した",
+    "作成した",
+  ]);
 
   const created = await fakeItems(request, word);
   // 偽の LLM は epic 1 件とその子の issue 2 件を返す（`internal/fakeupstream/llm.go`）。
@@ -74,6 +79,14 @@ test("作って、文字を直して保存すると変更ありになり、絵�
   await detail.getByRole("button", { name: "GitHub に作成する" }).click();
   await expect(detail.locator(".creation-result")).toContainText("3 件を更新しました");
   await expect(card).toContainText("作成済み");
+  // 下書きの印は、サーバーが返した action で決まる（#513）。モックは action を
+  // 手で書くので、本物の応答で作ったか書き換えたかが分かれることはここでしか
+  // 見られない（1 回目は上で「作成した」を見ている）。
+  await expect(detail.locator(".draft-item .badge")).toHaveText([
+    "更新した",
+    "更新した",
+    "更新した",
+  ]);
 
   // **増えずに、同じ 3 件が書き換わっている。** 新しく作ると、消せない draft issue
   // が重複する（ADR 0009）。

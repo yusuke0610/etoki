@@ -53,6 +53,14 @@ if (typeof globalThis.FontFace === "undefined") {
   globalThis.FontFace = StubFontFace as unknown as typeof FontFace;
 }
 
+// jsdom は scrollIntoView を実装していない（寄せる先の寸法を持たない）。ブラウザには
+// あるので、Blob.arrayBuffer と同じく無い側に合わせずここで補う。**寄せたかどうかを
+// 見るテストは、これを spy して呼ばれ方を見る。** 実際に見える範囲に入ったかは
+// E2E でしか分からない。
+if (typeof Element.prototype.scrollIntoView !== "function") {
+  Element.prototype.scrollIntoView = function scrollIntoView(): void {};
+}
+
 // jsdom の Blob は arrayBuffer を実装していない。ブラウザにはあるので、無い側に
 // 合わせて FileReader で書き直すのではなく、ここで補う。
 if (typeof Blob.prototype.arrayBuffer !== "function") {
