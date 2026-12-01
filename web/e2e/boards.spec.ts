@@ -409,7 +409,7 @@ test.describe("ボード", () => {
 
     await saveScene(page);
 
-    // 409 なら「他の人がこのボードを保存しました」が出る。出ないことを見る。
+    // 409 なら「別のタブか端末で先に保存されました」が出る。出ないことを見る。
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.getByText("未保存", { exact: true })).toBeHidden();
 
@@ -426,12 +426,12 @@ test.describe("ボード", () => {
   // 差し替えると、読み込んでいない相手の保存を、こちらの次の保存が黙って上書き
   // する。ここが切れると、`replaceBoard`（`useBoardNavigation`）が応答の
   // `updatedAt` ごと手元を差し替える実装が通る。
-  test("他の人が保存したあとに改名しても、こちらの保存は上書きせずに知らせる", async ({
+  test("別のタブで保存したあとに改名しても、こちらの保存は上書きせずに知らせる", async ({
     page,
   }) => {
     const mock = await openBoardWithMock(page, baseMock());
 
-    // こちらが開いた後に、他の人が保存した状況。版が進むので基準は古くなる。
+    // こちらが開いた後に、別のタブで保存した状況。版が進むので基準は古くなる。
     mock.details[BOARD_ID] = { ...board(), updatedAt: "2026-08-05T09:45:00Z" };
 
     await drawRectangle(page);
@@ -444,7 +444,7 @@ test.describe("ボード", () => {
 
     await saveScene(page);
 
-    await expect(page.getByText("他の人がこのボードを保存しました")).toBeVisible();
+    await expect(page.getByText("別のタブか端末で先に保存されました")).toBeVisible();
     // 相手のシーンはそのまま。上書きしていないことをモック側でも確かめる。
     expect(mock.details[BOARD_ID]?.scene).toBe(board().scene);
   });

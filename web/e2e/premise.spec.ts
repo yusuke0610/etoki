@@ -63,14 +63,14 @@ test.describe("ボードの背景", () => {
     ["保存できたとき", false],
     ["先に書き換えられていたので取り直したとき", true],
   ] as const) {
-    test(`他の人が保存したあとに背景を書き換えても、こちらの保存は上書きせずに知らせる（${name}）`, async ({
+    test(`別のタブで保存したあとに背景を書き換えても、こちらの保存は上書きせずに知らせる（${name}）`, async ({
       page,
     }) => {
       const mock = await openBoardWithMock(page, baseMock());
 
       const dialog = await openPremiseDialog(page);
       await input(dialog).fill("新しい背景");
-      // こちらが開いた後に、他の人が保存した状況。版が進むので基準は古くなる。
+      // こちらが開いた後に、別のタブで保存した状況。版が進むので基準は古くなる。
       mock.details[BOARD_ID] = {
         ...board(),
         updatedAt: "2026-08-05T09:45:00Z",
@@ -86,7 +86,7 @@ test.describe("ボードの背景", () => {
       await drawRectangle(page);
       await saveScene(page);
 
-      await expect(page.getByText("他の人がこのボードを保存しました")).toBeVisible();
+      await expect(page.getByText("別のタブか端末で先に保存されました")).toBeVisible();
       // 相手のシーンはそのまま。上書きしていないことをモック側でも確かめる。
       expect(mock.details[BOARD_ID]?.scene).toBe(board().scene);
     });

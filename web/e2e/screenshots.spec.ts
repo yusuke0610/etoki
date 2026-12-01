@@ -380,7 +380,7 @@ test.describe("スクリーンショット", () => {
     await shot(page, "08-target-change-blocked");
   });
 
-  // 他の人が先に保存した状態（ADR 0020）。上書きしなかったことと、この後どう
+  // 別のタブか端末で先に保存された状態（ADR 0020）。上書きしなかったことと、この後どう
   // すればよいかが読める必要がある。
   test("保存が衝突した状態を撮る", async ({ page }) => {
     const mock = await openBoardWithMock(page, baseMock());
@@ -388,7 +388,7 @@ test.describe("スクリーンショット", () => {
     mock.details[BOARD_ID] = { ...board(), updatedAt: "2026-08-05T09:45:00Z" };
     await drawRectangle(page);
     await saveScene(page);
-    await page.getByText("他の人がこのボードを保存しました").waitFor();
+    await page.getByText("別のタブか端末で先に保存されました").waitFor();
     await shot(page, "15-save-conflict");
   });
 

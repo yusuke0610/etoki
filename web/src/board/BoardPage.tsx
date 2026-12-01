@@ -342,6 +342,7 @@ export function BoardPage({
     boardName: board.name,
     exclusive,
     isDirty,
+    annotations,
     updateElements,
     onError,
   });
