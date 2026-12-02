@@ -629,6 +629,43 @@ describe("useBoardNavigation", () => {
     });
   });
 
+  // 最初の作成で作成先は固定される（ADR 0014）。開いた時点の値のままだと、
+  // 開き直すまで「作成先を変更」が押せたまま残り、選び直した先で 409 になる（#514）。
+  describe("作成先の固定を手元で立てる", () => {
+    it("開いているボードなら固定を立て、ほかは手元のものを持ち越す", async () => {
+      const { hook } = setup();
+      await openFromList(
+        hook,
+        board("b1", { files: { f1: "{}" }, updatedAt: "2026-10-07T00:00:00Z" }),
+      );
+
+      act(() => hook.result.current.lockTarget("b1"));
+
+      // **版も画像も動かさない。** 取り直していないので、ほかに変わったものは無い
+      // （ADR 0092 / 0074）。
+      expect(hook.result.current.current).toEqual(
+        board("b1", {
+          files: { f1: "{}" },
+          updatedAt: "2026-10-07T00:00:00Z",
+          targetLocked: true,
+        }),
+      );
+    });
+
+    // 作成の応答は待つあいだにボードを移れる。照合せずに立てると、まだ選び直せる
+    // 別のボードで「作成先を変更」が消える。
+    it("別のボードの作成の応答では立てない", async () => {
+      const { hook } = setup();
+      await openFromList(hook, board("b1"));
+      const before = hook.result.current.current;
+
+      act(() => hook.result.current.lockTarget("b2"));
+
+      expect(hook.result.current.current).toBe(before);
+      expect(hook.result.current.current?.targetLocked).toBe(false);
+    });
+  });
+
   describe("削除", () => {
     it("未保存でも訊かずに外し、一覧から除いて URL を置き換える", async () => {
       const { hook, remove, reload } = setup();

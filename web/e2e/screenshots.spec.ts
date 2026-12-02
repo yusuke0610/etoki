@@ -33,6 +33,7 @@ import {
   authRequiredMock,
   baseMock,
   board,
+  createdRun,
   historyRuns,
   interpretation,
   matchedInterpretationMock,
@@ -369,6 +370,32 @@ test.describe("スクリーンショット", () => {
     const menu = await openBoardMenu(page);
     await menu.getByText("作成先は確定（draft issue を作成済み）").waitFor();
     await shot(page, "37-board-menu-locked");
+  });
+
+  // 最初の draft issue を作った直後のメニューと下の帯（#514）。開き直さなくても
+  // 「作成先は確定」に切り替わっていることを、作成の結果と同じ画面で見る。
+  test("作成した直後に作成先が確定したメニューを撮る", async ({ page }) => {
+    const mock = await openBoardWithMock(page, baseMock());
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(annotationCard(page, "ログイン"));
+    // 作成後の取り直しで返る状態を先に差し替えておく。差し替えないと、作った
+    // 注釈のカードが「未作成」のまま写る。
+    mock.annotations[BOARD_ID] = (mock.annotations[BOARD_ID] ?? []).map((a) =>
+      a.name === "ログイン"
+        ? {
+            ...a,
+            state: "created",
+            lastSyncedAt: "2026-08-05T10:00:00Z",
+            items: createdRun().items,
+          }
+        : a,
+    );
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await detail.getByText("3 件を作成しました。").waitFor();
+    await page.locator(".board-context").getByText("作成先は確定").waitFor();
+    const menu = await openBoardMenu(page);
+    await menu.getByText("作成先は確定（draft issue を作成済み）").waitFor();
+    await shot(page, "37-board-menu-locked-after-create");
   });
 
   // 押せない理由は title ではなく本文で出す。ホバーできない利用者と読み上げにも
