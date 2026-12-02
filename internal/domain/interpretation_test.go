@@ -153,6 +153,78 @@ func TestParseInterpretation(t *testing.T) {
 	})
 }
 
+// JSON として読めなかった出力は、どこから読めないのかを出力の抜粋で言う（#445）。
+//
+// encoding/json の文言は不正な 1 バイトを 1 文字として出すので、「こ」の先頭の
+// 0xE3 が 'ã' に化ける。同じ文が「詳細」と再送の指摘の両方に載る。
+func TestParseInterpretation_DescribesUnreadableOutput(t *testing.T) {
+	t.Parallel()
+
+	// 抜粋は 40 文字。39 文字の「あ」のあとに 40 文字目の「い」を置き、41 文字目の
+	// 「う」が切られることで、数える単位が rune であることと境界の両側を見る。
+	forty := strings.Repeat("あ", 39) + "い"
+
+	tests := map[string]struct {
+		raw  string
+		want string
+	}{
+		"文章だけが返ったら、先頭を添えて JSON ではないと言う": {
+			raw:  "この図には決済まわりの課題が 3 つ描かれています。",
+			want: "parse interpretation: 出力が JSON ではありません（先頭: 「この図には決済まわりの課題が 3 つ描かれています。」）",
+		},
+		"40 文字ちょうどなら切らない": {
+			raw:  forty,
+			want: "parse interpretation: 出力が JSON ではありません（先頭: 「" + forty + "」）",
+		},
+		"41 文字なら 40 文字で切り、切ったことを示す": {
+			raw:  forty + "う",
+			want: "parse interpretation: 出力が JSON ではありません（先頭: 「" + forty + "…」）",
+		},
+		// JSON の空白は読み飛ばされるので、先頭として見せるのはその後ろから。
+		"先頭の空白は抜粋に入れない": {
+			raw:  " \n\tこの図には",
+			want: "parse interpretation: 出力が JSON ではありません（先頭: 「この図には」）",
+		},
+		// 改行をそのまま載せると、再送の指摘の箇条書きが途中で割れる。全角の空白は
+		// 文章の一部なので書き直さない。
+		"改行とタブは書き直し、全角の空白は残す": {
+			raw:  "見出し\n　本文\tです",
+			want: `parse interpretation: 出力が JSON ではありません（先頭: 「見出し\n　本文\tです」）`,
+		},
+		// encoding/json は true の綴りの途中（'h'）で失敗する。失敗した場所から
+		// 見せると、文章が「his diagram」と欠けて見える。
+		"英語の文章も先頭から見せる": {
+			raw:  "this diagram has three items.",
+			want: "parse interpretation: 出力が JSON ではありません（先頭: 「this diagram has three items.」）",
+		},
+		// 文字列の中の " をエスケープし忘れると、閉じたあとの「は」で失敗する。
+		"JSON の途中で読めなくなったら、読めなくなった所から見せる": {
+			raw: `{"summary":"s","items":[{"localId":"i1","kind":"issue","title":"t",` +
+				`"body":"彼は"はい"と言った","parentLocalId":null}]}`,
+			want: `parse interpretation: 出力の途中から JSON として読めません（「はい"と言った","parentLocalId":null}]}」から）`,
+		},
+		// 読めなくなった所は、先頭の空白も数えた位置で決まる。
+		"先頭に空白があっても、読めなくなった所から見せる": {
+			raw:  "  \n" + `{"summary": この図には}`,
+			want: "parse interpretation: 出力の途中から JSON として読めません（「この図には}」から）",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := domain.ParseInterpretation([]byte(tt.raw), nil)
+			if err == nil {
+				t.Fatal("ParseInterpretation() = nil, want error")
+			}
+			if got := err.Error(); got != tt.want {
+				t.Errorf("err =\n%s\nwant\n%s", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestInterpretation_Validate_Valid(t *testing.T) {
 	t.Parallel()
 
