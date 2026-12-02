@@ -753,6 +753,22 @@ test.describe("スクリーンショット", () => {
     await shot(page, "24-table");
   });
 
+  // 見えている範囲の中央に文字があるところへ表を置いた状態（#454）。セルの地を
+  // 塗らないので、下の文字が隠れずに読めるかを見る。
+  test("文字の上に表を置いた状態を撮る", async ({ page }) => {
+    await openBoardWithMock(page, baseMock());
+    // 中央を覆う矩形を描き、その中央に文字を入れる（選んだままのダブルクリック）。
+    await drawRectangle(page);
+    const canvas = await page.locator(".excalidraw canvas").first().boundingBox();
+    if (!canvas) throw new Error("キャンバスが表示されていない");
+    await page.mouse.dblclick(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await page.keyboard.type("付箋に書いた文字");
+    await page.keyboard.press("Escape");
+
+    await chooseFromMenu(page, "表");
+    await shot(page, "56-table-over-text");
+  });
+
   // 引いた解釈が 2 件並んだ状態。どれを作成に送るのかが読めるかを見る。
   test("解釈の履歴を撮る", async ({ page }) => {
     const mock = await openBoardWithMock(page, baseMock());
