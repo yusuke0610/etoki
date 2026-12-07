@@ -189,6 +189,28 @@
   color: var(--color-text-subtle);
 }
 
+/*
+ * 作成が途中で止まったことの知らせ（#442）。1 行に 1 つずつ、状態のバッジの下に
+ * 置く。**バッジにはしない。** バッジは 3 状態の件数で、知らせはその内数か
+ * 別の軸なので、同じ並びに置くと足し合わせて読める。
+ */
+.board-card-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+/*
+ * 届いたか分からない書き込み（ADR 0056）。注釈のパネル（`.annotation-warning`）と
+ * 同じ色にする。文字でも言っている。
+ */
+.board-card-warning {
+  color: var(--color-warning);
+}
+
 .board-card-note {
   margin: 0;
 }

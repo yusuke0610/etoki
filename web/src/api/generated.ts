@@ -1129,8 +1129,9 @@ export interface components {
             projectUrl: string;
         };
         /**
-         * @description 注釈の 3 状態ごとの件数。保存済みシーンが基準で、注釈の状態
-         *     （`AnnotationStatus.state`）と同じ判定で数える。
+         * @description 注釈の 3 状態ごとの件数と、前回の実行が途中で失敗した注釈の数。
+         *     保存済みシーンが基準で、注釈の状態（`AnnotationStatus.state` と
+         *     `lastRunOutcome`）と同じ判定で数える。
          *
          *     キャンバスから消えた注釈（`DetachedAnnotation`）は数えない。3 状態を
          *     持たないため（ADR 0046）。
@@ -1139,16 +1140,46 @@ export interface components {
             uncreated: number;
             created: number;
             changed: number;
+            /**
+             * @description 前回の実行が途中で失敗した注釈の数（`lastRunOutcome` が
+             *     `incomplete`、ADR 0043）。
+             *
+             *     **3 状態とは別の軸で、`created` と `changed` の内数。** 途中で
+             *     失敗しても作れたぶんは記録するので、状態は変わらない（ADR 0009）。
+             *     足し合わせて注釈の数にしないこと。
+             *
+             *     届いたか分からない書き込み（`BoardListEntry.unconfirmedWriteCount`）が
+             *     0 件でも途中で止まった実行はある（draft issue は作れたが種別の設定で
+             *     失敗した、項目のあいだで接続が切れた）ので、別に数える
+             */
+            incomplete: number;
         };
         /**
-         * @description 一覧で返すボード。ボードの共通部分に、注釈の 3 状態の件数を足したもの。
-         *     開く前にどのボードに手を打つものがあるかを見せるため（#200）。
+         * @description 一覧で返すボード。ボードの共通部分に、注釈の 3 状態の件数と、GitHub に
+         *     届いたか分からない書き込みの件数を足したもの。開く前にどのボードに手を
+         *     打つものがあるかを見せるため（#200、#442）。
          *
          *     **件数は一覧にだけ載せる。** `BoardSummary` に置くと、取り込んでいる
          *     `BoardDetail` を返すすべての応答で数えることになる。開いたボードの
          *     状態は注釈の一覧（`AnnotationStatus`）が持っている。
          */
         BoardListEntry: components["schemas"]["BoardSummary"] & {
+            /**
+             * @description GitHub に届いたか分からない書き込みの件数（ADR 0056）。削除の
+             *     確認（`BoardDeletion.unconfirmedWriteCount`）と同じ数え方で、
+             *     キャンバスから消えた注釈のぶんも含み、あとで確定の記録が付いた
+             *     ものは含まない。
+             *
+             *     **`annotationCounts` には入れない。** 出どころはシーンではなく
+             *     実行の記録なので、シーンを読めなかったボードでも数える。
+             *     `annotationCounts` に入れると、読めないボードでは null に
+             *     巻き込まれる。
+             *
+             *     **失敗した件数ではない。** 届いたかどうかを etoki は知らない。
+             *     確かめるのは開発者で、etoki は GitHub に照合しにいかない
+             *     （中核思想 3）
+             */
+            unconfirmedWriteCount: number;
             /**
              * @description 注釈の 3 状態ごとの件数。**シーンを読めなかったボードは null**。
              *     1 枚のシーンが壊れているだけで一覧全体を失敗させない。
