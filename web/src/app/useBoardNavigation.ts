@@ -466,9 +466,19 @@ export function useBoardNavigation({
       // 置くと保存の基準が進み（`useSceneSave`）、読み込んでいない相手の保存を
       // 次の保存が黙って上書きする。版を動かすのはシーンの保存とキャンバスの読み
       // 直しだけ。
+      //
+      // **作成先の固定は、どちらかが立っていれば残す**（ADR 0014、`lockTarget`）。
+      // 固定は解けないので、応答の false は「組み立てた時点ではまだ run が無かった」
+      // 以上を言わない。作成の直後に届いた改名の応答で手元の固定を外すと、
+      // 「作成先を変更」が戻り、押した先で 409 になる（#529 の full review）。
       setCurrent((open) =>
         open?.id === board.id
-          ? { ...board, files: open.files, updatedAt: open.updatedAt }
+          ? {
+              ...board,
+              files: open.files,
+              updatedAt: open.updatedAt,
+              targetLocked: open.targetLocked || board.targetLocked,
+            }
           : open,
       );
       void reload();

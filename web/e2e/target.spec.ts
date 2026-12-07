@@ -20,6 +20,7 @@ import {
   startNewBoard,
 } from "./helpers/board";
 import {
+  ANNOTATION_IDS,
   BOARD_ID,
   BOARD_NAME,
   baseMock,
@@ -782,7 +783,16 @@ test.describe("作成先の選択", () => {
     page.on("request", (r) => {
       if (isBoardDetail(r)) reopened.push(r.url());
     });
+    // **この注釈への作成が飛んだことも見る。** モックの作成の口はどの注釈にも
+    // 同じ応答を返すので、完了の文だけでは違う注釈へ送っても通る。
+    const created = page.waitForRequest(
+      (r) =>
+        r.method() === "POST" &&
+        new URL(r.url()).pathname ===
+          `/api/boards/${BOARD_ID}/annotations/${ANNOTATION_IDS.uncreated}/items`,
+    );
     await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await created;
     await expect(detail.getByText("3 件を作成しました。")).toBeVisible();
 
     // 確定していることは、閉じたメニューの外の下の帯で読める（#62）。

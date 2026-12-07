@@ -664,6 +664,35 @@ describe("useBoardNavigation", () => {
       expect(hook.result.current.current).toBe(before);
       expect(hook.result.current.current?.targetLocked).toBe(false);
     });
+
+    // 切れると: 作成の直後に届いた改名の応答（run が記録される前に組み立てられた
+    // `targetLocked: false`）で固定が外れ、「作成先を変更」が戻る。押すと選択画面に
+    // 進み、設定の時点で 409 になる（#529 の full review の指摘）。
+    it("固定のあとに届いた、固定前の改名の応答では外れない", async () => {
+      const { hook } = setup();
+      await openFromList(hook, board("b1"));
+      act(() => hook.result.current.lockTarget("b1"));
+
+      act(() =>
+        hook.result.current.replaceBoard(
+          detail("b1", { name: "新しい名前", targetLocked: false }),
+        ),
+      );
+
+      expect(hook.result.current.current?.name).toBe("新しい名前");
+      expect(hook.result.current.current?.targetLocked).toBe(true);
+    });
+
+    // 固定はサーバーの答えでも立つ（開いたあとに別のタブで作成した、など）。
+    // 手元の false で応答の true を打ち消さない。
+    it("応答が固定済みなら、手元が未固定でも立てる", async () => {
+      const { hook } = setup();
+      await openFromList(hook, board("b1"));
+
+      act(() => hook.result.current.replaceBoard(detail("b1", { targetLocked: true })));
+
+      expect(hook.result.current.current?.targetLocked).toBe(true);
+    });
   });
 
   describe("削除", () => {
