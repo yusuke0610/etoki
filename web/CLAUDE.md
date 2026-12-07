@@ -1,6 +1,6 @@
 # web/ の規約
 
-フロントエンドを触るときの約束。全体の規約はリポジトリルートの `CLAUDE.md`。
+フロントエンドを触るときの約束。
 パスはリポジトリルートからで書く。作業ディレクトリがルートのままでも辿れる
 ようにするため。
 
@@ -35,10 +35,8 @@
 
 ## 下のディレクトリの規約
 
-**1 つのディレクトリで閉じる約束はそのディレクトリの `CLAUDE.md` に置く。** そこを
-触ったときに、このファイルと一緒に読み込まれる。**画面をまたぐ約束（保存・
-未保存・配色・失敗の見せ方・アクセシビリティなど）はこのファイルに残す。** 片方の
-ディレクトリだけを触るときにも要るものを下へ移すと、要る場面で読まれない。
+1 つのディレクトリで閉じる約束はそのディレクトリの `CLAUDE.md` に、画面を
+またぐ約束はこのファイルに置く。
 
 | 場所                                  | 中身                                       |
 | ------------------------------------- | ------------------------------------------ |
@@ -183,6 +181,9 @@
 
 ## キャンバスへの書き込み
 
+- **注釈にした frame を見分けさせるのは、キャンバスに重ねるだけで要素は変えない**
+  （ADR 0036）。frame の `name` は解釈の入力なので、印を付けると見分けたいだけの
+  操作で LLM が読むものが変わる。
 - **etoki がキャンバスに加える変更は、人の操作として履歴に積む**（#144）。
   図のドラフト・mermaid の貼り付け・表・注釈の付け外しと種別・取り込みは、
   どれも開発者が押して起こした変更で、置き間違いを戻す手段が要る。
@@ -577,100 +578,67 @@ cd web && bunx playwright test -c playwright.stack.config.ts e2e-stack/save.spec
 
 ## ツールチェーン上の非自明な設定
 
-触る前に理由を把握しておくべきもの。消すと壊れる。
+触る前に理由を把握しておくべきもの。消すと壊れる。**理由は設定の隣のコメントが
+正本で、ここには「どこにあるか」と「壊れたらどこで分かるか」だけを置く**
+（`.claude/rules/toolchain.md` と同じ形）。コメントを書けない `package.json` の
+固定だけは、ここに理由を書く。
 
-- **整形は `make fmt`。`web/package.json` に prettier は無い。** 設定は
-  ルートの `.prettierrc.json` で、道具は devShell にある。`web/` の中から
-  呼ばない理由は Makefile の `lint-fmt` のコメント。`bun run lint` が見るのは
-  eslint と `tsc` だけ。
-- **`web/vite.config.ts` の `excalidrawFontAssets`** — キャンバスのフォントを
-  etoki 自身の配信元から配る。**外すと実行時に `esm.sh` へ取りに行く**（#114）。
-  向け先（`window.EXCALIDRAW_ASSET_PATH`）と配り先を**同じ定数から出している**
-  ので、アプリ側のモジュールに書き写さない。**Excalidraw は指定した先が 404 に
-  なると必ず CDN へ落ちる**ので、配り漏れは画面のどこにも出ない。気づけるのは
-  `web/e2e/assets.spec.ts` だけで、そこは**文字のあるシーンで開いている**。
-  手書きフォントを取りに行くのは描く文字があるときだけなので、既定のシーン
-  （frame だけ）では 1 つも要求が出ない。**画面の書体（Assistant）は別の経路**
-  で、`App.tsx` が読む Excalidraw の CSS の `@font-face` を Vite が束ねて配る
-  （#203）。こちらも外へ出ていないことを同じ spec が一覧とログインの画面で見る。
+- **整形は `make fmt`。`web/package.json` に prettier は無い。** `bun run lint` が
+  見るのは eslint と `tsc` だけ。理由は Makefile の `lint-fmt`。
+- **`web/vite.config.ts`** — `excalidrawFontAssets`（キャンバスのフォントを自前の
+  配信元から配る）、test セクション（`alias` / `inline` / `include`）。外したら
+  気づけるのはフォントが `web/e2e/assets.spec.ts`、test セクションが vitest の
+  起動。**フォントの配り先の定数をアプリ側に書き写さない。**
+- **`web/src/test-setup.ts`** — canvas と `FontFace` のスタブ。**要るのは読み
+  込めることだけで、測った文字幅は本物ではない。** mermaid の `getBBox` の
+  スタブも同じ理由で `src/excalidraw/mermaid.test.ts` の中だけに閉じてある。
+  種類ごとに要素になるかはブラウザ（E2E）でしか分からない（ADR 0040）。
+- **`web/tsconfig.json`** — `include` の `e2e` / `e2e-stack`（モックと通しの
+  E2E を契約の生成型で検査する、ADR 0012）と `allowImportingTsExtensions`
+  （`web/build/` を拡張子つきで import する）。
 - **`web/build/thirdPartyNotices.ts`** — 同梱したもののライセンスの表示を
-  `web/dist/third-party-notices.txt` に書き出す（ADR 0070）。**表示が欠けると
-  ビルドが落ちる。** 落ちたらメッセージが指すファイルを直す。
-  - **ソースに第三者のものを写したら、そのファイルの先頭に表示をブロック
-    コメントで置き、`/*!` で始めるか `@license` を含める。** 説明のコメント
-    とは分ける。同じコメントにすると説明まで表示に出るので、印の無い
-    コメントに著作権の表示があるとビルドを止めている。行コメントに置いた
-    表示も止める。一覧を別に持たないので、置けばそれだけで載る。
-  - **Excalidraw を上げてフォントの家族が変わったら `web/build/fontNotices.ts`
-    を直す。** 著作権の行は、配っているファイルの name テーブルと配布元の
-    ライセンスのファイルから写す。推測で書かない。
-  - **本文を同梱していないパッケージは `web/build/packageNotices.ts` で補う。**
-    配布元のリポジトリのライセンスのファイルから写す。
-  - **ビルドの道具（`web/build/`）は拡張子つきで import する**
-    （`tsconfig.json` の `allowImportingTsExtensions`）。`vite.config.ts` から
-    読むので、拡張子が無いと Vite が将来の既定の読み込み方では読めないと
-    警告する。テストは jsdom で回るので、`new URL(相対, import.meta.url)` で
-    パスを組まない（jsdom の `URL` では `http://localhost` に化ける）。
-- **`web/vite.config.ts` の test セクション** — excalidraw を vitest で読むのに
-  3 つ必要。prod バンドルへの `alias`、`open-color`（実体が JSON）の `inline`、
-  そして `src/test-setup.ts` の canvas スタブ（import 時に 2D コンテキストの
-  機能検出が走る）。
-- **`src/test-setup.ts` の `FontFace` スタブ** — jsdom は CSS Font Loading API を
-  持たない。excalidraw はラベル付きの要素を作るときにフォントの登録簿を組み立て
-  るので、無いと `convertToExcalidrawElements` がその場で落ちる。canvas と同じで
-  **要るのは読み込めることだけ。測った文字幅は本物ではない。**
-- **`@excalidraw/mermaid-to-excalidraw` は exact 指定で、`@excalidraw/excalidraw`
-  が依存している版に揃える**（`node_modules/@excalidraw/excalidraw/package.json`
-  で見る）。揃えないと同じ変換器が 2 つ入り、excalidraw が内部で使うものと
-  etoki が呼ぶものが別になる。`@excalidraw/excalidraw` を上げたら**同じコミットで
-  こちらも合わせる。**
-- **mermaid の変換は vitest では図の種類ごとに確かめられない**（ADR 0040）。
-  mermaid は SVG を描いてその実寸を測るので、jsdom では本物と違う経路を通る。
-  `src/excalidraw/mermaid.test.ts` の `getBBox` スタブがそれを補っているが、
-  **返している寸法は本物ではない**ので、そのファイルの中だけに閉じてある。
-  種類ごとに要素になるかどうかはブラウザ（E2E）でしか分からない。
-- **`web/package.json` の `overrides` で mermaid を古い版に固定している**
-  （ADR 0061、#180）。変換器が引く間接依存で、新しい mermaid では ER 図と
-  subgraph 付きの flowchart が画像に落ち、図のドラフトが置けない。**外す条件は
-  `web/e2e/diagramChat.spec.ts` の「図形として置ける」が `overrides` なしで
-  通ること。** 変換器を上げたらまず外して回す。固定した版に残る既知の脆弱性を
-  受け入れている理由は ADR にある。**mermaid の貼り付け（#181）で外から来る
-  文字列を描くようになったので見直し、塞げるものは塞いだ**（ADR 0062）。
-  **固定を外したら、受け入れた CSS の注入が消えたかを確かめる。**
-- **Excalidraw 自身の mermaid の入口は閉じてある**（ADR 0067）。「その他」
-  メニューの「Mermaid to Excalidraw」は `web/src/board/board.css` で隠し、キャンバスへの
-  貼り付けの自動変換は `BoardCanvas` の `onPaste` で止めている。**どちらも開いて
-  いると、上の脆弱性の受け入れの前提が崩れる。** props で消せない UI に外から
-  手を入れているので、Excalidraw を上げると黙って戻りうる。
-  `web/e2e/excalidrawMermaid.spec.ts` と `src/excalidraw/excalidrawMermaid.test.ts`
-  が落ちたら、隠し方と判定の写しを見直す。
-- **Excalidraw のメニューの入口（≡）の名前は etoki が付けている**（#299、
-  ADR 0039 の追記）。0.18.1 の `MainMenu` は名前を渡す口を持たないので、
-  `useMenuTriggerName` が `data-testid="main-menu-trigger"` のボタンに
-  `aria-label` を付け、作り直されたら付け直す。Excalidraw を上げて印が変わると
-  黙って外れる。**メニューを開く spec がまとめて落ちたら**（`openBoardMenu` は
-  入口を名前で引く）、まずここを疑う。
-- **`web/vite.config.ts` の `test.include`** — vitest の既定は `*.spec.ts` も
-  拾うため、明示しないと Playwright の spec を vitest が実行しようとする。
-- **`web/tsconfig.json` の `include` に `e2e` がある。** E2E のモックが契約の
-  生成型から外れたことを `tsc` に見つけさせるため。外すと ADR 0012 の仕組みが
-  黙って効かなくなる。**通しの E2E の `e2e-stack` と、その設定も入れてある。**
-  実物の応答を読む型（`BoardWithFiles` など）も契約の生成型から取っている。
+  書き出す（ADR 0070）。**表示が欠けるとビルドが落ちる**ので、落ちたらメッセージが
+  指すファイルを直す。**ソースに第三者のものを写したら、そのファイルの先頭に
+  表示をブロックコメントで置き、`/*!` で始めるか `@license` を含める**（説明の
+  コメントとは分ける）。
 - **`web/src/excalidraw/assumptions.test.ts`** — `customData` が serialize と
-  restore を越えて残るという、注釈設計の前提そのものを固定するテスト。
-  ライブラリ更新で落ちたら設計を見直す合図。
-- **`typescript` は 6 系のまま。** typescript-eslint が TS 7 の API をまだ
-  読めず、上げると eslint が規則を 1 つも見ないまま起動で落ちる。**これだけは
-  外部が追いつけば消える固定。** typescript-eslint が読めるようになったら、
-  ここと `ignore` の両方を外す。
-- **`@playwright/test` のバージョンは exact 指定。** devShell が渡す
+  restore を越えて残るという、注釈設計の前提そのもの。落ちたら設計を見直す合図。
+
+### Excalidraw を上げたら
+
+props で消せない UI に外から手を入れている箇所と、ライブラリの値の写しがある。
+**上げると黙って戻りうる**ので、落ちたらここを疑う。
+
+- `@excalidraw/mermaid-to-excalidraw` を `@excalidraw/excalidraw` が依存している版
+  （`node_modules/@excalidraw/excalidraw/package.json`）に**同じコミットで**揃える。
+  揃えないと同じ変換器が 2 つ入り、excalidraw が使うものと etoki が呼ぶものが
+  別になる。
+- フォントの家族が変わったら `web/build/fontNotices.ts` を直す。
+- 自前の mermaid の入口を閉じている（ADR 0067）。落ちるのは
+  `web/e2e/excalidrawMermaid.spec.ts` と `src/excalidraw/excalidrawMermaid.test.ts`。
+- メニューの入口（≡）の名前は `useMenuTriggerName` が付けている（#299）。
+  **メニューを開く spec がまとめて落ちたら**、まずここ。
+
+### `package.json` で固定しているもの
+
+- **`typescript` は 6 系のまま。** typescript-eslint が TS 7 の API をまだ読めず、
+  上げると eslint が規則を 1 つも見ないまま起動で落ちる。**外部が追いつけば
+  消える固定。** 読めるようになったら、ここと `ignore` の両方を外す。
+- **`@playwright/test` は exact 指定。** devShell が渡す
   `playwright-driver.browsers`（nixpkgs 側）と揃っていないと、要求される
   リビジョンのブラウザが見つからず E2E が起動しない。`nix flake update` で
   `playwright-driver` が動いたら `web/package.json` も同じ値に上げる。
+- **`@excalidraw/mermaid-to-excalidraw` は exact 指定**（理由は上）。
+- **`overrides` で mermaid を古い版に固定している**（ADR 0061、#180）。新しい
+  mermaid では ER 図と subgraph 付きの flowchart が画像に落ち、図のドラフトが
+  置けない。**外す条件は `web/e2e/diagramChat.spec.ts` の「図形として置ける」が
+  `overrides` なしで通ること。** 変換器を上げたらまず外して回す。固定した版に
+  残る脆弱性を受け入れている理由は ADR 0061 / 0062。**外したら、受け入れた
+  CSS の注入が消えたかを確かめる。** 自前の mermaid の入口を閉じている（上）のも、
+  この受け入れの前提。
 
-ここで固定しているもの（`@playwright/test`、`@excalidraw/mermaid-to-excalidraw`、
-`typescript`）は `.github/dependabot.yml` の
-`ignore` にも入っている（[ADR 0035](../docs/adr/0035-know-about-dependency-updates.md)）。
+ここで固定しているもの（mermaid を除く）は `.github/dependabot.yml` の `ignore` にも
+入っている（[ADR 0035](../docs/adr/0035-know-about-dependency-updates.md)）。
 **固定をやめるならそちらも外す。** 残っていると、上げたつもりで上がらない。
-mermaid だけは入れていない。間接依存なので version updates の対象にならず、
-脆弱性の知らせは残しておきたいため（ADR 0061）。
+mermaid は間接依存で version updates の対象にならず、脆弱性の知らせは残して
+おきたいので入れていない（ADR 0061）。

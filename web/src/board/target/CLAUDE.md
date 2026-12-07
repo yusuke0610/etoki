@@ -2,9 +2,6 @@
 
 作成先と、GitHub へ辿るリンクの約束。
 
-上の階層の `web/CLAUDE.md` と `web/src/board/CLAUDE.md` も一緒に読み込まれる。
-そこにある約束はここに書かない。パスはリポジトリルートからで書く。
-
 ## GitHub へ辿るリンク（ADR 0025 / 0057）
 
 - **URL を組み立てない**（理由は `internal/CLAUDE.md`）。規則は

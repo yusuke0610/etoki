@@ -4,9 +4,6 @@
 `web/src/excalidraw/`（`mermaid.ts` / `mermaidPaste.ts`）にあり、そちらを
 触るときもここを読む。
 
-上の階層の `web/CLAUDE.md` と `web/src/board/CLAUDE.md` も一緒に読み込まれる。
-そこにある約束はここに書かない。パスはリポジトリルートからで書く。
-
 ## 図のドラフトのチャット（ADR 0041）
 
 **AI が作るのはドラフト。保存も構造分解もさせない。既存の絵にも触らない。**

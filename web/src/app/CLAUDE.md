@@ -1,12 +1,7 @@
 # web/src/app/ の規約
 
-アプリの殻（ロゴ・URL）を触るときの約束。キャンバスが外れる導線
-（`useBoardNavigation.ts`）の約束は画面をまたぐので `web/CLAUDE.md` の
-「未保存のまま離れさせない」、同意の画面の URL（`parseConsentRequest`）は
-`web/src/connections/CLAUDE.md` にある。
-
-上の階層の `web/CLAUDE.md` も一緒に読み込まれる。
-そこにある約束はここに書かない。パスはリポジトリルートからで書く。
+アプリの殻（ロゴ・URL）を触るときの約束。同意の画面の URL
+（`parseConsentRequest`）は `web/src/connections/CLAUDE.md` にある。
 
 ## ロゴ（ADR 0084）
 
