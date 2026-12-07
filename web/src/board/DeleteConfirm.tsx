@@ -58,7 +58,7 @@ export function DeleteConfirm({ name, deletion, onConfirm, onCancel }: Props) {
         届いたか分からない書き込みは、記録の件数に混ぜずに別に言う（ADR 0042 の
         追記、0056）。**これしか無いボードで「記録はありません」と言わない。**
         draft issue が作られているかもしれず、確かめにいく手掛かりは注釈の詳細の
-        記録にしか無い。「失敗しました」とも書かない（web/CLAUDE.md）。
+        記録にしか無い。「失敗しました」とも書かない（web/src/board/annotations/CLAUDE.md）。
       */}
       {unconfirmed > 0 && (
         <p>

@@ -56,7 +56,7 @@ CodeRabbit は増分レビューなので、2 回目以降は**前回から変�
 知らない。よくあるもの:
 
 - `content_hash` がテキストのみなのを「バグ」と言われる → 仕様。
-  `TestComputeContentHash_IgnoresNonTextChanges` で固定してある（`internal/CLAUDE.md`）。
+  `TestComputeContentHash_IgnoresNonTextChanges` で固定してある（`internal/domain/CLAUDE.md`）。
 - `Origin` の無いリクエストを通すのを「穴」と言われる → ADR 0013 の判断。
 - `sync_runs` を上書きしないのを「無駄」と言われる → ADR 0007 の判断。
 

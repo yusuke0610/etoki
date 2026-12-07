@@ -293,7 +293,7 @@ export async function installApi(page: Page, mock: ApiMock): Promise<ApiMock> {
 /**
  * 応答を壊して、描画中に落ちる状況を作る。
  *
- * **ここだけ本文を生成型で書かない**（`web/CLAUDE.md`）。壊れていること自体が
+ * **ここだけ本文を生成型で書かない**（`web/e2e/CLAUDE.md`）。壊れていること自体が
  * 入力なので、型に合わせると再現しない。フロントは応答を検証せずに型として
  * 扱うので、契約から外れた本文はそのまま render まで届く。
  *

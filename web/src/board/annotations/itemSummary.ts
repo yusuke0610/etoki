@@ -17,7 +17,7 @@ import type { RenamedEpic, SelectedActions } from "./interpretationDraft";
  * 入らないので、帯の文でも分けて言う。
  *
  * 取り残しは本文にも一覧で出すが、帯は下端に固定しているので件数をここにも
- * 添える（作成ボタンの手前に出す約束、`web/CLAUDE.md`）。
+ * 添える（作成ボタンの手前に出す約束、`web/src/board/annotations/CLAUDE.md`）。
  */
 export function creationNotice(
   { create, update }: SelectedActions,

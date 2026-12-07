@@ -140,7 +140,7 @@ gh api --paginate repos/yusuke0610/etoki/security-advisories \
 - **動かしていないものは「コードを読んだだけ」と書く。** 測ったものと区別が
   付かないと、読む側が確かめ直す範囲を決められない。
 - E2E は専用のポート（既定 5174、`E2E_PORT`）で毎回自分の dev サーバーを立てる
-  ので、`make dev` が動いていても止めなくてよい（`web/CLAUDE.md` の「E2E テスト」）。
+  ので、`make dev` が動いていても止めなくてよい（`web/e2e/CLAUDE.md` の「E2E テスト」）。
 
 ## 6. 振り分ける
 

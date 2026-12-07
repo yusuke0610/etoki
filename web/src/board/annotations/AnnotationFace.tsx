@@ -239,7 +239,7 @@ export function AnnotationFace({
             履歴は一度でも実行した注釈にだけ出す。**未実行の注釈にも出すと、
             常に空の枠が並ぶ。** lastSyncedAt があることと run が 1 件以上
             あることは同じ（最新 run から来る）。**件数は読み込んだあとだけ
-            添える。** 履歴は押されるまで引かない（`web/CLAUDE.md`）ので、
+            添える。** 履歴は押されるまで引かない（`web/src/board/annotations/CLAUDE.md`）ので、
             開く前は件数を知らない。
           */}
           {a.lastSyncedAt !== undefined && (
