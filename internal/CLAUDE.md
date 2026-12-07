@@ -25,11 +25,12 @@ UI は未保存の変更があることを表示する。
 この流れのどこかで守る約束のうち、複数のパッケージにまたがるものはここに、
 1 つのパッケージで閉じるものはそのディレクトリに置く。
 
-| 場所                         | 中身                                                                 |
-| ---------------------------- | -------------------------------------------------------------------- |
-| `internal/domain/CLAUDE.md`  | `content_hash` の入力、解釈の結果の検査（epic / issue）              |
-| `internal/usecase/CLAUDE.md` | 一覧の件数、解釈の入力、図のドラフト生成、LLM の上限、作成先         |
-| `.claude/rules/`             | `internal/httpapi/`（Gin・Origin 検証）と `internal/adapter/github/` |
+| 場所                                | 中身                                                         |
+| ----------------------------------- | ------------------------------------------------------------ |
+| `internal/domain/CLAUDE.md`         | `content_hash` の入力、解釈の結果の検査（epic / issue）      |
+| `internal/usecase/CLAUDE.md`        | 一覧の件数、解釈の入力、図のドラフト生成、LLM の上限、作成先 |
+| `internal/httpapi/CLAUDE.md`        | Gin ハンドラ、境界の DTO とエラー、Origin 検証               |
+| `internal/adapter/github/CLAUDE.md` | GitHub アダプタのページングなど、API を叩く側の縁            |
 
 ## シーンと画像の保存
 

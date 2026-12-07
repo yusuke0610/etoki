@@ -37,17 +37,17 @@ React フロントエンドからなる。**1 人専用で、クラウドに載�
 **このファイルには全体に効くものだけを置く。** 領域ごとの約束はその
 ディレクトリの `CLAUDE.md` にあり、そこを触るときに読み込まれる。
 
-| 場所                               | 中身                                                                   |
-| ---------------------------------- | ---------------------------------------------------------------------- |
-| `CONTRIBUTING.md`                  | 仕様の正本・ブランチ・コミット・PR 本文・レビュー対応・マージ・CI      |
-| `.github/pull_request_template.md` | PR 本文の雛形                                                          |
-| `internal/CLAUDE.md`               | 3 状態判定のデータフロー、保存と実行の記録、ボードの持ち主と権限       |
-| `internal/*/CLAUDE.md`             | `domain/` と `usecase/` で閉じる約束（一覧は `internal/CLAUDE.md`）    |
-| `web/CLAUDE.md`                    | 画面をまたぐ約束、報告にブラウザの実行結果を添える、vite の設定        |
-| `web/**/CLAUDE.md`                 | 機能のディレクトリと E2E で閉じる約束（一覧は `web/CLAUDE.md`）        |
-| `api/CLAUDE.md`                    | OpenAPI が正本、生成器のバージョン                                     |
-| `.claude/rules/`                   | レビュー由来の落とし穴と、狭い範囲でだけ要る約束（触ると読み込まれる） |
-| `.claude/skills/`                  | 手順のスキル。使いどころは各 `SKILL.md` の description                 |
+| 場所                               | 中身                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------ |
+| `CONTRIBUTING.md`                  | 仕様の正本・ブランチ・コミット・PR 本文・レビュー対応・マージ・CI        |
+| `.github/pull_request_template.md` | PR 本文の雛形                                                            |
+| `internal/CLAUDE.md`               | 3 状態判定のデータフロー、保存と実行の記録、ボードの持ち主と権限         |
+| `internal/**/CLAUDE.md`            | パッケージで閉じる約束（一覧は `internal/CLAUDE.md`）                    |
+| `web/CLAUDE.md`                    | 画面をまたぐ約束、報告にブラウザの実行結果を添える、vite の設定          |
+| `web/**/CLAUDE.md`                 | 機能のディレクトリと E2E で閉じる約束（一覧は `web/CLAUDE.md`）          |
+| `api/CLAUDE.md`                    | OpenAPI が正本、生成器のバージョン                                       |
+| `.claude/rules/`                   | 複数のディレクトリやファイルの種類にまたがるテーマ（触ると読み込まれる） |
+| `.claude/skills/`                  | 手順のスキル。使いどころは各 `SKILL.md` の description                   |
 
 `CONTRIBUTING.md` だけは**ディレクトリに紐づかないので自動では読み込まれない**。
 **ブランチを切る前に読む。**
@@ -214,7 +214,7 @@ GitHub App を設定するとログインを要求する（ADR 0015）。**ロ�
   1 本で、App のインストール経由の経路は持たない（ADR 0106）。
 
 ボードの持ち主と権限は `internal/CLAUDE.md`。Gin ハンドラと MCP の入口の約束、
-Origin 検証は `.claude/rules/http-handlers.md`。
+Origin 検証は `internal/httpapi/CLAUDE.md`。
 
 ## 貢献の手順
 

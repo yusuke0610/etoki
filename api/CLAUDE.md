@@ -17,7 +17,7 @@ HTTP 契約を触るときの約束。全体の規約はリポジトリルート
 生成型の使い方の約束は、使う側を触るときに読まれる場所にある。
 
 - Go のハンドラ（`ErrorResponse` に揃える、`gin.H` を書かない）:
-  `.claude/rules/http-handlers.md`
+  `internal/httpapi/CLAUDE.md`
 - フロント（`web/src/api/types.ts` の名前を import する）:
   `web/src/api/CLAUDE.md`
 - E2E のモック（`Reply<T>`）: `web/e2e/CLAUDE.md`

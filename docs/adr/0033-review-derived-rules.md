@@ -83,6 +83,9 @@ rules だけで、一覧は止まったまま残る。#108（9 件）と #121 �
 
 ## 追記（切り口と、効く範囲）
 
+（ADR 0111 で改めた。1 つのディレクトリで閉じる約束はそのディレクトリの
+`CLAUDE.md` に置き、`http-handlers.md` と `github-adapter.md` は移した）
+
 **1 つのディレクトリでだけ要る約束も rules に置いている。** `http-handlers.md`
 （`paths: internal/httpapi/**`）は、`internal/CLAUDE.md` から Gin ハンドラと
 Origin 検証の約束を移したもので（c04b662）、レビュー由来の落とし穴に限らない。

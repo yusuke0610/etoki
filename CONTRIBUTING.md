@@ -173,7 +173,9 @@ UI を触ったならスクリーンショットを添える。`make test-e2e` �
 あとから辿れるのはここになる。書き方は `/pr-review` の「まとめを書く」。
 
 **PR を離れる前に、決着した指摘のうち一般化できるものを
-[`.claude/rules/`](.claude/rules/) へ還す**（[ADR 0033](docs/adr/0033-review-derived-rules.md)）。
+[`.claude/rules/`](.claude/rules/) か、1 つのディレクトリで閉じるならそのディレクトリの
+`CLAUDE.md` へ還す**（[ADR 0033](docs/adr/0033-review-derived-rules.md) /
+[0111](docs/adr/0111-split-claude-md-by-directory.md)）。
 PR ごとの指摘の件数（[`docs/review-findings.md`](docs/review-findings.md)）は、
 2026-11-25 に記録を止めた。
 

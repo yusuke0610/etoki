@@ -1,12 +1,6 @@
----
-paths:
-  - "internal/httpapi/**"
----
+# internal/httpapi/ の規約
 
-# Gin ハンドラと境界の防御
-
-`internal/httpapi/` を触るときの約束。3 状態判定などコアのデータフローは
-`internal/CLAUDE.md` にあり、ここには書かない。
+Gin ハンドラと境界の防御（境界の DTO・エラーの写し方・Origin 検証など）の約束。
 
 ## 境界の DTO とエラー
 
