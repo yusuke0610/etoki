@@ -124,8 +124,9 @@ const diagramSystemPrompt = `あなたはホワイトボードに図の下書き
 // buildDiagramMessage は会話をまるごと 1 通の自己完結したメッセージにする。
 //
 // port.LLMClient は 1 往復ぶんしか運べない（ADR 0005）。会話履歴の代わりに、
-// 何をどう直してきたのかを毎回書き下ろす。**port を拡張しないのは、自前実装を
-// 差し込む外部リポジトリの負担を増やさないため**（ADR 0001 / 0008）。
+// 何をどう直してきたのかを毎回書き下ろす。**port を拡張しないのは、会話の
+// 組み立てをユースケース層に置き、LLMClient の実装を 1 回の呼び出しだけに
+// 保つため**（ADR 0005）。
 func buildDiagramMessage(req DiagramRequest) string {
 	var b strings.Builder
 

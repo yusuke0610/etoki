@@ -298,19 +298,18 @@ func (c *Client) Complete(ctx context.Context, req port.VisionRequest) (port.Vis
 		return port.VisionResponse{}, fmt.Errorf("decode response: %w", err)
 	}
 
+	usage := port.Usage{
+		InputTokens:  resp.Usage.InputTokens,
+		OutputTokens: resp.Usage.OutputTokens,
+	}
 	text, err := extractText(resp, c.maxTokens)
 	if err != nil {
-		return port.VisionResponse{}, err
+		// 打ち切り・拒否・本文の無い応答も HTTP 200 で返り、課金されている。
+		// 失敗として返すぶん、使った量は失敗に添える（ADR 0031 の追記）。
+		return port.VisionResponse{}, &port.UsageError{Usage: usage, Err: err}
 	}
 
-	return port.VisionResponse{
-		Text: text,
-		Raw:  raw,
-		Usage: port.Usage{
-			InputTokens:  resp.Usage.InputTokens,
-			OutputTokens: resp.Usage.OutputTokens,
-		},
-	}, nil
+	return port.VisionResponse{Text: text, Raw: raw, Usage: usage}, nil
 }
 
 // buildRequest は VisionRequest を Messages API のリクエストに詰め替える。
@@ -483,10 +482,9 @@ type apiResponse struct {
 	} `json:"stop_details"`
 	// Usage は使ったトークン数（ADR 0031）。
 	//
-	// 打ち切りや refusal のぶんは呼び出し側に渡らない。Complete がそれらを
-	// エラーとして返し、返り値の VisionResponse を捨てるため。**そこまで
-	// 拾おうとすると「エラーでも中身を読め」という約束が port に増える。**
-	// 自前実装する側の負担を増やさない方を採ってある。
+	// 打ち切りや refusal のように失敗として返す応答でも読む。Complete はそれを
+	// VisionResponse ではなく port.UsageError に載せて返す。「エラーでも中身を
+	// 読め」という約束を port に増やさないため（ADR 0031 の追記）。
 	//
 	// キャッシュ関連（cache_creation_input_tokens / cache_read_input_tokens）は
 	// 読まない。cache_control を送っていないので常に 0 になる。送るように

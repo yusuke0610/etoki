@@ -52,17 +52,36 @@ func (s *BoardService) Deletion(ctx context.Context, id string) (BoardDeletion, 
 
 	// **届いたか分からない書き込みも別に数える**（ADR 0042 の追記）。数えないと、
 	// 未確定しか無いボードで「作成した記録はありません」と言って消させる。
-	// 注釈の詳細の `unconfirmedItems` と同じ口から採る。
-	unconfirmedByAnnotation, err := s.mappings.ListUnconfirmedItemsByBoard(ctx, id)
+	unconfirmed, err := s.countUnconfirmedWrites(ctx, id)
 	if err != nil {
 		return BoardDeletion{}, err
 	}
-	unconfirmed := 0
-	for _, items := range unconfirmedByAnnotation {
-		unconfirmed += len(items)
-	}
 
 	return BoardDeletion{RecordedItemCount: count, UnconfirmedWriteCount: unconfirmed}, nil
+}
+
+// countUnconfirmedWrites はボード全体の、GitHub に届いたか分からない書き込みの
+// 件数を数える（ADR 0056）。
+//
+// **削除の確認とボード一覧の両方がここを通す**（ADR 0042 の追記、#442）。別々に
+// 数えると、同じボードについてカードと削除の確認が違う数を出しうる。
+//
+//   - 注釈の詳細の `unconfirmedItems` と同じ口から採る。あとで確定の記録が付いた
+//     ものは、その口が外している。
+//   - **キャンバスから消えた注釈のぶんも数える。** 確かめる手掛かりは、消えた注釈の
+//     記録（ADR 0046）にも残っている。
+//   - **シーンを読まない。** 出どころは sync_items なので、シーンが読めない
+//     ボードでも数えられる。
+func (s *BoardService) countUnconfirmedWrites(ctx context.Context, boardID string) (int, error) {
+	byAnnotation, err := s.mappings.ListUnconfirmedItemsByBoard(ctx, boardID)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, items := range byAnnotation {
+		n += len(items)
+	}
+	return n, nil
 }
 
 // Delete はボードを消す。

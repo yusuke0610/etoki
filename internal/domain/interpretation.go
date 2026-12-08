@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ItemKind は draft issue の種別。
@@ -126,6 +130,13 @@ func ParseInterpretation(raw []byte, previous []PreviousItem) (Interpretation, e
 
 	var wire interpretationWire
 	if err := dec.Decode(&wire); err != nil {
+		// encoding/json の文言は不正な 1 バイトを 1 文字として出すので、日本語の
+		// 出力では「こ」の先頭の 0xE3 が 'ã' に化ける（#445）。この文は「詳細」にも
+		// 再送の指摘にも載るので、包まずに出力の抜粋で言い直す。
+		var se *json.SyntaxError
+		if errors.As(err, &se) {
+			return Interpretation{}, errors.New("parse interpretation: " + describeSyntaxError(raw, se.Offset))
+		}
 		return Interpretation{}, fmt.Errorf("parse interpretation: %w", err)
 	}
 	if dec.More() {
@@ -139,6 +150,62 @@ func ParseInterpretation(raw []byte, previous []PreviousItem) (Interpretation, e
 	}
 
 	return resolvePreviousRefs(wire.Summary, *wire.Items, previous)
+}
+
+// outputExcerptRunes は、JSON として読めなかった出力から抜き出して見せる長さ
+// （rune で数える）。
+//
+// 40 文字あれば、返ってきたのが文章か、断りの文か、Markdown の見出しや箇条書きかを
+// 見分けられる。それより長くは載せない。同じ文が「詳細」と Warn のログ
+// （usecase の jobTable.logFailure）に出るので、長くすると出力を丸ごとそこへ
+// 写すことになる。再送では直前の出力が全文で LLM に渡る（usecase の
+// buildRetryMessage）ので、指摘に添える抜粋は場所が分かれば足りる。
+const outputExcerptRunes = 40
+
+// describeSyntaxError は JSON として読めなかった出力を、抜粋を添えて言い直す。
+//
+// offset は *json.SyntaxError の Offset。不正な文字まで含めて読んだバイト数で、
+// 先頭の空白も数に入る。1 つ手前がその文字の先頭のバイトになる。
+//
+// **{ で始まっていなければ、失敗した場所ではなく先頭から見せる。** 英語の文章は
+// "this" の 'h' のように true の綴りの途中で失敗するので、失敗した場所から見せると
+// 「his diagram」と欠けて見える。求めているのはオブジェクトなので、{ で
+// 始まっていないなら出力そのものが JSON ではない。
+func describeSyntaxError(raw []byte, offset int64) string {
+	body := bytes.TrimLeft(raw, " \t\r\n")
+	if !bytes.HasPrefix(body, []byte("{")) {
+		return "出力が JSON ではありません（先頭: 「" + excerptOutput(body) + "」）"
+	}
+
+	at := min(max(int(offset)-1, 0), len(raw))
+	return "出力の途中から JSON として読めません（「" + excerptOutput(raw[at:]) + "」から）"
+}
+
+// excerptOutput は b の先頭を outputExcerptRunes 文字まで返す。切ったら「…」を付ける。
+//
+// 改行やタブのような見えない文字は `\n` の形に書き直す。そのまま載せると、再送の
+// 指摘（1 件 1 行の箇条書き、usecase の correctionLines）が途中で割れ、どこまでが
+// 1 件なのかが読めなくなる。全角の空白は文章の一部なので書き直さない
+// （unicode.IsGraphic は空白の区分を見える文字に含める）。
+func excerptOutput(b []byte) string {
+	var sb strings.Builder
+	for n := 0; len(b) > 0; n++ {
+		if n == outputExcerptRunes {
+			sb.WriteString("…")
+			break
+		}
+
+		r, size := utf8.DecodeRune(b)
+		b = b[size:]
+		if unicode.IsGraphic(r) {
+			sb.WriteRune(r)
+			continue
+		}
+		// QuoteRune は '\n' のように ' で囲んで返すので、囲みだけを外す。
+		q := strconv.QuoteRune(r)
+		sb.WriteString(q[1 : len(q)-1])
+	}
+	return sb.String()
 }
 
 // resolvePreviousRefs は LLM が出した previousRef を item ID に解決する。

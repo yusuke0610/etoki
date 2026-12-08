@@ -168,6 +168,7 @@ func TestSetupHints_NameDocumentedVariables(t *testing.T) {
 			githubauth.EnvClientID, githubauth.EnvClientSecret, githubauth.EnvAllowedUserID,
 		}},
 		{"AllowedOrigins", hints.AllowedOrigins, []string{envAllowedOrigins}},
+		{"PublicURL", hints.PublicURL, []string{envPublicURL}},
 	} {
 		names := name.FindAllString(tc.hint, -1)
 		slices.Sort(names)

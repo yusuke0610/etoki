@@ -98,6 +98,7 @@ export function App() {
     createWithTarget,
     createWithoutTarget,
     replaceBoard,
+    lockTarget,
     handleDeleted,
     startPicking,
     changeTarget,
@@ -231,6 +232,7 @@ export function App() {
             capabilities={capabilities}
             onClose={closeBoard}
             onChangeTarget={startPicking}
+            onTargetLocked={lockTarget}
             // 表示名の取り直しと改名と背景の書き換えは、どれも「サーバーが返した
             // ボードで手元を差し替える」だけ。同じ扱いにする（replaceBoard を参照）。
             onTargetRefreshed={replaceBoard}

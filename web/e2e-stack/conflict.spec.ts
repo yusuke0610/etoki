@@ -38,7 +38,7 @@ test("同じボードを 2 つのタブで開き、後から保存した側に�
   // 後から保存する側は、先の保存より前の版の上に描いている。
   await drawRectangle(other);
   await saveScene(other);
-  await expect(other.getByText("他の人がこのボードを保存しました")).toBeVisible();
+  await expect(other.getByText("別のタブか端末で先に保存されました")).toBeVisible();
   // 描いたものは未保存のまま手元に残る。
   await expect(other.getByText("未保存", { exact: true })).toBeVisible();
 

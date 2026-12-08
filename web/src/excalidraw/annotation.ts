@@ -66,18 +66,38 @@ export function isAnnotation(el: SceneElement): boolean {
 }
 
 /**
+ * customData.etoki の中で etoki が使うキー。値はどれも文字列。
+ *
+ * `satisfies` で `AnnotationMeta` のキーと突き合わせてある。メタデータにキーを
+ * 足してここに足し忘れると、そのキーの型を見ないまま注釈と認めてしまうので、
+ * `tsc` で落とす。
+ */
+const META_KEYS = {
+  granularity: true,
+  kind: true,
+} as const satisfies Record<keyof AnnotationMeta, true>;
+
+/**
  * customData.etoki が「メタデータとして読める形」で載っているか。
  *
  * **キーの有無ではなく中身の形を見る。** customData は他のツールも書ける共有
- * 領域なので、etoki 以外が置いた値が来うる。Go 側は AnnotationMeta 構造体と
- * して読むので、オブジェクト以外はメタデータにならない。キーの有無だけを見ると
- * ここだけが注釈と認め、画面に出る注釈がサーバーの解釈対象とずれる。
+ * 領域なので、etoki 以外が置いた値が来うる。読めるのは、オブジェクトで、etoki が
+ * 使うキー（`META_KEYS`）がどれも、無いか null か文字列のときだけ。Go 側
+ * （`internal/domain/scene.go` の `annotationMeta`）がそう読むので、外れた形を
+ * ここだけが注釈と認めると、画面に出る注釈がサーバーの解釈対象とずれる。
+ * **キーの型が違う値（`{ granularity: 5 }`）も「メタデータが無い」と同じ扱い。**
+ * etoki が使わないキーは型を問わず見ない。
  *
  * 配列を外すのは、JavaScript では配列も `typeof === "object"` になるため。
  */
 function hasMeta(el: SceneElement): boolean {
   const meta = el.customData?.[ETOKI_NAMESPACE];
-  return typeof meta === "object" && meta !== null && !Array.isArray(meta);
+  if (typeof meta !== "object" || meta === null || Array.isArray(meta)) return false;
+  const fields = meta as Record<string, unknown>;
+  return Object.keys(META_KEYS).every((key) => {
+    const value = fields[key];
+    return value === undefined || value === null || typeof value === "string";
+  });
 }
 
 /** 要素から粒度を読む。注釈でなければ undefined。 */
