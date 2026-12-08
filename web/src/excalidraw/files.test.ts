@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { filesToSave, openedFiles, referencedFileIds } from "./files";
+import {
+  SAVE_BATCH_CHARS,
+  filesToSave,
+  openedFiles,
+  referencedFileIds,
+  saveBatches,
+} from "./files";
 import type { SceneSource } from "./image";
 
 /** 画像データ。中身で見分けられるように dataURL に印を入れる。 */
@@ -67,6 +73,69 @@ describe("filesToSave", () => {
     const api = canvas([{ id: "a", type: "image", fileId: "pending" }], {});
 
     expect(filesToSave(api, new Set())).toEqual({});
+  });
+});
+
+describe("saveBatches", () => {
+  /** 長さが `n` 文字の画像データ。中身は見ないので、長さだけを決める。 */
+  const ofLength = (n: number) => "x".repeat(n);
+
+  // 目安は Excalidraw が貼らせる 1 枚の上限（4 MiB）を base64 にした長さ
+  // （ADR 0120）。式を写すと、式を変えても通るので、値そのもので見る。
+  it("1 回の目安は 4 MiB を base64 にした長さ", () => {
+    expect(SAVE_BATCH_CHARS).toBe(5_592_408);
+  });
+
+  // シーンは毎回送るので、画像が無くても保存は 1 回走る。空の並びを返すと、
+  // 画像の無い保存がリクエストを 1 つも出さずに終わる。
+  it("送る画像が無ければ、空の束を 1 つ返す", () => {
+    expect(saveBatches({})).toEqual([{}]);
+  });
+
+  it("合計が目安ちょうどなら 1 回に載せる", () => {
+    const files = {
+      a: ofLength(SAVE_BATCH_CHARS - 100),
+      b: ofLength(100),
+    };
+
+    expect(saveBatches(files)).toEqual([files]);
+  });
+
+  // 次の回は移した画像から数え直す。前の回の合計を持ち越すと、残りが 1 枚ずつに
+  // ばらける。
+  it("合計が目安を 1 文字でも超えたら、超える画像から次の回に回して数え直す", () => {
+    const a = ofLength(SAVE_BATCH_CHARS - 100);
+    const b = ofLength(101);
+    const c = ofLength(10);
+
+    expect(saveBatches({ a, b, c })).toEqual([{ a }, { b, c }]);
+  });
+
+  // 1 枚は分けられない。目安を超える画像も弾かず、ほかの画像と混ぜずに送る。
+  // 混ぜると 1 回の大きさが「最大の 1 枚」より大きくなる。
+  it("1 枚で目安を超える画像は、1 枚だけで送る", () => {
+    const small = ofLength(10);
+    const huge = ofLength(SAVE_BATCH_CHARS + 1);
+    const after = ofLength(10);
+
+    expect(saveBatches({ small, huge, after })).toEqual([{ small }, { huge }, { after }]);
+    // 先頭でも、前に空の回を作らない。空の回はシーンだけを送り直す。
+    expect(saveBatches({ huge })).toEqual([{ huge }]);
+  });
+
+  // 並びは要素の順（`filesToSave`）のまま。束の中でも束どうしでも入れ替えない。
+  it("並び順を保ったまま前から詰める", () => {
+    const third = Math.floor(SAVE_BATCH_CHARS / 3);
+    const files = {
+      p: ofLength(third),
+      q: ofLength(third),
+      r: ofLength(third),
+      s: ofLength(third),
+    };
+
+    const batches = saveBatches(files);
+
+    expect(batches.map((b) => Object.keys(b))).toEqual([["p", "q", "r"], ["s"]]);
   });
 });
 

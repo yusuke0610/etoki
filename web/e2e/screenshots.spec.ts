@@ -1,6 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { breakAnnotations, breakBoards, holdSave, installApi } from "./helpers/api";
+import {
+  breakAnnotations,
+  breakBoards,
+  holdSave,
+  installApi,
+  rejectSaveBeforeEtoki,
+} from "./helpers/api";
 import { summarize } from "./helpers/boardData";
 import {
   annotationCard,
@@ -497,6 +503,26 @@ test.describe("スクリーンショット", () => {
     await saveScene(page);
     await page.getByText("貼った画像が大きすぎて保存できません").waitFor();
     await shot(page, "22-scene-too-large");
+  });
+
+  // etoki の手前（載せた先の基盤）が保存を断った状態（ADR 0120）。「内部エラー」
+  // ではなく、断ったのが手前であることと打ち手が読めるかを画像で見る。
+  test("etoki の手前で保存を断られた状態を撮る", async ({ page }) => {
+    await openBoardWithMock(page, baseMock());
+    await rejectSaveBeforeEtoki(page);
+    await drawRectangle(page);
+    await saveScene(page);
+    await page.getByText("1 回に送る量が大きすぎるとして断りました").waitFor();
+    // 出るときのフェードが終わってから撮る。途中だと文が薄く写り、読めるかを
+    // 画像で確かめられない。
+    await page.evaluate(() =>
+      Promise.all(
+        [...document.querySelectorAll(".notification")].flatMap((el) =>
+          el.getAnimations().map((a) => a.finished),
+        ),
+      ),
+    );
+    await shot(page, "67-save-rejected-before-etoki");
   });
 
   // 上限を導入する前に保存されたボードは、開いた時点で保存できないと分かる

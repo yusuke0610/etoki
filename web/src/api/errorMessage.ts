@@ -86,7 +86,9 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   invalid_input: "送った内容に不備があります。",
   // `/api` の既定の上限を超える本文。**scene_too_large と言い分ける。**
   // あちらは貼った画像の話だが、こちらに当たるのは名前・作成先・作成の項目の
-  // ような、本来その大きさに収まるもの。
+  // ような、本来その大きさに収まるもの。etoki の手前が JSON でない 413 で断った
+  // ときもこれに読む（`boards.ts` の `request`、ADR 0120）。保存の場面では
+  // `SAVE_MESSAGES` で言い換える。
   request_too_large: "送った内容が大きすぎます。量を減らして試してください。",
   login_required: "ログインが必要です。ログインし直してください。",
   // 403 は cross-site の拒否と直す場所が違う。畳まずに言い分ける。
@@ -193,6 +195,24 @@ export type MessageOverrides = Partial<Record<ErrorCode, string>>;
 export const PROJECT_LIST_MESSAGES: MessageOverrides = {
   forbidden_project:
     "GitHub がこのリポジトリの Project を見せませんでした。PAT に書く権限が無いか、fine-grained PAT で個人アカウントの Project を辿ったかのどちらかです（個人アカウントの Project には classic PAT の project スコープが要ります）。",
+};
+
+/**
+ * シーンの保存での上書き（ADR 0120）。
+ *
+ * **保存の口は自分では `request_too_large` を返さない。** 本文の歯止めに当たっても
+ * `scene_too_large` に写す（ADR 0038）。この場面で `request_too_large` を読むのは、
+ * etoki の手前が JSON でない 413 で断ったとき（`boards.ts` の `request`）。表の文
+ * 「量を減らして」では何を減らすのかが読めず、断ったのが etoki でないことも
+ * 分からない。
+ *
+ * **打ち手は 2 つ並べる。** 1 回に送る量を超えるのは、ほぼ大きな画像を 1 枚
+ * 貼ったとき（画像は何回かに分けて送るが、1 枚は分けられない）。基盤の上限が
+ * 小さすぎることもあり、etoki はどちらかを知らない。
+ */
+export const SAVE_MESSAGES: MessageOverrides = {
+  request_too_large:
+    "etoki の手前（載せている基盤やプロキシ）が、1 回に送る量が大きすぎるとして断りました。大きな画像を小さいものに貼り替えるか、基盤の側で受けられる大きさを確かめてください。",
 };
 
 /**

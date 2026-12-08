@@ -97,3 +97,108 @@ test("描いて保存し、描き足してもう一度保存すると、開き�
   // 落とすのは取れなかったときだけ。
   expect(fonts.filter((status) => status >= 400)).toEqual([]);
 });
+
+/** 保存の口へのリクエストか。 */
+const isSave = (method: string, url: string) =>
+  method === "PUT" && /^\/api\/boards\/[^/]+\/scene$/.test(new URL(url).pathname);
+
+/**
+ * 大きな画像を 2 枚載せた `.excalidraw` の中身。1 枚は 1 回ぶんの目安
+ * （`SAVE_BATCH_CHARS`）に収まるが、2 枚では超える大きさにする。
+ *
+ * 中身は大きなコメントを入れた SVG。**画像として描けることは見ない。** 見るのは、
+ * 分けて送った実体がサーバーにそろうことだけ。Excalidraw は SVG を読み込むときに
+ * 整える（`viewBox` を足す）ので、送るものは取り込んだものと同じとは限らない。
+ */
+function largeImagesFile(): string {
+  const ids = ["file-large-a", "file-large-b"];
+  const dataURLs: Record<string, string> = {};
+  for (const id of ids) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><!--${id}${"x".repeat(2_300_000)}--><rect width="8" height="8" fill="#888"/></svg>`;
+    dataURLs[id] = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+  }
+
+  return JSON.stringify({
+    type: "excalidraw",
+    version: 2,
+    source: "e2e-stack",
+    elements: ids.map((id, index) => ({
+      id: `image-${id}`,
+      type: "image",
+      x: index * 100,
+      y: 0,
+      width: 80,
+      height: 80,
+      fileId: id,
+      status: "saved",
+    })),
+    appState: { viewBackgroundColor: "#ffffff" },
+    files: Object.fromEntries(
+      ids.map((id) => [
+        id,
+        {
+          id,
+          mimeType: "image/svg+xml",
+          dataURL: dataURLs[id],
+          created: 1700000000000,
+          lastRetrieved: 1700000000000,
+        },
+      ]),
+    ),
+  });
+}
+
+// 1 回の要求を載せた先の基盤の上限の内側に収めやすくするため、画面は添える画像を
+// 何回かのリクエストに分ける（ADR 0120）。**本物のサーバーが分けた保存を受け、
+// 開き直したときに全部の画像を返せるか**を見る。参照しているのにまだ送っていない
+// 画像をサーバーが弾くように変わると、1 回目で落ちる。
+test("1 回に収まらない画像は分けて送り、開き直すと全部残る", async ({
+  page,
+}, testInfo) => {
+  const name = `分けて保存 ${uniqueWord(testInfo)}`;
+
+  // 保存の各回に添えた画像（ID → 送った dataURL）と、各回の応答。
+  const sent: Record<string, string>[] = [];
+  const saves: number[] = [];
+  page.on("request", (request) => {
+    if (!isSave(request.method(), request.url())) return;
+    const body = request.postDataJSON() as { files: Record<string, string> };
+    sent.push(
+      Object.fromEntries(
+        Object.entries(body.files).map(([id, data]) => [
+          id,
+          (JSON.parse(data) as { dataURL: string }).dataURL,
+        ]),
+      ),
+    );
+  });
+  page.on("response", (response) => {
+    if (!isSave(response.request().method(), response.url())) return;
+    saves.push(response.status());
+  });
+
+  await newBoard(page, name);
+  const unsaved = page.getByText("未保存", { exact: true });
+  await importBoardFile(page, largeImagesFile());
+  await expect(unsaved).toBeVisible();
+  await saveScene(page);
+  await expect(unsaved).toBeHidden();
+
+  // 押した保存は 1 回で、リクエストは 2 回。画像は 1 枚ずつ。
+  expect(sent.map((files) => Object.keys(files))).toEqual([
+    ["file-large-a"],
+    ["file-large-b"],
+  ]);
+  expect(saves).toEqual([200, 200]);
+
+  // 開き直す。手元に残っているものではなく、サーバーが返したものを見る。**別々の
+  // 回で送った 2 枚が、どちらも送ったとおりに返る**ことを見る。
+  await page.reload();
+  await waitForBoard(page, name);
+  const scene = await exportScene(page);
+  for (const [index, id] of ["file-large-a", "file-large-b"].entries()) {
+    expect(sent[index]?.[id]).toMatch(/^data:image\/svg\+xml;base64,/);
+  }
+  expect(scene.files?.["file-large-a"]?.dataURL).toBe(sent[0]?.["file-large-a"]);
+  expect(scene.files?.["file-large-b"]?.dataURL).toBe(sent[1]?.["file-large-b"]);
+});

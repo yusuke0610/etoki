@@ -1,0 +1,106 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError, boardsApi } from "./boards";
+
+/**
+ * 失敗の応答を `ApiError` に読む（`request`）。
+ *
+ * **守りたいのは、契約の外から来た失敗の読み方**（ADR 0034 / 0120）。etoki の
+ * 手前（載せた先の基盤やプロキシ）が返す応答は JSON とは限らず、`code` を持たない。
+ * 413 を「内部エラー」と読むと、何を減らせばよいかが画面から読めない。
+ */
+
+/** 次の fetch を、渡した応答で返す。 */
+function respond(status: number, body: string, contentType: string) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(body === "" ? null : body, {
+          status,
+          statusText: "Status Text",
+          headers: { "Content-Type": contentType },
+        }),
+    ),
+  );
+}
+
+/** 保存を叩いて、投げた `ApiError` を返す。**投げなければ落とす。** */
+async function failureOf(): Promise<ApiError> {
+  try {
+    await boardsApi.saveScene("b1", "{}", {}, "v1");
+  } catch (e) {
+    if (e instanceof ApiError) return e;
+    throw e;
+  }
+  throw new Error("失敗しなかった");
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("契約の外から来た失敗", () => {
+  // 基盤の 413 は HTML で返る。**413 は「本文が大きすぎる」の 1 つの意味しか
+  // 持たない**ので、ステータスで読む（ADR 0120）。
+  it("JSON でない 413 は request_too_large と読み、本文を手掛かりに残す", async () => {
+    respond(413, "<html><title>413 Request Entity Too Large</title></html>", "text/html");
+
+    const e = await failureOf();
+
+    expect(e.status).toBe(413);
+    expect(e.code).toBe("request_too_large");
+    expect(e.message).toBe("<html><title>413 Request Entity Too Large</title></html>");
+  });
+
+  // JSON でも契約の形とは限らない。`error` が文字列でなければ本文をそのまま残す。
+  it("code の無い JSON の 413 も request_too_large と読む", async () => {
+    const body = JSON.stringify({ error: { code: 413, message: "too large" } });
+    respond(413, body, "application/json");
+
+    const e = await failureOf();
+
+    expect(e.code).toBe("request_too_large");
+    expect(e.message).toBe(body);
+  });
+
+  it("本文の無い 413 も request_too_large と読み、ステータスの文を残す", async () => {
+    respond(413, "", "text/plain");
+
+    const e = await failureOf();
+
+    expect(e.code).toBe("request_too_large");
+    expect(e.message).toBe("Status Text");
+  });
+
+  // ステータスで読むのは 413 だけ。502 や 409 は原因が同居しうるので
+  // （ADR 0034）、契約の外から来たものは internal に寄せる。
+  it("JSON でない 413 以外は internal と読む", async () => {
+    respond(502, "<html>Bad Gateway</html>", "text/html");
+
+    const e = await failureOf();
+
+    expect(e.status).toBe(502);
+    expect(e.code).toBe("internal");
+  });
+});
+
+describe("契約どおりの失敗", () => {
+  // etoki 自身の 413 は code を持つ。ステータスで上書きすると、貼った画像を
+  // 減らすという打ち手が言えなくなる。
+  it("code を持つ 413 は、その code と本文のまま読む", async () => {
+    respond(
+      413,
+      JSON.stringify({
+        code: "scene_too_large",
+        error: "etoki: board scene is too large",
+      }),
+      "application/json",
+    );
+
+    const e = await failureOf();
+
+    expect(e.code).toBe("scene_too_large");
+    expect(e.message).toBe("etoki: board scene is too large");
+  });
+});
