@@ -411,23 +411,21 @@ func findAnnotation(scene domain.Scene, id string) (domain.Annotation, bool) {
 // 「JSON だけを返せ」と指示してもコードフェンスや前置きが付いてくることがある。
 // それを検証エラーとして再送に回すのは往復の無駄なので、機械的に落とせるものは
 // ここで落とす。綴り間違いのように内容の誤りは落とさず、検証に回す。
+//
+// 最も外側の波括弧までを本体とみなす。コードフェンスも前置き・後書きも、
+// これだけで落ちる。本体を包むフェンスは本体の外にあり、``` は波括弧を含まない
+// ため。
+//
+// **フェンスを先に外す処理を足さないこと**（#511）。開きフェンスのあとの最初の
+// ``` を閉じフェンスとみなすと、本文のコード例の ``` で切れる。正しい JSON が
+// 文字列の途中で切れて読めなくなり、LLM に直しようのない再送を上限まで払う。
+// 最後の ``` を探す形にしても、閉じフェンスを書き忘れた出力では本文の ``` で
+// 切れる。代わりに、閉じフェンスのあとの後書きに } があると本体に含まれ、
+// 「JSON の後ろに余分な出力」として再送になる。フェンスの無い出力に後書きが
+// 付いたときと同じ扱い。
 func extractJSON(text string) string {
 	s := strings.TrimSpace(text)
 
-	if after, found := strings.CutPrefix(s, "```"); found {
-		// 開きフェンスの言語指定（```json など）は行末まで捨てる。
-		if _, rest, ok := strings.Cut(after, "\n"); ok {
-			s = rest
-		} else {
-			s = after
-		}
-		if before, _, ok := strings.Cut(s, "```"); ok {
-			s = before
-		}
-		s = strings.TrimSpace(s)
-	}
-
-	// 前置きや後書きが残っていても、最も外側の波括弧までを本体とみなす。
 	start := strings.Index(s, "{")
 	end := strings.LastIndex(s, "}")
 	if start >= 0 && end > start {

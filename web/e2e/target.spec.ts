@@ -4,11 +4,14 @@ import type { BoardDetail, BoardWithFiles, ErrorResponse } from "../src/api/type
 import { holdBoardDetail, holdSetTarget, installApi } from "./helpers/api";
 import { summarize } from "./helpers/boardData";
 import {
+  annotationCard,
+  annotationDetail,
   backToList,
   chooseFromMenu,
   chooseTarget,
   confirmProject,
   drawRectangle,
+  interpret,
   openBoard,
   openBoardMenu,
   openBoardWithMock,
@@ -17,6 +20,7 @@ import {
   startNewBoard,
 } from "./helpers/board";
 import {
+  ANNOTATION_IDS,
   BOARD_ID,
   BOARD_NAME,
   baseMock,
@@ -755,6 +759,54 @@ test.describe("作成先の選択", () => {
     // **確定しているという状態は、メニューを閉じていても読める**（#62）。
     // メニューの文は「作成先を変更」が無い理由で、閉じると消える。
     await expect(page.locator(".board-context")).toContainText("作成先は確定");
+  });
+
+  // 切れると: 最初の作成のあと、開き直すまで「作成先を変更」が押せたまま残る。
+  // 押すとキャンバスが外れて選択画面に入り、選び直した先で 409 になる（#514、
+  // ADR 0030 の「押す前に見せる」）。
+  test("最初の draft issue を作ったら、開き直さずに作成先は確定になる", async ({
+    page,
+  }) => {
+    await openBoardWithMock(page, baseMock());
+
+    // 作る前は選び直せる。**開いてから見る。** 閉じたメニューの中身は DOM に無い。
+    let menu = await openBoardMenu(page);
+    await expect(menu.getByRole("button", { name: "作成先を変更" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".board-context")).not.toContainText("作成先は確定");
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    // 作成のあとにボードを取り直したかを数える。
+    const reopened: string[] = [];
+    page.on("request", (r) => {
+      if (isBoardDetail(r)) reopened.push(r.url());
+    });
+    // **この注釈への作成が飛んだことも見る。** モックの作成の口はどの注釈にも
+    // 同じ応答を返すので、完了の文だけでは違う注釈へ送っても通る。
+    const created = page.waitForRequest(
+      (r) =>
+        r.method() === "POST" &&
+        new URL(r.url()).pathname ===
+          `/api/boards/${BOARD_ID}/annotations/${ANNOTATION_IDS.uncreated}/items`,
+    );
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await created;
+    await expect(detail.getByText("3 件を作成しました。")).toBeVisible();
+
+    // 確定していることは、閉じたメニューの外の下の帯で読める（#62）。
+    await expect(page.locator(".board-context")).toContainText("作成先は確定");
+    menu = await openBoardMenu(page);
+    await expect(menu.getByRole("button", { name: "作成先を変更" })).toHaveCount(0);
+    await expect(menu.getByText("作成先は確定（draft issue を作成済み）")).toBeVisible();
+    // 固定後も表示名は取り直せる（ADR 0037）。固定済みのメニューに切り替わっている。
+    await expect(
+      menu.getByRole("button", { name: "作成先の名前を取り直す" }),
+    ).toBeVisible();
+    // **ボードを取り直していない。** 固定は作成の応答で分かるので、画像を全部
+    // 運ぶ開く口（ADR 0074）を 1 つの真偽値のために叩かない。
+    expect(reopened).toEqual([]);
   });
 
   // 固定するのは作成先そのものであって、表示用のスナップショットではない

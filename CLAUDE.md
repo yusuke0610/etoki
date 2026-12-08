@@ -141,14 +141,20 @@ devShell が有効になる（`nix develop` を毎回打たなくてよい）。
 | TypeScript | `web/src/excalidraw/annotation.ts` の `isAnnotation` と `AnnotationMeta` |
 
 規則は「`type === "frame"` かつ `customData.etoki` を**メタデータとして読める形で**
-持つ」。frame 単体を条件にすると、ブレスト中にユーザーが使った frame まで注釈と
-誤認する。**キーの有無だけを条件にしてもいけない。** `customData` は Excalidraw が
-要素ごとに持つ共有領域で他のツールも書けるので、`etoki` キーに `null` や
-オブジェクト以外が載りうる。どちらも「メタデータが無い」と同じ扱いにする。
+持つ」。読める形とは、オブジェクトで、`AnnotationMeta` のキーがどれも、無いか
+`null` か文字列であること。etoki が使わないキーは見ない。frame 単体を条件に
+すると、ブレスト中にユーザーが使った frame まで注釈と誤認する。**キーの有無だけを
+条件にしてもいけない。** `customData` は Excalidraw が要素ごとに持つ共有領域で
+他のツールも書けるので、`etoki` キーに `null` やオブジェクト以外、キーの型が違う
+オブジェクト（`{"granularity":5}`）が載りうる。どれも「メタデータが無い」と同じ
+扱いにする。
 
 **Go 側は `customData.etoki` を `json.RawMessage` で受ける。** 構造体で直接受けると
 オブジェクト以外で `json.Unmarshal` が**シーン全体で失敗**し、要素 1 つでその
 ボードの 3 状態判定も解釈も動かなくなる。読めるかどうかは要素ごとに決める。
+**読むときも構造体へ `json.Unmarshal` しない。** `encoding/json` はキーの大文字
+小文字を無視して照合するので、TypeScript が使わないキーとして無視する `Kind` を
+Go だけが `kind` として読む。
 
 **判定対象は `testdata/annotation-rule.json` に置き、両方から読ませている。**
 `internal/domain/annotation_rule_test.go` と
@@ -194,8 +200,9 @@ frame と中身を同時に作るなら帰属を推測する場面は無い、�
 
 **認証はループバックでだけ任意。** 設定しなければ手元で開発するための構成
 （ADR 0004・0108）で、既定で `127.0.0.1` にのみバインドする。この前提が崩れると
-何が壊れるかは ADR 0004 に列挙してある。**認証なしでループバックの外に
-バインドしたら、`etoki.New` が起動を止める**（ADR 0105）。警告に戻さないこと。
+何が壊れるかは ADR 0004 に列挙してある。**認証なしで、または https の公開 URL
+（`ETOKI_PUBLIC_URL`）なしでループバックの外にバインドしたら、`etoki.New` が起動を
+止める**（ADR 0105 / 0110）。警告に戻さないこと。
 
 **ログインできるのは 1 人だけ**（ADR 0105）。通す相手は認証基盤の ID
 （`Identity.Subject`）で、`AuthService` がログインの完了・セッションの解決・
