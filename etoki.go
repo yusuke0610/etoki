@@ -1,10 +1,9 @@
 // Package etoki は etoki サーバーの組み立て口を提供する。
 //
-// このパッケージと port パッケージだけが internal/ の外に置かれている。
-// クラウド固有の認証が必要な環境では、利用者が port のインターフェースを
-// 実装したうえで自前の main からこのパッケージを呼び、独自のアダプタを
-// 差し込む想定になっている。Go の internal/ は他モジュールから import
-// できないため、公開面をここに切り出す必要がある。
+// このパッケージと port パッケージは internal/ の外に置いてある。外部
+// リポジトリが port のインターフェースを実装し、自前の main からこの
+// パッケージを呼んで差し込めるようにするためだったが、その約束は外した
+// （ADR 0001 の追記）。呼ぶのは cmd/etoki とテストだけで、外への互換は約束しない。
 package etoki
 
 import (
@@ -25,8 +24,9 @@ import (
 
 // 種別・親を表すカスタムフィールド名の既定値。
 //
-// usecase の定数を公開面に出している。cmd/etoki を写して独自の main を書く
-// 利用者は internal/ を import できないため、ここから参照できる必要がある。
+// usecase の定数をここから出している。cmd/etoki を写して独自の main を書く
+// 利用者が internal/ を import できないためだった。その約束は外したが
+// （ADR 0001 の追記）、別名ははがしていない。いま読むのはこのリポジトリの中だけ。
 const (
 	DefaultKindFieldName   = usecase.DefaultKindFieldName
 	DefaultParentFieldName = usecase.DefaultParentFieldName
@@ -34,8 +34,7 @@ const (
 
 // LLMLimits は LLM を叩く実行の上限（ADR 0044）。
 //
-// 実体はユースケース層の型。別名で公開しているのは、cmd/etoki を写して独自の
-// main を書く利用者が internal/ を import できないため（ADR 0001）。
+// 実体はユースケース層の型。別名にしてあるのは DefaultKindFieldName と同じ理由。
 type LLMLimits = usecase.LLMLimits
 
 // 実行の上限の既定値。**回数の上限には既定値が無い。** 未設定なら無制限で、
@@ -46,7 +45,7 @@ const (
 )
 
 // DefaultLLMCallTimeout は LLM の 1 回の呼び出しを待つ上限の既定値（ADR 0104）。
-// usecase の定数を公開面に出している（DefaultKindFieldName と同じ理由）。
+// usecase の定数をここから出している（DefaultKindFieldName と同じ理由）。
 const DefaultLLMCallTimeout = usecase.DefaultLLMCallTimeout
 
 // DefaultAddr は Options.Addr が空のときに使うリッスンアドレス。
@@ -128,8 +127,9 @@ const idleTimeout = 2 * time.Minute
 
 // Options は Server の組み立てに必要な設定と依存を束ねる。
 //
-// リポジトリを引数で受け取るのは、利用者が独自の実装を差し込めるようにする
-// ため。etoki 本体は SQLite を前提としない。
+// リポジトリは引数で受け取り、etoki 本体は SQLite を前提としない。SQLite の
+// 配線を知っているのは cmd/etoki だけ。利用者が独自の実装を差し込めるように
+// した形で、その約束は外したが形は保っている（ADR 0001 の追記）。
 type Options struct {
 	// Addr はリッスンアドレス。空なら DefaultAddr を使う。
 	Addr string
@@ -233,20 +233,18 @@ type Options struct {
 	// 案内。任意。
 	//
 	// 環境変数の名前を知っているのは配線（cmd/etoki）だけ（ADR 0083）。空なら
-	// 応答にも起動時の警告にも名前を載せない。自前の実装を差し込む構成には、
-	// 案内すべき ETOKI_* が無い。
+	// 応答にも起動時の警告にも名前を載せない。
 	SetupHints SetupHints
 }
 
 // SetupHints は機能ごとの「何を設定すればよいか」の案内文。
 //
-// 別名で公開しているのは Authenticator と同じ理由（ADR 0001）。
+// 別名にしてあるのは DefaultKindFieldName と同じ理由。
 type SetupHints = httpapi.SetupHints
 
 // Authenticator はログインとセッションを担う。
 //
-// 実体はユースケース層の型。別名で公開しているのは、cmd/etoki を写して独自の
-// main を書く利用者が internal/ を import できないため（ADR 0001）。
+// 実体はユースケース層の型。別名にしてあるのは DefaultKindFieldName と同じ理由。
 type Authenticator = usecase.AuthService
 
 // NewAuthenticator は Authenticator を作る。

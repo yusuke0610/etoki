@@ -254,8 +254,9 @@ make dev
 ```
 
 読むのは `make dev` / `make dev-api` だけです。**etoki のバイナリは環境変数しか
-見ません。** 設定ファイルを読ませると、`cmd/etoki` を写して独自のアダプタを
-差し込む使い方に、その前提まで付いていくためです。
+見ません。** クラウドに載せるときも設定は環境変数で渡すので
+（[ADR 0108](docs/adr/0108-single-user-cloud-tool.md)）、設定ファイルを読む経路を
+別に持たせていません。
 
 そのため `etoki claim` のように make を通さず叩くコマンドには効きません。
 必要なら自分でシェルに読み込ませてください。
@@ -292,8 +293,8 @@ LM Studio は 0.4.1 から Anthropic 互換の `POST /v1/messages` も公開し�
 ただし etoki が読む応答のフィールド（`content`・`stop_reason`・`usage`）まで
 揃うかは確かめていないので、直接つなげるとは言い切れません。つなげて動かない
 ときは、モデル ID（`ETOKI_LLM_MODEL`）を LM Studio 側の名前に合わせたうえで、
-形状を変換するプロキシを挟むか、`port.LLMClient` を自前実装して差し込んで
-ください。それより前の版は OpenAI Chat Completions 形状だけなので、直接は
+形状を変換するプロキシを挟むか、`port.LLMClient` の実装を足して `cmd/etoki` から
+渡してください。それより前の版は OpenAI Chat Completions 形状だけなので、直接は
 動きません。Ollama は
 Messages API 形状（`/v1/messages`）も公開していて、0.34.4 では
 `ETOKI_LLM_BASE_URL=http://localhost:11434` で動くことを確かめています。
@@ -563,11 +564,11 @@ https だけに絞り、プロキシは使いません。
 差し替えの継ぎ目は 2 段あります。詳細は
 [ADR 0008](docs/adr/0008-llm-swap-seams.md) を参照してください。
 
-| 何が違うか   | 継ぎ目                                             |
-| ------------ | -------------------------------------------------- |
-| 向き先だけ   | `ETOKI_LLM_BASE_URL`                               |
-| 認証・ヘッダ | `llm.Config.HTTPClient` に `RoundTripper` を差す   |
-| wire format  | `port.LLMClient` を自前実装して `etoki.New` に渡す |
+| 何が違うか   | 継ぎ目                                                      |
+| ------------ | ----------------------------------------------------------- |
+| 向き先だけ   | `ETOKI_LLM_BASE_URL`                                        |
+| 認証・ヘッダ | `llm.Config.HTTPClient` に `RoundTripper` を差す            |
+| wire format  | `port.LLMClient` の実装を `cmd/etoki` で `etoki.New` に渡す |
 
 ## ドキュメント
 

@@ -96,9 +96,9 @@ GO_LDFLAGS = -X github.com/yusuke0610/etoki/internal/version.value=$(VERSION)
 # make の変数展開に食われ、書き手側から逃がす手段が無い。shell なら
 # クォートの規則が普段 export を書くときと同じになる。
 #
-# 読むのは recipe の中だけで、Go 側は環境変数しか見ない。バイナリに設定
-# ファイルを読ませると、main を写して使う経路（cmd/etoki の冒頭）にその
-# 前提まで付いていく。
+# 読むのは recipe の中だけで、Go 側は環境変数しか見ない。クラウドに載せる
+# ときも設定は環境変数で渡すので（ADR 0108）、バイナリに設定ファイルを読む
+# 経路を別に持たせない。
 ENV_FILE := .env
 LOAD_ENV := set -a; [ -f $(ENV_FILE) ] && . ./$(ENV_FILE); set +a;
 
