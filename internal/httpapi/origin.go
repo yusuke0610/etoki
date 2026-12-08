@@ -128,14 +128,19 @@ func ParseOrigin(raw string) (string, error) {
 		return "", errors.New("origin must be written as scheme://host[:port]")
 	}
 
+	// 資格情報は値を載せずに、値を載せるどの検査よりも先に弾く。Redacted は
+	// パスワードしか伏せないので、"https://<token>@…" のようにユーザー名の側に
+	// 載せたトークンは出る。ここを通ったあとは User が無いので、下の検査が
+	// 載せる Redacted は値そのものになる。
+	if u.User != nil {
+		return "", errors.New("origin: credentials are not allowed")
+	}
+
 	// スキームは url.Parse が小文字に揃えて返す（"HTTPS://…" は "https"）。
 	// ホストは揃えないので、下で揃える。
 	scheme := u.Scheme
 	if _, ok := defaultPorts[scheme]; !ok {
 		return "", fmt.Errorf("origin %q: scheme must be http or https", u.Redacted())
-	}
-	if u.User != nil {
-		return "", fmt.Errorf("origin %q: credentials are not allowed", u.Redacted())
 	}
 	// url.Parse は "https:example.com"（Opaque）や "https://" も通す。
 	if u.Hostname() == "" {

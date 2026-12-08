@@ -351,6 +351,10 @@ func TestParseOrigin(t *testing.T) {
 		" https://user:secret@etoki.example": "surrounding spaces",
 		// // が無いと資格情報が Opaque に入り、Redacted では伏せられない。
 		"https:user:secret@etoki.example": "must be written as scheme://host[:port]",
+		// Redacted はパスワードしか伏せない。ユーザー名に載せたトークンは出る。
+		"https://secret@etoki.example": "credentials are not allowed",
+		// スキームの検査も値を載せるので、資格情報はそれより先に弾く。
+		"ftp://secret@etoki.example": "credentials are not allowed",
 	}
 	for raw, want := range invalid {
 		t.Run("弾く/"+raw, func(t *testing.T) {

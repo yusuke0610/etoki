@@ -1,6 +1,7 @@
 package baseurl_test
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 
@@ -68,7 +69,8 @@ func TestParse_Accepts(t *testing.T) {
 
 // URL に埋め込まれた資格情報をエラーに載せない。形の検査で弾いたときも、
 // url.Parse が読めなかったときも（*url.Error は入力の URL をそのまま運ぶ、#284）、
-// `//` の無い形のときも（資格情報が Opaque に入り、Redacted が伏せない）。
+// `//` の無い形のときも（資格情報が Opaque に入り、Redacted が伏せない）、
+// ユーザー名の側だけに載せたときも（Redacted はパスワードしか伏せない）。
 func TestParse_RedactsCredentials(t *testing.T) {
 	t.Parallel()
 
@@ -78,6 +80,10 @@ func TestParse_RedactsCredentials(t *testing.T) {
 		"// の無い形":       "https:user:secret@api.example.test",
 		// スキームの検査も値を載せる。`//` の無い形はそれより先に弾く。
 		"// の無い形で、スキームも対応しない": "ftp:user:secret@api.example.test",
+		// トークンをユーザー名に載せる書き方は珍しくない。値を載せる検査ごとに置く。
+		"ユーザー名だけで、スキームが対応しない": "ftp://secret@api.example.test",
+		"ユーザー名だけで、ホストが無い":     "https://secret@",
+		"ユーザー名だけで、クエリつき":      "https://secret@api.example.test?x=1",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -87,7 +93,30 @@ func TestParse_RedactsCredentials(t *testing.T) {
 				t.Fatal("Parse() = nil, want error")
 			}
 			if strings.Contains(err.Error(), "secret") {
-				t.Errorf("error leaks the password: %v", err)
+				t.Errorf("error leaks the credentials: %v", err)
+			}
+		})
+	}
+}
+
+// 伏せるのはユーザー名とパスワードの両方。資格情報の無い URL はそのまま返す。
+func TestRedacted(t *testing.T) {
+	t.Parallel()
+
+	for raw, want := range map[string]string{
+		"https://user:secret@api.example.test/v1": "https://xxxxx@api.example.test/v1",
+		"https://secret@api.example.test/v1":      "https://xxxxx@api.example.test/v1",
+		"https://api.example.test/v1":             "https://api.example.test/v1",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			t.Parallel()
+
+			u, err := url.Parse(raw)
+			if err != nil {
+				t.Fatalf("url.Parse(%q) = %v", raw, err)
+			}
+			if got := baseurl.Redacted(u); got != want {
+				t.Errorf("Redacted(%q) = %q, want %q", raw, got, want)
 			}
 		})
 	}

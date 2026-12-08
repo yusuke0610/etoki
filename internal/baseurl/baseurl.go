@@ -20,7 +20,7 @@ import (
 //
 // what はエラーに載せる送り先の名前（"github" / "llm"）。エラーは
 // `etoki: invalid <what> base url ...` の形で、URL に埋め込まれた資格情報は
-// 伏せる（Redacted）。`//` の無い形は値を載せない。
+// 伏せる（[Redacted]）。`//` の無い形は値を載せない。
 func Parse(what, raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -42,13 +42,13 @@ func Parse(what, raw string) (*url.URL, error) {
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("etoki: invalid %s base url %q: scheme must be http or https",
-			what, u.Redacted())
+			what, Redacted(u))
 	}
 	// url.Parse は "http://" も通す。スキームだけ見て通すと、ホストの無い URL が
 	// 起動時の検証をすり抜け、呼び出したときに "no Host in request URL" として
 	// 初めて失敗する。
 	if u.Hostname() == "" {
-		return nil, fmt.Errorf("etoki: invalid %s base url %q: host is missing", what, u.Redacted())
+		return nil, fmt.Errorf("etoki: invalid %s base url %q: host is missing", what, Redacted(u))
 	}
 	// クエリと fragment は弾く。送り先は base にパスを足した文字列なので、
 	// "?x=1" が付いていると足したぶんが path ではなくクエリの一部として飛ぶ。
@@ -56,7 +56,22 @@ func Parse(what, raw string) (*url.URL, error) {
 	// 空の "#" も同じ（#138）。
 	if u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
 		return nil, fmt.Errorf("etoki: invalid %s base url %q: query and fragment are not allowed",
-			what, u.Redacted())
+			what, Redacted(u))
 	}
 	return u, nil
+}
+
+// Redacted は u をエラーに載せる文字列にする。ユーザー名とパスワードを
+// まとめて "xxxxx" に置き換える。
+//
+// url.URL.Redacted はパスワードしか伏せない。"https://<token>@host" のように
+// トークンをユーザー名の側に載せる書き方は珍しくなく、それでは出てしまう。
+// 資格情報があったことは "xxxxx@" で残す（書き損じの場所を探す手掛かりになる）。
+func Redacted(u *url.URL) string {
+	if u.User == nil {
+		return u.String()
+	}
+	c := *u
+	c.User = url.User("xxxxx")
+	return c.String()
 }
