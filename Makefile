@@ -229,9 +229,11 @@ image-check: image ## イメージが起動し、版・/healthz・画面を返�
 	@# 手元に docker のデーモンが無くても PR で確かめられるよう、イメージの
 	@# ワークフローもこれを通る（ADR 0109）。DB は使い捨てのボリュームに作り、
 	@# ホストの空いているポートにだけ出す。落ちても片付けてから抜ける。
-	@# イメージはループバックの外（0.0.0.0）で待ち受けるので、認証を設定しないと
-	@# 起動しない（ADR 0105）。確かめるのは起動・/healthz・画面だけなので、使い捨ての
-	@# 値を渡す。GitHub には繋がない（ログインを始めない限り使われない）。
+	@# イメージはループバックの外（0.0.0.0）で待ち受けるので、認証と https の公開 URL を
+	@# 設定しないと起動しない（ADR 0105 / 0110）。確かめるのは起動・/healthz・画面だけ
+	@# なので、使い捨ての値を渡す。GitHub には繋がない（ログインを始めない限り使われ
+	@# ない）。公開 URL は届かない名前（.invalid）にしておく。curl はループバックの
+	@# Host で叩くので、その名前を引くことはない。
 	@name="etoki-check-$$$$"; \
 	cleanup() { \
 		status=$$?; \
@@ -251,6 +253,7 @@ image-check: image ## イメージが起動し、版・/healthz・画面を返�
 		-e ETOKI_GITHUB_APP_CLIENT_ID=image-check \
 		-e ETOKI_GITHUB_APP_CLIENT_SECRET=image-check \
 		-e ETOKI_ALLOWED_GITHUB_USER_ID=1 \
+		-e ETOKI_PUBLIC_URL=https://image-check.invalid \
 		"etoki:$(VERSION)" >/dev/null \
 		|| { echo "image-check: コンテナを起動できない"; exit 1; }; \
 	port=$$(docker port "$$name" 8080/tcp | head -n 1 | sed 's/.*://'); \
@@ -357,7 +360,7 @@ vulncheck: ## 依存と Go ツールチェーンの既知の脆弱性を調べ�
 migrate: ## マイグレーションを適用する
 	ETOKI_DB_PATH="$(DB_PATH)" go run ./cmd/etoki migrate
 
-token-report: ## 直近のセッションのトークン消費の内訳を出す（docs/token-budget.md）
+token-report: ## 直近のセッションのトークン消費の内訳を出す（SESSION=JSONL のパスで指定もできる。docs/token-budget.md）
 	@# lint には入れない。読むのは Claude Code が手元に残す transcript で、CI には
 	@# 存在しない。検査ではなく、削る先を決めるための道具（#125）。
 	@# SESSION はクォートして 1 個の引数として渡す。transcript のパスは

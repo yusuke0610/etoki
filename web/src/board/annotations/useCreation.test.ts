@@ -18,6 +18,10 @@ import { useCreation } from "./useCreation";
  *   item が畳み込みに入る前の隙間で押し直せる（`.claude/rules/async-ui.md`）。
  * - 保存を挟んだら、遅れて届いた結果を出さない。保存前の解釈に対するものを
  *   いまの内容に対して作られたと誤読させない。
+ *
+ * もう 1 つ、**作成の応答が届いたら、run を記録したボードを伝える**（#514）。
+ * 作成先の固定は run の有無で決まる（ADR 0014）ので、伝えないと開き直すまで
+ * 「作成先を変更」が押せたまま残り、押した先で 409 になる。
  */
 
 function deferred<T>() {
@@ -50,6 +54,7 @@ function setup() {
   const recordCreated = vi.fn();
   const discardRuns = vi.fn();
   const refreshAnnotations = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const onRunRecorded = vi.fn<(boardId: string) => void>();
   const hook = renderHook(() => {
     const exclusive = useExclusion();
     const creation = useCreation({
@@ -58,10 +63,11 @@ function setup() {
       recordCreated,
       discardRuns,
       refreshAnnotations,
+      onRunRecorded,
     });
     return { exclusive, creation };
   });
-  return { hook, recordCreated, discardRuns, refreshAnnotations };
+  return { hook, recordCreated, discardRuns, refreshAnnotations, onRunRecorded };
 }
 
 afterEach(() => {
@@ -117,7 +123,8 @@ describe("useCreation", () => {
     vi.spyOn(boardsApi, "createItems").mockRejectedValue(
       new ApiError(502, "test_unknown", "boom"),
     );
-    const { hook, recordCreated, discardRuns, refreshAnnotations } = setup();
+    const { hook, recordCreated, discardRuns, refreshAnnotations, onRunRecorded } =
+      setup();
 
     await act(() => hook.result.current.creation.create("a1", 3, interpretation));
 
@@ -128,6 +135,59 @@ describe("useCreation", () => {
     expect(recordCreated).not.toHaveBeenCalled();
     expect(discardRuns).not.toHaveBeenCalled();
     expect(refreshAnnotations).not.toHaveBeenCalled();
+    // **失敗の応答では run は残っていない**（作成の口が 201 以外で返すのは、
+    // run を記録しなかったときだけ）。固定を立てると、まだ選び直せるボードで
+    // 「作成先を変更」が消える。
+    expect(onRunRecorded).not.toHaveBeenCalled();
+  });
+
+  // 切れると: 最初の作成のあと、開き直すまで「作成先を変更」が押せたまま残り、
+  // 選び直した先で 409 になる（#514）。
+  it("作成の応答が届いたら、run を記録したボードを伝える", async () => {
+    vi.spyOn(boardsApi, "createItems").mockResolvedValue(created);
+    const { hook, onRunRecorded } = setup();
+
+    await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+
+    expect(onRunRecorded).toHaveBeenCalledTimes(1);
+    expect(onRunRecorded).toHaveBeenCalledWith("b1");
+  });
+
+  // 途中で失敗しても、作れたぶんは run に記録されている（ADR 0009）。サーバーは
+  // その時点で固定する（ADR 0014）ので、画面も固定に倒す。
+  it("途中で失敗した応答でも、run を記録したボードを伝える", async () => {
+    vi.spyOn(boardsApi, "createItems").mockResolvedValue({
+      ...created,
+      incomplete: true,
+      error: "github: rate limited",
+    });
+    const { hook, onRunRecorded } = setup();
+
+    await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+
+    expect(onRunRecorded).toHaveBeenCalledWith("b1");
+  });
+
+  // **結果を捨てても、run が残ったことは捨てない。** 世代が見ているのは「どの
+  // 解釈に対する結果か」で、固定はボードについての事実。世代の照合の後ろに
+  // 置くと、保存を挟んだ作成のあとだけ固定が立たない。
+  it("保存を挟んで結果を出さなくても、run を記録したボードは伝える", async () => {
+    const pending = deferred<CreatedRun>();
+    vi.spyOn(boardsApi, "createItems").mockReturnValue(pending.promise);
+    const { hook, onRunRecorded } = setup();
+
+    let creating!: Promise<void>;
+    act(() => {
+      creating = hook.result.current.creation.create("a1", 3, interpretation);
+    });
+    act(() => hook.result.current.creation.discardAll());
+
+    await act(async () => {
+      pending.resolve(created);
+      await creating;
+    });
+    expect(hook.result.current.creation.states).toEqual({});
+    expect(onRunRecorded).toHaveBeenCalledWith("b1");
   });
 
   it("保存を挟んだら、遅れて届いた結果を出さず、解釈にも結びつけない", async () => {

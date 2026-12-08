@@ -17,11 +17,7 @@ Claude Code の 1 セッションで消費するトークンのうち、**リポ
 
 ## 測り方
 
-```sh
-make token-report              # 直近のセッション
-make token-report SESSION=…    # JSONL のパスを指定する
-```
-
+`make token-report` で出す（読むセッションの指定は [`Makefile`](../Makefile)）。
 Claude Code が手元に残す transcript（`~/.claude/projects/<作業ディレクトリ>/*.jsonl`）
 を読む。API が返す `usage` は合計しか言わないが、transcript にはハーネスが
 差し込んだ本文がそのまま入っているので、そこから内訳を組み立てられる。

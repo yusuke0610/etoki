@@ -121,12 +121,16 @@ func toListEntry(e usecase.BoardListEntry) apitypes.BoardListEntry {
 		ProjectNumber:   s.ProjectNumber,
 		ProjectTitle:    s.ProjectTitle,
 		ProjectURL:      s.ProjectURL,
+
+		// ここから下が BoardSummary に無いぶん。
+		UnconfirmedWriteCount: e.UnconfirmedWriteCount,
 	}
 	if e.Counts != nil {
 		out.AnnotationCounts = &apitypes.AnnotationCounts{
-			Uncreated: e.Counts.Uncreated,
-			Created:   e.Counts.Created,
-			Changed:   e.Counts.Changed,
+			Uncreated:  e.Counts.Uncreated,
+			Created:    e.Counts.Created,
+			Changed:    e.Counts.Changed,
+			Incomplete: e.Counts.Incomplete,
 		}
 	}
 	return out

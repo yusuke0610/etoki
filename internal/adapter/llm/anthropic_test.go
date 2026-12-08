@@ -1064,6 +1064,78 @@ func TestComplete_ReadsUsage(t *testing.T) {
 	}
 }
 
+// 打ち切り・拒否・本文の無い応答は HTTP 200 で返り、課金されている（#512）。
+// 失敗として返しても、使ったぶんは port.UsageError に添えて渡す。捨てると、
+// いちばん高くつく失敗（出力の上限いっぱいの打ち切り）が実績のログから消える
+// （ADR 0031 の追記）。
+//
+// **原因の名乗りは消さない。** 添える包みの下に sentinel が残ることも見る。
+// 入力と出力は場合ごとに別の値にしてある。取り違えても通らないように。
+func TestComplete_CarriesUsageOnFailure(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		body  string
+		want  port.Usage
+		cause error // nil なら名乗らない
+	}{
+		{
+			name: "max_tokens で打ち切り",
+			body: `{"content":[{"type":"text","text":"{"}],"stop_reason":"max_tokens",` +
+				`"usage":{"input_tokens":3000,"output_tokens":16000}}`,
+			want:  port.Usage{InputTokens: 3000, OutputTokens: 16000},
+			cause: port.ErrLLMTruncated,
+		},
+		{
+			name: "model_context_window_exceeded で打ち切り",
+			body: `{"content":[{"type":"text","text":"{\"summary\":"}],` +
+				`"stop_reason":"model_context_window_exceeded","usage":{"input_tokens":990000,"output_tokens":12}}`,
+			want:  port.Usage{InputTokens: 990000, OutputTokens: 12},
+			cause: port.ErrLLMTruncated,
+		},
+		{
+			name: "拒否",
+			body: `{"content":[],"stop_reason":"refusal","stop_details":{"category":"cyber"},` +
+				`"usage":{"input_tokens":2100,"output_tokens":5}}`,
+			want:  port.Usage{InputTokens: 2100, OutputTokens: 5},
+			cause: port.ErrLLMRefused,
+		},
+		{
+			// 思考だけで本文が無い。考えたぶんの出力も課金されている。
+			name: "本文のブロックが無い",
+			body: `{"content":[{"type":"thinking","thinking":"..."}],"stop_reason":"end_turn",` +
+				`"usage":{"input_tokens":1800,"output_tokens":700}}`,
+			want: port.Usage{InputTokens: 1800, OutputTokens: 700},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, tt.body)
+			})
+
+			_, err := c.Complete(t.Context(), port.VisionRequest{Text: "x"})
+			if err == nil {
+				t.Fatal("Complete() = nil, want error")
+			}
+			var ue *port.UsageError
+			if !errors.As(err, &ue) {
+				t.Fatalf("Complete() = %v, want *port.UsageError", err)
+			}
+			if ue.Usage != tt.want {
+				t.Errorf("Usage = %+v, want %+v", ue.Usage, tt.want)
+			}
+			if tt.cause != nil && !errors.Is(err, tt.cause) {
+				t.Errorf("errors.Is(%v, %v) = false, want true", err, tt.cause)
+			}
+		})
+	}
+}
+
 // usage を返さない相手もいる（ADR 0005 の言う Anthropic 互換のゲートウェイ）。
 // 読めないことは失敗ではない。
 func TestComplete_ToleratesMissingUsage(t *testing.T) {

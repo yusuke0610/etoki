@@ -78,24 +78,8 @@ devShell の中から呼ばれ、`flake.nix` か `flake.lock` が違うときも
 **ただし `go test` や `bunx vitest` を直に叩く経路は包まれない。** そちらは
 従来どおり、その作業ツリーの devShell の中で実行する。
 
-**一覧の正本は `make help`**（Makefile の `##` コメント）。下は使う頻度の高い
-ものだけで、全部ではない。
-
-```sh
-nix develop      # 開発シェル（Go / Bun / SQLite / golangci-lint / air）
-make help        # ターゲット一覧
-make setup       # 依存取得と DB 初期化（migrate を含む）
-make dev         # バックエンド(:8080)とフロントエンド(:5173)を同時起動
-make start       # ビルド済みの成果物で起動する（dev サーバーを使わない）
-make try-fake    # 偽の GitHub / LLM に向けて通しで動かす（CI には入れない）
-make lint        # Go / フロントエンド / Markdown / Nix / Actions / シェルと整形を検査する
-make fmt         # Go / フロントエンド / Markdown / Nix を整形する
-make test        # go test + vitest + bun test
-make test-e2e    # Playwright（test には含まれない）
-make test-e2e-stack # 実物の etoki と偽の上流に繋いだ E2E（test には含まれない）
-make codegen     # api/openapi.yaml から Go / TS の型を再生成する
-make migrate     # etoki migrate サブコマンドを呼ぶ
-```
+**ターゲットの一覧と中身の正本は [`Makefile`](Makefile)**（`##` コメント。
+`make help` で一覧が出る）。ここには書き写さない。
 
 コミット前に通す検査と、`make test-e2e` を回す条件は `CONTRIBUTING.md` の
 「コミット前に通すもの」。
@@ -111,9 +95,6 @@ go test ./internal/adapter/sqlite/ -run TestSaveRun -v
 `.envrc` があるので、direnv を使っているなら `direnv allow` 一度で `cd` 時に
 devShell が有効になる（`nix develop` を毎回打たなくてよい）。direnv は任意で、
 サポートする導線はあくまで `nix develop`。
-
-`make dev` は `trap 'kill 0'` でプロセスグループごと止める。air と bun が
-取り残されないようにするため。
 
 ## アーキテクチャ
 
@@ -162,14 +143,20 @@ devShell が有効になる（`nix develop` を毎回打たなくてよい）。
 | TypeScript | `web/src/excalidraw/annotation.ts` の `isAnnotation` と `AnnotationMeta` |
 
 規則は「`type === "frame"` かつ `customData.etoki` を**メタデータとして読める形で**
-持つ」。frame 単体を条件にすると、ブレスト中にユーザーが使った frame まで注釈と
-誤認する。**キーの有無だけを条件にしてもいけない。** `customData` は Excalidraw が
-要素ごとに持つ共有領域で他のツールも書けるので、`etoki` キーに `null` や
-オブジェクト以外が載りうる。どちらも「メタデータが無い」と同じ扱いにする。
+持つ」。読める形とは、オブジェクトで、`AnnotationMeta` のキーがどれも、無いか
+`null` か文字列であること。etoki が使わないキーは見ない。frame 単体を条件に
+すると、ブレスト中にユーザーが使った frame まで注釈と誤認する。**キーの有無だけを
+条件にしてもいけない。** `customData` は Excalidraw が要素ごとに持つ共有領域で
+他のツールも書けるので、`etoki` キーに `null` やオブジェクト以外、キーの型が違う
+オブジェクト（`{"granularity":5}`）が載りうる。どれも「メタデータが無い」と同じ
+扱いにする。
 
 **Go 側は `customData.etoki` を `json.RawMessage` で受ける。** 構造体で直接受けると
 オブジェクト以外で `json.Unmarshal` が**シーン全体で失敗**し、要素 1 つでその
 ボードの 3 状態判定も解釈も動かなくなる。読めるかどうかは要素ごとに決める。
+**読むときも構造体へ `json.Unmarshal` しない。** `encoding/json` はキーの大文字
+小文字を無視して照合するので、TypeScript が使わないキーとして無視する `Kind` を
+Go だけが `kind` として読む。
 
 **判定対象は `testdata/annotation-rule.json` に置き、両方から読ませている。**
 `internal/domain/annotation_rule_test.go` と
@@ -215,8 +202,9 @@ frame と中身を同時に作るなら帰属を推測する場面は無い、�
 
 **認証はループバックでだけ任意。** 設定しなければ手元で開発するための構成
 （ADR 0004・0108）で、既定で `127.0.0.1` にのみバインドする。この前提が崩れると
-何が壊れるかは ADR 0004 に列挙してある。**認証なしでループバックの外に
-バインドしたら、`etoki.New` が起動を止める**（ADR 0105）。警告に戻さないこと。
+何が壊れるかは ADR 0004 に列挙してある。**認証なしで、または https の公開 URL
+（`ETOKI_PUBLIC_URL`）なしでループバックの外にバインドしたら、`etoki.New` が起動を
+止める**（ADR 0105 / 0110）。警告に戻さないこと。
 
 **ログインできるのは 1 人だけ**（ADR 0105）。通す相手は認証基盤の ID
 （`Identity.Subject`）で、`AuthService` がログインの完了・セッションの解決・

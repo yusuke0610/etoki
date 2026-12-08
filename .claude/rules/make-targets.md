@@ -11,8 +11,8 @@ paths:
 # Makefile の recipe
 
 Makefile のターゲットと、そこから呼ぶシェル（`scripts/*.sh`）で実際に踏んだ穴。
-`##` の説明と `CLAUDE.md` のコマンド説明のずれは `docs-consistency.md` が見て
-いるので、ここでは recipe の中身だけを扱う。Playwright の設定は、webServer から
+`##` の説明と中身のずれ、文書への書き写しは `docs-consistency.md` が見ている
+ので、ここでは recipe の中身だけを扱う。Playwright の設定は、webServer から
 子の make に値を渡すところだけを見る（`web/playwright*.config.ts`）。
 
 ## 複数のプロセスを背景で起動するターゲット

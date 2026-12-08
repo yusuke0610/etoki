@@ -15,6 +15,7 @@ import {
   startNewBoard,
 } from "./helpers/board";
 import {
+  ANNOTATION_IDS,
   BOARD_ID,
   BOARD_NAME,
   annotations,
@@ -265,6 +266,106 @@ test.describe("ボード", () => {
     // 読めなかったボードは 0 件に化けさせない。一覧のほかのボードは出る（#207）。
     await expect(card(broken.name)).toContainText("絵の状態を読めません");
     await expect(card(broken.name).locator(".badge")).toHaveCount(0);
+  });
+
+  // 作成が途中で止まったボードは、開かなくてもカードで分かる（#442、中核思想 3）。
+  // 状態のバッジだけだと「作成済み 1」とだけ出て、GitHub を確かめるべきボードが
+  // あることに開くまで気づけない。
+  //
+  // - **届いたか分からない書き込みは、キャンバスから消えた絵のぶんも数える。**
+  //   削除の確認と同じ数え方（ADR 0042 の追記）。消えた絵を落とすと 2 件になる。
+  // - **途中で失敗した絵は、キャンバスにある絵だけを数える。** パネルで「途中で
+  //   失敗しました」と出るのと同じ範囲（ADR 0043）。
+  // - **3 状態の件数は変えない。** 途中で失敗しても作成済みのまま（ADR 0009 / 0056）。
+  // - **シーンを読めないボードでも、届いたか分からない書き込みは出す。** 出どころが
+  //   シーンではないので、件数と一緒に諦めない。
+  test("カードには、届いたか分からない書き込みと途中で失敗した絵の数が出る", async ({
+    page,
+  }) => {
+    const mock = baseMock();
+    const unconfirmed = (localId: string) => ({
+      // 応答を失った作成なので item ID は無い。
+      itemId: "",
+      kind: "issue" as const,
+      title: `確認できていないほう ${localId}`,
+      body: "",
+      localId,
+      action: "created" as const,
+      confirmed: false,
+    });
+    const stoppedWith = (a: ReturnType<typeof annotations>[number]) => {
+      if (a.id === ANNOTATION_IDS.created) {
+        return {
+          ...a,
+          lastRunOutcome: "incomplete" as const,
+          unconfirmedItems: [unconfirmed("i8"), unconfirmed("i9")],
+        };
+      }
+      // 種別の設定で止まった。draft issue は作れたので、届いたか分からない
+      // 書き込みは無い。
+      if (a.id === ANNOTATION_IDS.changed) {
+        return { ...a, lastRunOutcome: "incomplete" as const };
+      }
+      return a;
+    };
+
+    const only = (id: string, name: string) => ({ ...board(), id, name });
+    const stopped = only("board-stopped", "途中で止まったブレスト");
+    const broken = only("board-broken", "読めないブレスト");
+    for (const b of [stopped, broken]) {
+      mock.boards.push(summarize(b));
+      mock.details[b.id] = b;
+    }
+    mock.annotations[stopped.id] = annotations().map(stoppedWith);
+    mock.detached[stopped.id] = [
+      { id: "frame-gone", items: [], unconfirmedItems: [unconfirmed("e1")] },
+    ];
+    mock.annotations[broken.id] = annotations().map((a) =>
+      a.id === ANNOTATION_IDS.created
+        ? {
+            ...a,
+            lastRunOutcome: "incomplete" as const,
+            unconfirmedItems: [unconfirmed("i9")],
+          }
+        : a,
+    );
+    mock.unreadableCounts = [broken.id];
+
+    await installApi(page, mock);
+    await page.goto("/");
+
+    const card = (name: string) =>
+      page
+        .locator(".board-list li")
+        .filter({ has: page.getByRole("button", { name, exact: true }) });
+
+    await expect(card(stopped.name).locator(".board-card-warnings > *")).toHaveText([
+      "GitHub に届いたか分からない書き込みが 3 件あります。",
+      "前回の実行が途中で失敗した絵が 2 件あります。",
+    ]);
+    // 状態のバッジは変わらない。途中で失敗した 2 件は作成済みと変更ありの内数。
+    await expect(card(stopped.name).locator(".badge")).toHaveText([
+      "未作成 1",
+      "作成済み 1",
+      "変更あり 1",
+    ]);
+    // 読み上げでも、開く前に届く。状態のあとに続けて読む。
+    await expect(card(stopped.name).getByRole("button")).toHaveAccessibleDescription(
+      /変更あり 1 GitHub に届いたか分からない書き込みが 3 件あります。 前回の実行が途中で失敗した絵が 2 件あります。$/,
+    );
+
+    // 読めないボードでも、届いたか分からない書き込みは出す。途中で失敗した絵の
+    // 数はシーンから数えるので、読めなければ出さない。
+    await expect(card(broken.name)).toContainText("絵の状態を読めません");
+    await expect(card(broken.name).locator(".board-card-warnings > *")).toHaveText([
+      "GitHub に届いたか分からない書き込みが 1 件あります。",
+    ]);
+    await expect(card(broken.name).getByRole("button")).toHaveAccessibleDescription(
+      /GitHub に届いたか分からない書き込みが 1 件あります。$/,
+    );
+
+    // 何も起きていないボードには出さない。常に出すと、出ているときに気づけない。
+    await expect(card(BOARD_NAME).locator(".board-card-warnings")).toHaveCount(0);
   });
 
   test("カードには更新時刻が出る", async ({ page }) => {

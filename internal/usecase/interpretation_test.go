@@ -670,6 +670,60 @@ func TestInterpret_AcceptsFencedOutput(t *testing.T) {
 	}
 }
 
+// 開発タスクの本文にはコード例が普通に入る。外側のフェンスと同じ ``` が JSON の
+// 文字列の中にあっても、そこで切らずに 1 往復で読む（#511）。切ると正しい JSON が
+// 「unexpected EOF」になり、LLM には直しようのない再送を上限まで払う。
+func TestInterpret_AcceptsFencedOutputWithCodeInBody(t *testing.T) {
+	t.Parallel()
+
+	const fence = "```"
+	// 言語指定のあるコード例（```sh）と無いもの（```）の両方を置く。
+	wantBody := "手順:\n" + fence + "sh\nmake test\n" + fence + "\n結果:\n" + fence + "\nok\n" + fence
+	output := `{"summary":"決済まわりの課題出し。","items":[
+	{"localId":"e1","kind":"epic","title":"決済まわりの整備","body":"","parentLocalId":null},
+	{"localId":"i1","kind":"issue","title":"Stripe SDK の更新","body":"手順:\n` +
+		fence + `sh\nmake test\n` + fence + `\n結果:\n` + fence + `\nok\n` + fence +
+		`","parentLocalId":"e1"}]}`
+
+	// 「前置きのあとのフェンス」と「フェンスなし」は #511 の前から通る。外し方を
+	// 変えたときに、こちらを崩していないかを見る対照として置く。
+	tests := map[string]string{
+		"言語指定ありのフェンス": fence + "json\n" + output + "\n" + fence,
+		"言語指定なしのフェンス": fence + "\n" + output + "\n" + fence,
+		// 閉じフェンスを最後の ``` で探す形では、ここで本文の ``` を閉じフェンスと
+		// みなして切る。
+		"閉じフェンスの書き忘れ": fence + "json\n" + output,
+		"前置きのあとのフェンス": "解釈しました。\n" + fence + "json\n" + output + "\n" + fence,
+		"フェンスなし":      output,
+	}
+
+	for name, text := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			llm := &fakeLLM{responses: []string{text}}
+			svc, _ := newInterpretService(t, newBoard(interpretScene), llm)
+
+			result, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
+			if err != nil {
+				t.Fatalf("interpret() = %v", err)
+			}
+			if len(llm.requests) != 1 {
+				t.Errorf("LLM 呼び出し回数 = %d, want 1", len(llm.requests))
+			}
+			in := result.Interpretation
+			if len(in.Items) != 2 {
+				t.Fatalf("len(Items) = %d, want 2", len(in.Items))
+			}
+			// 本文のコード例が欠けずに残っていること。途中で切れていれば読めないか、
+			// 読めても別の本文になる。
+			if in.Items[1].Body != wantBody {
+				t.Errorf("Items[1].Body = %q, want %q", in.Items[1].Body, wantBody)
+			}
+		})
+	}
+}
+
 func TestInterpret_RetriesOnUnparsableOutput(t *testing.T) {
 	t.Parallel()
 
@@ -708,6 +762,40 @@ func TestInterpret_DoesNotRetryTransportErrors(t *testing.T) {
 	}
 	if len(llm.requests) != 1 {
 		t.Errorf("LLM 呼び出し回数 = %d, want 1", len(llm.requests))
+	}
+}
+
+// JSON でない出力の指摘は、再送で LLM に渡す文にも、最後に残る詳細にも、読める
+// 形で載る（#445）。encoding/json の文言を包むと、「こ」の先頭のバイトが 'ã' に
+// 化けた文が両方に出ていた。
+func TestInterpret_DescribesNonJSONOutputReadably(t *testing.T) {
+	t.Parallel()
+
+	const prose = "この図には決済まわりの課題が描かれています。"
+	const want = "出力が JSON ではありません（先頭: 「" + prose + "」）"
+
+	llm := &fakeLLM{responses: []string{prose}}
+	svc, _ := newInterpretService(t, newBoard(interpretScene), llm)
+
+	_, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
+	if !errors.Is(err, usecase.ErrInterpretationFailed) {
+		t.Fatalf("interpret() = %v, want ErrInterpretationFailed", err)
+	}
+	if len(llm.requests) < 2 {
+		t.Fatalf("LLM 呼び出し回数 = %d, want 再送を含む 2 回以上", len(llm.requests))
+	}
+
+	retry := llm.requests[1].Text
+	if !strings.Contains(retry, "指摘:\n- parse interpretation: "+want+"\n") {
+		t.Errorf("再送の指摘が読める文になっていない:\n%s", retry)
+	}
+	if !strings.Contains(err.Error(), want) {
+		t.Errorf("詳細が読める文になっていない: %v", err)
+	}
+	for name, s := range map[string]string{"再送": retry, "詳細": err.Error()} {
+		if strings.Contains(s, "ã") {
+			t.Errorf("%sに化けた文字が残っている:\n%s", name, s)
+		}
 	}
 }
 
