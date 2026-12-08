@@ -598,6 +598,39 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expectNoAxeViolations(page);
     });
 
+    // カードに出す、作成が途中で止まった知らせ（#442）。**作成がこけたボードが
+    // 無いと DOM に出ない**ので、上の一覧の検査には掛かっていない。色と、
+    // `aria-describedby` の指す先を描いて確かめる。
+    test("ボードの一覧で、作成が途中で止まった知らせが出ている状態", async ({ page }) => {
+      const mock = baseMock();
+      mock.annotations[BOARD_ID] = annotations().map((a) =>
+        a.id === ANNOTATION_IDS.created
+          ? {
+              ...a,
+              lastRunOutcome: "incomplete" as const,
+              unconfirmedItems: [
+                {
+                  itemId: "",
+                  kind: "issue" as const,
+                  title: "確認できていないほう",
+                  body: "本文",
+                  localId: "i9",
+                  action: "created" as const,
+                  confirmed: false,
+                },
+              ],
+            }
+          : a,
+      );
+      await installApi(page, mock);
+
+      await page.goto("/");
+      const warnings = page.locator(".board-card-warnings > *");
+      await expect(warnings).toHaveCount(2);
+
+      await expectNoAxeViolations(page);
+    });
+
     /*
      * 新しいボードのダイアログと、利用者のメニュー（#200）。**どちらも開かないと
      * 見えない**ので、一覧の検査には中身が掛かっていない。メニューはログインした

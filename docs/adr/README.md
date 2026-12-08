@@ -4,7 +4,7 @@
 
 | #                                                                | タイトル                                                                     | ステータス           |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------- |
-| [0001](0001-dependency-direction-and-ports.md)                   | 依存の方向とポートの配置                                                     | 採用                 |
+| [0001](0001-dependency-direction-and-ports.md)                   | 依存の方向とポートの配置                                                     | 採用（追記で改めた） |
 | [0002](0002-toolchain.md)                                        | 開発ツールチェーンは flake.nix と Makefile に限定する                        | 採用                 |
 | [0003](0003-sqlite-and-migrations.md)                            | SQLite は modernc.org/sqlite、マイグレーションは embed + 自前 runner         | 採用                 |
 | [0004](0004-single-user-local-tool.md)                           | 単一ユーザーのローカルツールとして設計する                                   | 置き換え済み（0016） |
@@ -107,3 +107,4 @@
 | [0107](0107-no-board-sharing.md)                                 | ボードの共有を外し、ロールで操作を分けない                                   | 採用                 |
 | [0108](0108-single-user-cloud-tool.md)                           | 1 人専用のツールにしてクラウドで使い、手元は開発のために残す                 | 採用                 |
 | [0109](0109-container-image-on-main.md)                          | イメージは linux/amd64 だけを main に入るたびに作り、GHCR に公開する         | 採用                 |
+| [0110](0110-check-public-url-and-origins-at-startup.md)          | 公開 URL と許すオリジンを起動時に検査し、外では https の公開 URL を求める    | 採用                 |

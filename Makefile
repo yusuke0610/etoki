@@ -96,9 +96,9 @@ GO_LDFLAGS = -X github.com/yusuke0610/etoki/internal/version.value=$(VERSION)
 # make の変数展開に食われ、書き手側から逃がす手段が無い。shell なら
 # クォートの規則が普段 export を書くときと同じになる。
 #
-# 読むのは recipe の中だけで、Go 側は環境変数しか見ない。バイナリに設定
-# ファイルを読ませると、main を写して使う経路（cmd/etoki の冒頭）にその
-# 前提まで付いていく。
+# 読むのは recipe の中だけで、Go 側は環境変数しか見ない。クラウドに載せる
+# ときも設定は環境変数で渡すので（ADR 0108）、バイナリに設定ファイルを読む
+# 経路を別に持たせない。
 ENV_FILE := .env
 LOAD_ENV := set -a; [ -f $(ENV_FILE) ] && . ./$(ENV_FILE); set +a;
 
@@ -229,9 +229,11 @@ image-check: image ## イメージが起動し、版・/healthz・画面を返�
 	@# 手元に docker のデーモンが無くても PR で確かめられるよう、イメージの
 	@# ワークフローもこれを通る（ADR 0109）。DB は使い捨てのボリュームに作り、
 	@# ホストの空いているポートにだけ出す。落ちても片付けてから抜ける。
-	@# イメージはループバックの外（0.0.0.0）で待ち受けるので、認証を設定しないと
-	@# 起動しない（ADR 0105）。確かめるのは起動・/healthz・画面だけなので、使い捨ての
-	@# 値を渡す。GitHub には繋がない（ログインを始めない限り使われない）。
+	@# イメージはループバックの外（0.0.0.0）で待ち受けるので、認証と https の公開 URL を
+	@# 設定しないと起動しない（ADR 0105 / 0110）。確かめるのは起動・/healthz・画面だけ
+	@# なので、使い捨ての値を渡す。GitHub には繋がない（ログインを始めない限り使われ
+	@# ない）。公開 URL は届かない名前（.invalid）にしておく。curl はループバックの
+	@# Host で叩くので、その名前を引くことはない。
 	@name="etoki-check-$$$$"; \
 	cleanup() { \
 		status=$$?; \
@@ -251,6 +253,7 @@ image-check: image ## イメージが起動し、版・/healthz・画面を返�
 		-e ETOKI_GITHUB_APP_CLIENT_ID=image-check \
 		-e ETOKI_GITHUB_APP_CLIENT_SECRET=image-check \
 		-e ETOKI_ALLOWED_GITHUB_USER_ID=1 \
+		-e ETOKI_PUBLIC_URL=https://image-check.invalid \
 		"etoki:$(VERSION)" >/dev/null \
 		|| { echo "image-check: コンテナを起動できない"; exit 1; }; \
 	port=$$(docker port "$$name" 8080/tcp | head -n 1 | sed 's/.*://'); \

@@ -20,6 +20,18 @@ export const OFF_CANVAS_NOTICE =
   "このフレームはキャンバスにありません。保存すると一覧からも消えます。";
 
 /**
+ * ボード全体で、GitHub に届いたか分からない書き込みがあることの知らせ
+ * （ADR 0056）。削除の確認（`DeleteConfirm`）とボード一覧のカード（#442）が
+ * 出す。**1 か所に置く。** 数え方も同じ（`unconfirmedWriteCount`）なので、
+ * 同じ数が画面の場所によって違う文で出ないようにする。
+ *
+ * **「失敗」と書かない。** 届いたかどうかを etoki は知らない。
+ */
+export function unconfirmedWritesNotice(count: number): string {
+  return `GitHub に届いたか分からない書き込みが ${count} 件あります。`;
+}
+
+/**
  * 粒度の見出し。
  *
  * パネルとキャンバスに重ねる枠で同じ語を出すためにここに置く。片方だけ
