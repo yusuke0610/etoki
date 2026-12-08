@@ -67,8 +67,9 @@ describe("UsageGuideBody", () => {
 
     const steps = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
     expect(steps.some((s) => s.includes("フレームツール（F）"))).toBe(true);
+    // 続けて見るのは、文の途中に空白が入っていないことも見るため（#454）。
     expect(
-      steps.some((s) => s.includes("「選択中のフレーム」") && s.includes("を絵にする")),
+      steps.some((s) => s.includes("「選択中のフレーム」で「〈名前〉を絵にする」")),
     ).toBe(true);
     expect(steps.some((s) => s.includes("「絵解き」") && s.includes("「絵解く」"))).toBe(
       true,

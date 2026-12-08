@@ -179,7 +179,8 @@ export function BoardPage({
     dismiss: dismissHere,
   });
   // 未保存かどうかを決めるのはここだけ（`useDirtyScene`）。
-  const { dirty, isDirty, applySignature, markSaved } = useDirtyScene(onDirtyChange);
+  const { dirty, isDirty, applySignature, markSaved, markPartlySaved } =
+    useDirtyScene(onDirtyChange);
   // 手直しした下書き（`useEditedDrafts`、#432）。下書きは `DraftEditor` が持ち、
   // ここには手直ししたかだけが上がる。**束のまま持たない**（`useSceneSize` と同じ）。
   const {
@@ -338,8 +339,8 @@ export function BoardPage({
     enabled: capabilities?.diagramDraft === true,
   });
 
-  // 表を置く・フレームへ寄せる（`useCanvasCommands`）。
-  const { addTable, focusFrame } = useCanvasCommands({
+  // 表を置く・検索の面を開く・フレームへ寄せる（`useCanvasCommands`）。
+  const { addTable, openSearch, focusFrame } = useCanvasCommands({
     api,
     currentElements,
     updateElements,
@@ -351,6 +352,7 @@ export function BoardPage({
     boardName: board.name,
     exclusive,
     isDirty,
+    annotations,
     updateElements,
     onError,
   });
@@ -413,6 +415,7 @@ export function BoardPage({
     currentBackground,
     confirm: confirmSave,
     markSaved,
+    markPartlySaved,
     onSaved: discardAfterSave,
     onError,
     dismiss: dismissHere,
@@ -650,6 +653,7 @@ export function BoardPage({
         importBlocked={importBlocked}
         importing={importing}
         onAddTable={addTable}
+        onSearch={openSearch}
         deletion={deletion}
         onAskDelete={() => void askDelete()}
       />
@@ -673,6 +677,7 @@ export function BoardPage({
       importBlocked,
       importing,
       addTable,
+      openSearch,
       askDelete,
       deletion,
     ],

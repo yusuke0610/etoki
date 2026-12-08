@@ -49,6 +49,17 @@ export type DraftItem = {
   createdItemId?: string;
 
   /**
+   * この下書きから最後に送ったとき、作ったのか書き換えたのか（応答の `action`）。
+   * まだ送っていなければ undefined。
+   *
+   * **下書きの印を分けるために持つ**（#513）。`createdItemId` は書き換えでも入る
+   * （送った先の ID なので）ため、それだけでは「作成した」としか言えず、書き換えた
+   * ものを新しく作ったと読ませる。**送るものは変えない。** 更新先は
+   * `targetItemIdOf` が `createdItemId` から決める。
+   */
+  lastAction?: SyncItem["action"];
+
+  /**
    * この下書きから送ったが、GitHub に届いたか分からない項目（ADR 0056）。
    *
    * 作成では相手の ID が返ってこないので `createdItemId` も持てない。**押し直し
@@ -137,7 +148,7 @@ export function markCreated(draft: Draft, created: SyncItem[]): Draft {
       // 失った項目がこれ。`createdItemId` を空文字で埋めると `targetItemIdOf` が
       // 落として新規作成に戻り、押し直しで重複する道が開く。
       if (!written.confirmed && written.itemId === "") {
-        return { ...d, selected: false, unconfirmed: true };
+        return { ...d, selected: false, unconfirmed: true, lastAction: written.action };
       }
 
       return {
@@ -145,6 +156,7 @@ export function markCreated(draft: Draft, created: SyncItem[]): Draft {
         selected: false,
         createdItemId: written.itemId,
         unconfirmed: !written.confirmed,
+        lastAction: written.action,
       };
     }),
   };
@@ -339,11 +351,21 @@ export function orphanedLocalIds(draft: Draft): Set<string> {
  *
  * 粒度が issue の注釈では kind を変えさせないので、「issue 指定なのに epic が
  * ある」はここに要らない。
+ *
+ * **この下書きから送ったあとに何も選ばれていなければ、送り終えたことだけを言う**
+ * （#513）。送れた項目は選択を外す（`markCreated`）ので、選んだものを全部送れた
+ * 直後はこの形になる。「選ばれていません」は失敗の言い方で、押し直したくなる。粒度 epic の
+ * 理由も重ねない。作った epic を選び直させる案内になり、選び直すと書き換えになる。
+ * 「作り終えた」と言わないのは、書き換えと、届いたか分からない書き込み（ADR 0056）も
+ * ここに来るため。どちらも送ったことまでは確か。
  */
 export function blockingReasons(draft: Draft, granularity: Granularity): string[] {
   const selected = draft.items.filter((d) => d.selected);
   const reasons: string[] = [];
 
+  if (selected.length === 0 && draft.items.some(isSent)) {
+    return ["選んだものは GitHub に送り終えました。"];
+  }
   if (selected.length === 0) {
     reasons.push("作るものが 1 件も選ばれていません。");
   }

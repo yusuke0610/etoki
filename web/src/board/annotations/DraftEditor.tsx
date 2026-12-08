@@ -9,7 +9,7 @@ import type {
   SyncItem,
 } from "../../api/types";
 import { ITEM_KIND_LABEL, itemKinds } from "./annotationLabel";
-import { createControlOf, CreationResult } from "./CreationSection";
+import { createControlOf } from "./CreationSection";
 import { DetailBand, type InterpretControl } from "./DetailBand";
 import { groupByEpic } from "./interpretation";
 import { creationNotice, leftBehindParentNote } from "./itemSummary";
@@ -136,6 +136,12 @@ export function DraftEditor({
   const createdItems = new Set(
     draft.items.filter((d) => d.createdItemId).map((d) => d.item.localId),
   );
+  // そのうち、最後に送ったときに書き換えたもの（#513）。
+  const rewrittenItems = new Set(
+    draft.items
+      .filter((d) => d.createdItemId && d.lastAction === "updated")
+      .map((d) => d.item.localId),
+  );
   // 送ったが、GitHub に届いたか分からない項目（ADR 0056）。
   const unconfirmedItems = new Set(
     draft.items.filter((d) => d.unconfirmed).map((d) => d.item.localId),
@@ -167,6 +173,7 @@ export function DraftEditor({
       annotationId={annotationId}
       selected={selected.get(item.localId) ?? false}
       createdItem={createdItems.has(item.localId)}
+      rewritten={rewrittenItems.has(item.localId)}
       unconfirmed={unconfirmedItems.has(item.localId)}
       locked={lockedItems.has(item.localId)}
       updatesPrevious={updatesPrevious.get(item.localId) ?? false}
@@ -233,8 +240,7 @@ export function DraftEditor({
         projectLink={projectLink}
       />
 
-      <CreationResult state={creation} projectLink={projectLink} />
-
+      {/* 作成の結果は本文のいちばん上に出す（`InterpretationSection`、#513）。 */}
       <DetailBand
         interpret={interpret}
         create={createControlOf({
@@ -264,6 +270,7 @@ function DraftItemFields({
   annotationId,
   selected,
   createdItem,
+  rewritten,
   unconfirmed,
   locked,
   updatesPrevious,
@@ -295,6 +302,15 @@ function DraftItemFields({
    * なる。
    */
   createdItem: boolean;
+  /**
+   * この解釈から送った項目のうち、最後に送ったときに書き換えたものかどうか
+   * （`DraftItem.lastAction`、#513）。`createdItem` でないときは常に false。
+   *
+   * 書き換えたものを「作成した」と言うと、新しく作ったのか書き換えたのかを
+   * 取り違える。作成の結果の一覧と同じく、作ったか書き換えたかを分けて残す
+   * （ADR 0026）。
+   */
+  rewritten: boolean;
   /**
    * 送ったが、GitHub に届いたか分からない項目かどうか（ADR 0056）。
    *
@@ -387,7 +403,11 @@ function DraftItemFields({
           // ものを「作成した」と名乗らせない。
           <span className="badge badge-unconfirmed">確認できていません</span>
         ) : createdItem ? (
-          <span className="badge badge-created">作成した</span>
+          // 色は作ったときと揃える。どちらも「送り終えた」印で、これから書き換える
+          // 印（`badge-updated`、注意の色）とは分ける。
+          <span className="badge badge-created">
+            {rewritten ? "更新した" : "作成した"}
+          </span>
         ) : item.previousItemId && updatesPrevious ? (
           <span className="badge badge-updated">更新</span>
         ) : (
@@ -415,11 +435,7 @@ function DraftItemFields({
         外れていると、作り損ねたのか作ったのかが読めない。
       */}
       {createdItem && !unconfirmed && (
-        <p className="hint">
-          {selected
-            ? "作成した draft issue を書き換えます。"
-            : "作成しました。選び直すと、作成した draft issue を書き換えます。"}
-        </p>
+        <p className="hint">{sentItemHint(rewritten, selected)}</p>
       )}
 
       {/*
@@ -467,6 +483,24 @@ function DraftItemFields({
       <DraftItemBody ordinal={ordinal} body={item.body} frozen={frozen} onBody={onBody} />
     </div>
   );
+}
+
+/**
+ * この下書きから送った項目に添える、選び直すと何が起きるかの文（ADR 0052）。
+ *
+ * **最後に送ったときに作ったのか書き換えたのかで言い分ける**（#513）。どちらでも
+ * 選び直せば同じ draft issue の書き換えになる（`targetItemIdOf`）。書き換えたものに
+ * 「作成しました」と言うと、新しく作ったと読ませる。
+ */
+function sentItemHint(rewritten: boolean, selected: boolean): string {
+  if (rewritten) {
+    return selected
+      ? "更新した draft issue をもう一度書き換えます。"
+      : "更新しました。選び直すと、同じ draft issue をもう一度書き換えます。";
+  }
+  return selected
+    ? "作成した draft issue を書き換えます。"
+    : "作成しました。選び直すと、作成した draft issue を書き換えます。";
 }
 
 /**

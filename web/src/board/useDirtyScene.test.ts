@@ -64,6 +64,28 @@ describe("useDirtyScene", () => {
     expect(hook.result.current.isDirty()).toBe(true);
   });
 
+  // 途中の回で止まった保存（ADR 0120）。サーバーのシーンはもう前の基準ではない。
+  // 前の基準を残すと、描き足した画像を消して戻しただけで保存済みに読め、確認なしで
+  // 離れられる。開き直すと、消したはずの画像が戻る（#539）。
+  it("途中まで書けた保存のあとは、前の保存済みシーンに戻しても未保存のまま残す", () => {
+    const { hook } = setup();
+    act(() => hook.result.current.applySignature("saved"));
+    act(() => hook.result.current.applySignature("with-images"));
+
+    act(() => hook.result.current.markPartlySaved());
+    expect(hook.result.current.dirty).toBe(true);
+
+    act(() => hook.result.current.applySignature("saved"));
+    expect(hook.result.current.dirty).toBe(true);
+    expect(hook.result.current.isDirty()).toBe(true);
+
+    // 全部の回が通った保存で、送った内容が新しい基準になる。
+    act(() => hook.result.current.markSaved("saved"));
+    expect(hook.result.current.dirty).toBe(false);
+    act(() => hook.result.current.applySignature("saved"));
+    expect(hook.result.current.dirty).toBe(false);
+  });
+
   it("isDirty は描き直しを待たずに、いまの値を返す", () => {
     const { hook } = setup();
     act(() => hook.result.current.applySignature("saved"));
@@ -93,7 +115,7 @@ describe("useDirtyScene", () => {
 
   it("返す関数は、描き直しても同じものを返す", () => {
     const { hook } = setup();
-    const { isDirty, applySignature, markSaved } = hook.result.current;
+    const { isDirty, applySignature, markSaved, markPartlySaved } = hook.result.current;
 
     act(() => hook.result.current.applySignature("saved"));
     act(() => hook.result.current.applySignature("edited"));
@@ -101,6 +123,7 @@ describe("useDirtyScene", () => {
     expect(hook.result.current.isDirty).toBe(isDirty);
     expect(hook.result.current.applySignature).toBe(applySignature);
     expect(hook.result.current.markSaved).toBe(markSaved);
+    expect(hook.result.current.markPartlySaved).toBe(markPartlySaved);
   });
 
   it("入力が変わらずに描き直しても、返す束は同じものを返す", () => {

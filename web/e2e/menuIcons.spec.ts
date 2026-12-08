@@ -38,6 +38,7 @@ test.describe("メニューのアイコン", () => {
       "書き出し",
       "取り込み",
       "表",
+      "キャンバス内を検索",
       "ボードを削除",
     ]) {
       const icon = item(menu, name).locator(".dropdown-menu-item__icon svg");

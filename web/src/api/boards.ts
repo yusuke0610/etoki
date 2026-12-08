@@ -20,6 +20,7 @@ import type {
   CreateBoardRequest,
   CreatedRun,
   DiagramJob,
+  ErrorCode,
   ErrorResponse,
   GenerateDiagramRequest,
   Interpretation,
@@ -60,6 +61,18 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * 契約の外から来た失敗（JSON でないか、`code` を持たない応答）の code。
+ *
+ * そういう応答を返すのは etoki の手前（載せた先の基盤やプロキシ）。**ステータスで
+ * 読むのは 413 だけ**（ADR 0120）。413 は「本文が大きすぎる」の 1 つの意味しか
+ * 持たないので、打ち手まで言える。ほかは internal に寄せる。409 や 403 には原因が
+ * 同居し（ADR 0034）、ステータスだけでは打ち手が決まらない。
+ */
+function codeOutsideContract(status: number): ErrorCode {
+  return status === 413 ? "request_too_large" : "internal";
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -71,12 +84,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await res.text();
     let message = body;
     // 契約では必須だが、プロキシが返した応答など契約の外から来ることもある。
-    // その場合は internal に寄せる。画面は本文を畳んだ側に出す。
-    let code = "internal";
+    // その場合はステータスから既定を決める。画面は本文を畳んだ側に出す。
+    let code: string = codeOutsideContract(res.status);
     try {
-      const parsed = JSON.parse(body) as Partial<ErrorResponse>;
-      message = parsed.error ?? body;
-      code = parsed.code ?? code;
+      // JSON でも契約の形とは限らない（`error` がオブジェクトの応答もある）。
+      // 文字列のときだけ使う。キーの名前は契約から引く。
+      const parsed = JSON.parse(body) as { [K in keyof ErrorResponse]?: unknown } | null;
+      if (typeof parsed?.error === "string") message = parsed.error;
+      if (typeof parsed?.code === "string") code = parsed.code;
     } catch {
       // JSON でなければ本文をそのまま使う
     }

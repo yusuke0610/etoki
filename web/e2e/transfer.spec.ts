@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { holdCreate, installApi } from "./helpers/api";
+import type { AnnotationStatus } from "../src/api/types";
+import { holdCreate, installApi, type ApiMock } from "./helpers/api";
 import {
   annotationCard,
   annotationDetail,
@@ -16,7 +17,13 @@ import {
   saveScene,
   waitForBoard,
 } from "./helpers/board";
-import { ANNOTATION_IDS, BOARD_ID, BOARD_NAME, baseMock } from "./helpers/fixtures";
+import {
+  ANNOTATION_IDS,
+  BOARD_ID,
+  BOARD_NAME,
+  annotations,
+  baseMock,
+} from "./helpers/fixtures";
 
 /**
  * ボードの持ち出しと取り込み（#42、ADR 0045）。
@@ -147,6 +154,27 @@ function storedForm(content: string): { scene: string; files: Record<string, str
   };
 }
 
+/**
+ * 注釈がどれも未作成のボード。
+ *
+ * **作成済みの絵があると、未保存でなくても取り込む前に訊く**（#508）。Playwright は
+ * 確認を自動で断るので、確認そのものを見ない spec はここから始める。既定のボード
+ * （`baseMock`）には作成済みと変更ありの絵がある。
+ */
+function uncreatedMock(): ApiMock {
+  const mock = baseMock();
+  mock.annotations[BOARD_ID] = annotations().map(
+    ({ id, name, granularity, kind }): AnnotationStatus => ({
+      id,
+      name,
+      granularity,
+      kind,
+      state: "uncreated",
+    }),
+  );
+  return mock;
+}
+
 /** キャンバスに重なっている注釈の枠（ADR 0036）。取り込みで入れ替わる。 */
 function annotationFrames(page: Page) {
   return page.locator(".annotation-overlay-frame");
@@ -244,7 +272,7 @@ test.describe("取り込み", () => {
   test("キャンバスが置き換わり、未保存になる（サーバーには送らない）", async ({
     page,
   }) => {
-    const mock = await openBoardWithMock(page, baseMock());
+    const mock = await openBoardWithMock(page, uncreatedMock());
 
     const before = mock.details[BOARD_ID]?.updatedAt;
     const size = await page.locator(".badge-size").innerText();
@@ -272,7 +300,7 @@ test.describe("取り込み", () => {
   // 取り込みは確認を経た置き換えだが、戻せるほうが失うものが少ない（#144）。
   // 戻せないと、別のファイルを選び間違えただけで元の注釈に戻る道が無い。
   test("取り込んだあと元に戻すと、元のキャンバスに戻る", async ({ page }) => {
-    await installApi(page, baseMock());
+    await installApi(page, uncreatedMock());
     await page.goto("/");
     await openBoard(page, BOARD_NAME);
     await expect(annotationFrames(page)).toHaveCount(3);
@@ -303,7 +331,7 @@ test.describe("取り込み", () => {
   });
 
   test("同じ id と version の要素でも位置が違えば未保存になる", async ({ page }) => {
-    const mock = baseMock();
+    const mock = uncreatedMock();
     const detail = mock.details[BOARD_ID];
     if (detail === undefined) throw new Error("テスト用のボードが無い");
     mock.details[BOARD_ID] = { ...detail, scene: rectangleFile(20) };
@@ -319,7 +347,7 @@ test.describe("取り込み", () => {
   // 変わってしまうものがあれば持ち出す意味が薄い。背景色は `appState` に
   // あって要素には無いので、ここを落としても要素の検査は素通りする。
   test("取り込んで書き出すと、要素も背景色も戻る", async ({ page }) => {
-    await openBoardWithMock(page, baseMock());
+    await openBoardWithMock(page, uncreatedMock());
 
     await importBoardFile(page, importedFile("#ffeb3b"));
     await expect(annotationFrames(page)).toHaveCount(1);
@@ -356,7 +384,7 @@ test.describe("取り込み", () => {
   });
 
   test("同じ fileId に別の画像があっても、取り込んだ画像を優先する", async ({ page }) => {
-    const mock = baseMock();
+    const mock = uncreatedMock();
     const detail = mock.details[BOARD_ID];
     if (detail === undefined) throw new Error("テスト用のボードが無い");
     const stored = storedForm(importedFile("#ffffff", EXISTING_IMAGE_DATA_URL));
@@ -385,11 +413,20 @@ test.describe("取り込み", () => {
     page,
   }) => {
     const mock = await openBoardWithMock(page, baseMock());
+    // 状態が届いてから取り込む。届く前は作成済みを知らないので訊かない（#508 で
+    // 残した制約）。
+    await expect(annotationCard(page, "パスワード再設定")).toContainText("作成済み");
 
+    // **未作成から始まることを、押す前に言う**（#508）。言わないと、作り直して
+    // 消せない draft issue が重複する（ADR 0009）。
+    const dialog = page.waitForEvent("dialog");
     await importBoardFile(
       page,
       importedFile("#ffffff", IMAGE_DATA_URL, ANNOTATION_IDS.created),
     );
+    const asked = await dialog;
+    expect(asked.message()).toContain("取り込んだ絵は同じ囲みでも未作成から始まり、");
+    await asked.accept();
     await expect(page.getByText("未保存", { exact: true })).toBeVisible();
     await saveScene(page);
     await expect(page.getByText("未保存", { exact: true })).toBeHidden();
@@ -413,7 +450,7 @@ test.describe("取り込み", () => {
 
   // 未保存の内容を黙って捨てない（ADR 0021 と同じ形）。
   test("未保存のときは確認を出し、断れば取り込まない", async ({ page }) => {
-    await openBoardWithMock(page, baseMock());
+    await openBoardWithMock(page, uncreatedMock());
     await drawRectangle(page);
 
     // **待ってから読む。** `setInputFiles` はファイルを差し込むだけで、取り込み
@@ -421,16 +458,48 @@ test.describe("取り込み", () => {
     const dialog = page.waitForEvent("dialog");
     await importBoardFile(page, importedFile());
 
+    // 作成済みの絵が無いので、重複のことは言わない。
     const asked = await dialog;
-    expect(asked.message()).toContain("置き換わります");
+    expect(asked.message()).toBe(
+      "取り込むと、いまキャンバスにある内容は置き換わります。未保存の変更は失われます。",
+    );
     await asked.dismiss();
 
     // 断ったので元のまま。
     await expect(annotationFrames(page)).toHaveCount(3);
   });
 
-  test("未保存でも、承諾すれば取り込む", async ({ page }) => {
+  // 取り込んだ絵は ID を振り直すので未作成から始まる（ADR 0045）。未保存でなくても、
+  // 作成済みの印が外れることは失うものになる（#508）。
+  test("作成済みの絵があれば、未保存でなくても確認を出し、断れば取り込まない", async ({
+    page,
+  }) => {
     await openBoardWithMock(page, baseMock());
+    await expect(annotationCard(page, "パスワード再設定")).toContainText("作成済み");
+    await expect(page.getByText("未保存", { exact: true })).toBeHidden();
+
+    const dialog = page.waitForEvent("dialog");
+    await importBoardFile(page, importedFile());
+
+    // **打ち手を言う句を全部見る。** 既定のボードには作成済みと変更ありが 1 件ずつ
+    // ある。
+    const asked = await dialog;
+    const message = asked.message();
+    expect(message).toContain("取り込むと、いまキャンバスにある内容は置き換わります。");
+    expect(message).toContain("このボードには draft issue を作成した絵が 2 件あります。");
+    expect(message).toContain("取り込んだ絵は同じ囲みでも未作成から始まり、");
+    expect(message).toContain("作成し直すと GitHub の draft issue が重複します。");
+    // 未保存ではないので、失われるとは言わない。
+    expect(message).not.toContain("未保存の変更は失われます。");
+    await asked.dismiss();
+
+    // 断ったので元のまま。
+    await expect(annotationFrames(page)).toHaveCount(3);
+    await expect(page.getByText("未保存", { exact: true })).toBeHidden();
+  });
+
+  test("未保存でも、承諾すれば取り込む", async ({ page }) => {
+    await openBoardWithMock(page, uncreatedMock());
     await drawRectangle(page);
 
     page.once("dialog", (dialog) => void dialog.accept());
@@ -439,10 +508,12 @@ test.describe("取り込み", () => {
     await expect(annotationFrames(page)).toHaveCount(1);
   });
 
-  // 未保存でなければ失うものが無いので訊かない。訊くと、開いた直後の取り込みが
-  // 毎回 1 手増える。
-  test("未保存でなければ確認しない", async ({ page }) => {
-    await openBoardWithMock(page, baseMock());
+  // 未保存でなく作成済みの絵も無ければ、失うものが無いので訊かない。訊くと、
+  // 開いた直後の取り込みが毎回 1 手増える。
+  test("未保存でなく作成済みの絵も無ければ確認しない", async ({ page }) => {
+    await openBoardWithMock(page, uncreatedMock());
+    // 状態が届いてから取り込む。届く前だと、数える前に通って素通りする。
+    await expect(annotationCard(page, "パスワード再設定")).toContainText("未作成");
 
     let asked = false;
     page.on("dialog", (dialog) => {
@@ -508,7 +579,7 @@ test.describe("貼った画像の保存", () => {
   }
 
   test("最初の保存で 1 度だけ送り、開き直すとキャンバスに戻る", async ({ page }) => {
-    const mock = await openBoardWithMock(page, baseMock());
+    const mock = await openBoardWithMock(page, uncreatedMock());
 
     await importBoardFile(page, importedFile());
     await expect(page.getByText("未保存", { exact: true })).toBeVisible();
@@ -547,7 +618,7 @@ test.describe("貼った画像の保存", () => {
   // ので、開いてから貼って保存した画像は、画像ごと開き直さないと欠ける。開いた
   // 時点の画像を持ち越す実装でもここで落ちる（開いた時点には無かった画像）。
   test("作成先を選び直してキャンバスが作り直されても、画像が残る", async ({ page }) => {
-    await openBoardWithMock(page, baseMock());
+    await openBoardWithMock(page, uncreatedMock());
 
     await importBoardFile(page, importedFile());
     await save(page);
@@ -569,7 +640,7 @@ test.describe("貼った画像の保存", () => {
   // 保存に失敗したら、サーバーが持っている画像の把握を進めない。進めると、
   // 届かなかった画像を以後の保存で送らなくなり、開き直したときに欠ける。
   test("保存に失敗したら、次の保存で画像を送り直す", async ({ page }) => {
-    const mock = await openBoardWithMock(page, baseMock());
+    const mock = await openBoardWithMock(page, uncreatedMock());
 
     await importBoardFile(page, importedFile());
     mock.saveSceneError = {
