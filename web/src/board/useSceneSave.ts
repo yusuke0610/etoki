@@ -49,6 +49,8 @@ type Options = {
   confirm: () => boolean;
   /** 送った署名を新しい基準にする（`useDirtyScene`）。 */
   markSaved: (signature: string) => void;
+  /** 途中の回で止まったとき、保存済みの基準を捨てる（`useDirtyScene`）。 */
+  markPartlySaved: () => void;
   /**
    * 保存が済んだあとに、保存済みシーンを前提にしていたものを捨てる。
    *
@@ -93,6 +95,7 @@ export function useSceneSave({
   currentBackground,
   confirm,
   markSaved,
+  markPartlySaved,
   onSaved,
   onError,
   dismiss,
@@ -209,6 +212,11 @@ export function useSceneSave({
             : undefined,
         });
       } finally {
+        // 途中の回で止まったら、未保存に残すだけでなく保存済みの基準も捨てる。
+        // サーバーのシーンはもう前の基準ではないので、前の状態に戻す編集で
+        // 「保存済み」に読ませない。送った内容を基準にもしない（送れていない
+        // 画像まで保存済みになる）。
+        if (wrote && !written) markPartlySaved();
         // 書けた回があれば、保存済みシーンを前提にしていたものを捨てる。**途中で
         // 止まっても捨てる。** サーバーのシーンはもう押した時点のものに変わって
         // いて、引いた解釈は当たらない。
@@ -223,6 +231,7 @@ export function useSceneSave({
     currentBackground,
     dismiss,
     exclusive,
+    markPartlySaved,
     markSaved,
     onError,
     onSaved,

@@ -107,6 +107,7 @@ function setup(
   } as unknown as ExcalidrawImperativeAPI;
 
   const markSaved = vi.fn<(signature: string) => void>();
+  const markPartlySaved = vi.fn<() => void>();
   const onSaved = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   const onError =
     vi.fn<(failure: Failure, options?: Pick<NotifyOptions, "action" | "key">) => void>();
@@ -128,13 +129,14 @@ function setup(
         currentBackground,
         confirm,
         markSaved,
+        markPartlySaved,
         onSaved,
         onError,
         dismiss,
       }),
     { initialProps: { updatedAt: "v1" } },
   );
-  return { hook, canvas, markSaved, onSaved, onError, dismiss };
+  return { hook, canvas, markSaved, markPartlySaved, onSaved, onError, dismiss };
 }
 
 /**
@@ -223,7 +225,7 @@ describe("useSceneSave", () => {
         .mockResolvedValueOnce(saved("v2", ["f1"]))
         .mockResolvedValueOnce(saved("v3", ["f1", "f2"]))
         .mockResolvedValueOnce(saved("v4", ["f1", "f2"]));
-      const { hook, canvas, markSaved, onSaved, dismiss } = setup();
+      const { hook, canvas, markSaved, markPartlySaved, onSaved, dismiss } = setup();
       canvas.files = { f1: bigFile("f1"), f2: bigFile("f2") };
       const sent = sceneSignature(canvas.elements as SceneElement[], canvas.background);
 
@@ -244,6 +246,8 @@ describe("useSceneSave", () => {
       // 保存済みにするのも、捨てるのも、押した保存 1 回につき 1 回。
       expect(markSaved).toHaveBeenCalledTimes(1);
       expect(markSaved).toHaveBeenCalledWith(sent);
+      // 全部の回が通ったので、基準を捨てない。
+      expect(markPartlySaved).not.toHaveBeenCalled();
       expect(onSaved).toHaveBeenCalledTimes(1);
       expect(dismiss).toHaveBeenCalledWith(SAVE_FAILED);
 
@@ -265,7 +269,7 @@ describe("useSceneSave", () => {
           .mockResolvedValueOnce(saved("v2", ["f1"]))
           .mockRejectedValueOnce(error)
           .mockResolvedValueOnce(saved("v3", ["f1", "f2"]));
-        const { hook, canvas, markSaved, onSaved } = setup();
+        const { hook, canvas, markSaved, markPartlySaved, onSaved } = setup();
         canvas.files = { f1: bigFile("f1"), f2: bigFile("f2") };
 
         let written!: boolean;
@@ -276,6 +280,9 @@ describe("useSceneSave", () => {
         expect(written).toBe(false);
         // 送れていない画像があるので、保存済みにしない。閉じると f2 が失われる。
         expect(markSaved).not.toHaveBeenCalled();
+        // 前の保存済みの基準も捨てる。残すと、描き足しを消して戻しただけで
+        // 保存済みに読める（#539）。
+        expect(markPartlySaved).toHaveBeenCalledTimes(1);
         // 書けた回でサーバーのシーンはもう変わっている。引いた解釈はもう当たらない。
         expect(onSaved).toHaveBeenCalledTimes(1);
 
@@ -284,6 +291,7 @@ describe("useSceneSave", () => {
         expect(sentFiles(2)).toEqual(["f2"]);
         expect(sentBase(2)).toBe("v2");
         expect(markSaved).toHaveBeenCalledTimes(1);
+        expect(markPartlySaved).toHaveBeenCalledTimes(1);
       },
     );
 
@@ -291,13 +299,15 @@ describe("useSceneSave", () => {
     // いないのに引いた解釈が消える。
     it("最初の回で止まったら、何も捨てない", async () => {
       vi.spyOn(boardsApi, "saveScene").mockRejectedValueOnce(boom);
-      const { hook, canvas, onSaved } = setup();
+      const { hook, canvas, markPartlySaved, onSaved } = setup();
       canvas.files = { f1: bigFile("f1"), f2: bigFile("f2") };
 
       await act(() => hook.result.current.save());
 
       expect(boardsApi.saveScene).toHaveBeenCalledTimes(1);
       expect(onSaved).not.toHaveBeenCalled();
+      // 保存済みの基準もそのまま。前の状態に戻せば、ちゃんと保存済みに読める。
+      expect(markPartlySaved).not.toHaveBeenCalled();
     });
   });
 

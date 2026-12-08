@@ -179,7 +179,8 @@ export function BoardPage({
     dismiss: dismissHere,
   });
   // 未保存かどうかを決めるのはここだけ（`useDirtyScene`）。
-  const { dirty, isDirty, applySignature, markSaved } = useDirtyScene(onDirtyChange);
+  const { dirty, isDirty, applySignature, markSaved, markPartlySaved } =
+    useDirtyScene(onDirtyChange);
   // 手直しした下書き（`useEditedDrafts`、#432）。下書きは `DraftEditor` が持ち、
   // ここには手直ししたかだけが上がる。**束のまま持たない**（`useSceneSize` と同じ）。
   const {
@@ -413,6 +414,7 @@ export function BoardPage({
     currentBackground,
     confirm: confirmSave,
     markSaved,
+    markPartlySaved,
     onSaved: discardAfterSave,
     onError,
     dismiss: dismissHere,
