@@ -89,8 +89,10 @@ export function createControlOf({
  * **結果が変わったときは、結果まで寄せる。** 帯は下端に固定してあり、押すときは
  * 下書きを読み進めた位置にいることが多い。上に置いても、そこからは見える範囲の外に
  * ある。**寄せるのは結果が変わったときだけ。** 描き直すたびに寄せると、結果を
- * 読み終えて下書きを見に行った人を引き戻す。寄せるのは見える範囲までで、焦点は
- * 動かさない（帯のボタンが押せなくなったときの焦点は `AnnotationFace` が面へ戻す）。
+ * 読み終えて下書きを見に行った人を引き戻す。**寄せる先は結果の上端**（`block:
+ * "start"`）。作ったものが多いと結果は見える範囲より長くなり、いちばん近い端に
+ * 寄せると下端が合って、件数と先頭の項目が外に残る。焦点は動かさない（帯のボタンが
+ * 押せなくなったときの焦点は `AnnotationFace` が面へ戻す）。
  */
 export function CreationResult({
   state,
@@ -106,7 +108,7 @@ export function CreationResult({
     // では走らない。隠した面（`AnnotationFace` の `hidden`）では箱が無いので、
     // 寄せても何も動かない。
     if (state?.status === "done" || state?.status === "error") {
-      outcome.current?.scrollIntoView({ block: "nearest" });
+      outcome.current?.scrollIntoView({ block: "start" });
     }
   }, [state]);
 

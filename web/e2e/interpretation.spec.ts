@@ -543,6 +543,71 @@ test.describe("解釈と作成", () => {
     expect(resultBox?.y ?? Infinity).toBeLessThan(summaryBox?.y ?? -Infinity);
   });
 
+  // 作ったものが多いと、結果そのものが見える範囲より長くなる。いちばん近い端に
+  // 寄せると下端が合い、件数と先頭の項目が外に残る。**結果は見える範囲より長くする。**
+  // 短い結果では、どちらの端に寄せても件数が見えてしまう。
+  test("作成の結果が見える範囲より長くても、件数と先頭の項目が見える", async ({
+    page,
+  }) => {
+    const mock = baseMock();
+    const base = interpretation();
+    mock.interpret = {
+      status: 200,
+      body: {
+        ...base,
+        items: [
+          ...base.items,
+          ...["パスワードを忘れたとき", "ログイン状態を保つ", "ログアウトする"].map(
+            (title, i) => ({
+              localId: `i${i + 3}`,
+              kind: "issue" as const,
+              title,
+              body: `${title}の本文`,
+              parentLocalId: "e1",
+            }),
+          ),
+        ],
+      },
+    };
+    const run = createdRun();
+    const [first] = run.items;
+    if (first === undefined) throw new Error("fixture");
+    const items = [
+      first,
+      ...Array.from({ length: 40 }, (_, i) => ({
+        ...first,
+        itemId: `PVTI_X${i}`,
+        itemDatabaseId: 300 + i,
+        kind: "issue" as const,
+        title: `作った項目 ${i + 1}`,
+        body: `作った項目 ${i + 1} の本文`,
+        localId: `x${i}`,
+        parentLocalId: "e1",
+      })),
+    ];
+    mock.createItems = { status: 201, body: { ...run, items } };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+
+    await detail.getByLabel("6 件目の本文").scrollIntoViewIfNeeded();
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+
+    const result = detail.locator(".creation-result");
+    await expect(result.getByText(`${items.length} 件を作成しました。`)).toBeInViewport();
+    await expect(
+      result.getByRole("link", { name: "「ログイン基盤」を GitHub で開く" }),
+    ).toBeInViewport();
+    // 前提: 結果は見える範囲より長い。ここが崩れると、下端に寄せても通る。
+    await expect(
+      result.getByRole("link", {
+        name: `「作った項目 ${items.length - 1}」を GitHub で開く`,
+      }),
+    ).not.toBeInViewport();
+  });
+
   test("途中で失敗した run は、作れた件数と理由を両方出す", async ({ page }) => {
     const mock = baseMock();
     mock.createItems = {

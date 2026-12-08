@@ -1112,7 +1112,7 @@ describe("AnnotationDetail", () => {
         const doneProps = afterSending(done);
         rerender(<AnnotationDetail {...doneProps} />);
         expect(scroll).toHaveBeenCalledTimes(1);
-        expect(scroll).toHaveBeenLastCalledWith({ block: "nearest" });
+        expect(scroll).toHaveBeenLastCalledWith({ block: "start" });
         expect(scroll.mock.contexts[0]).toHaveTextContent(
           "1 件を作成し、1 件を更新しました。",
         );
