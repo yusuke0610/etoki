@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type MutableRefObject,
+} from "react";
 
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
@@ -98,10 +104,11 @@ export function useBoardTransfer({
 }: Options): BoardTransfer {
   // 訊く時点で読む保存済みの注釈。取り込みはファイルを読む待ちを挟むので、押した
   // 時点の値を握ったままだと、読むあいだに届いた状態を見ずに訊く（開いた直後は
-  // まだ届いていない）。描画のたびに置き直す（`useEkidoki` の `latestCanvasMetas`
-  // と同じ形）。
+  // まだ届いていない）。描画のたびに置き直す。置き直しは commit の中で済ませる
+  // （`useLayoutEffect`）。passive な `useEffect` は描画のあとに回るので、状態が
+  // 届いた描画とファイルを読み終えた時点が近いと、置き直す前の値で訊きうる。
   const latestAnnotations = useRef(annotations);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestAnnotations.current = annotations;
   });
 
