@@ -20,6 +20,14 @@ export type DirtyScene = {
    * 未保存のまま残す必要がある。
    */
   markSaved: (signature: string) => void;
+  /**
+   * 保存済みの基準を捨て、次に `markSaved` が呼ばれるまで未保存にする。
+   *
+   * 途中の回で止まった保存（ADR 0120）のあとに呼ぶ。サーバーのシーンはもう前の
+   * 基準ではなく、送った内容に揃い切ってもいない。前の基準を残すと、描き足した
+   * ものを消して前の状態に戻しただけで「保存済み」に読め、離れる前の確認が出ない。
+   */
+  markPartlySaved: () => void;
 };
 
 /**
@@ -48,6 +56,9 @@ export function useDirtyScene(onDirtyChange: (dirty: boolean) => void): DirtySce
   // null は Excalidraw から最初の onChange がまだ来ていない状態。
   const savedSignature = useRef<string | null>(null);
   const latestSignature = useRef<string | null>(null);
+  // 保存済みの基準が当てにならないか（`markPartlySaved`）。立っているあいだは、
+  // どの署名でも未保存にする。
+  const baselineLost = useRef(false);
 
   const applySignature = useCallback(
     (signature: string) => {
@@ -55,7 +66,7 @@ export function useDirtyScene(onDirtyChange: (dirty: boolean) => void): DirtySce
       // Excalidraw はマウント時にも onChange を発火する。その 1 回目は保存済み
       // シーンそのものなので、未保存ではなく基準として覚える。
       savedSignature.current ??= signature;
-      setDirty(signature !== savedSignature.current);
+      setDirty(baselineLost.current || signature !== savedSignature.current);
     },
     [setDirty],
   );
@@ -63,10 +74,16 @@ export function useDirtyScene(onDirtyChange: (dirty: boolean) => void): DirtySce
   const markSaved = useCallback(
     (signature: string) => {
       savedSignature.current = signature;
+      baselineLost.current = false;
       setDirty(latestSignature.current !== signature);
     },
     [setDirty],
   );
+
+  const markPartlySaved = useCallback(() => {
+    baselineLost.current = true;
+    setDirty(true);
+  }, [setDirty]);
 
   useEffect(() => {
     onDirtyChange(dirty);
@@ -78,8 +95,8 @@ export function useDirtyScene(onDirtyChange: (dirty: boolean) => void): DirtySce
   const isDirty = useCallback(() => dirtyRef.current, []);
 
   return useMemo(
-    () => ({ dirty, isDirty, applySignature, markSaved }),
-    [dirty, isDirty, applySignature, markSaved],
+    () => ({ dirty, isDirty, applySignature, markSaved, markPartlySaved }),
+    [dirty, isDirty, applySignature, markSaved, markPartlySaved],
   );
 }
 

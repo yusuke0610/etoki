@@ -139,6 +139,8 @@ type llmRetry[T any] struct {
 // run は読める出力が得られるまで、指摘を添えて呼び直す。
 //
 // 払ったぶんは成否によらず返す。呼び出し側がそれを記録する（logLLMUsage）。
+// 呼び出しが失敗した回のぶんは、実装が失敗に添えたときだけ積める
+// （port.UsageError、ADR 0031 の追記）。
 func (r llmRetry[T]) run(
 	ctx context.Context, llm port.LLMClient, req port.VisionRequest,
 ) (T, llmUsage, error) {
@@ -155,6 +157,8 @@ func (r llmRetry[T]) run(
 
 		resp, err := r.callOnce(ctx, llm, req)
 		if err != nil {
+			// 打ち切りや拒否も課金されている。失敗に添えてあれば積む。
+			usage.addTokens(failedCallUsage(err))
 			// 接続やモデル側の失敗は指摘で直る問題ではないので再送しない。
 			return zero, usage, llmCallError(attempt, err)
 		}
@@ -204,7 +208,8 @@ type llmUsage struct {
 }
 
 // addTokens は 1 回ぶんの報告を積む。**attempts はここでは増やさない。**
-// 呼び出しが失敗した回にも数える必要があり、その回はここを通らない。
+// 呼ぶ前に数える（run）。使用量の分からない失敗（接続が落ちた回など）も
+// 「呼んだ」に含めるため。
 //
 // port.Usage は埋めるかどうかが実装の任意なので、ここに 0 が来るのは
 // 「使っていない」ではなく「報告が無い」を意味する（ADR 0031）。足しても
@@ -212,6 +217,20 @@ type llmUsage struct {
 func (u *llmUsage) addTokens(usage port.Usage) {
 	u.inputTokens += usage.InputTokens
 	u.outputTokens += usage.OutputTokens
+}
+
+// failedCallUsage は、失敗した呼び出しに実装が添えた使用量を返す
+// （port.UsageError、ADR 0031 の追記）。添えていなければゼロ値で、積んでも
+// 変わらない（報告が無い）。
+//
+// **llmCallError で包み直す前に読む。** あちらは port の sentinel を名乗る失敗を
+// %v で文言だけにするので、包み直したあとでは辿れない。
+func failedCallUsage(err error) port.Usage {
+	var ue *port.UsageError
+	if errors.As(err, &ue) {
+		return ue.Usage
+	}
+	return port.Usage{}
 }
 
 // logLLMUsage は 1 回の実行で LLM に払ったぶんを 1 行で残す。attrs はその実行を

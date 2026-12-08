@@ -89,6 +89,14 @@ type Props = {
   /** 作成先を選び直す。固定済みなら呼ばれない。 */
   onChangeTarget: () => void;
   /**
+   * 作成の応答が届いた（run が残った）ので、そのボードの作成先を固定済みにして
+   * もらう（ADR 0014、#514）。「作成先を変更」を出すかは `board.targetLocked` で
+   * 決めるので、立ててもらわないと開き直すまで押せたまま残る。
+   *
+   * **作ったボードの ID を渡す。** 応答を待つあいだにボードを移れる。
+   */
+  onTargetLocked: (id: string) => void;
+  /**
    * 作成先の表示名を取り直したので、手元のボードを差し替えてもらう。
    *
    * 版（`updatedAt`）は動かない（ADR 0092）。保存の基準は据え置く。
@@ -148,6 +156,7 @@ export function BoardPage({
   capabilities,
   onClose,
   onChangeTarget,
+  onTargetLocked,
   onTargetRefreshed,
   onRenamed,
   onPremiseChanged,
@@ -170,7 +179,8 @@ export function BoardPage({
     dismiss: dismissHere,
   });
   // 未保存かどうかを決めるのはここだけ（`useDirtyScene`）。
-  const { dirty, isDirty, applySignature, markSaved } = useDirtyScene(onDirtyChange);
+  const { dirty, isDirty, applySignature, markSaved, markPartlySaved } =
+    useDirtyScene(onDirtyChange);
   // 手直しした下書き（`useEditedDrafts`、#432）。下書きは `DraftEditor` が持ち、
   // ここには手直ししたかだけが上がる。**束のまま持たない**（`useSceneSize` と同じ）。
   const {
@@ -329,8 +339,8 @@ export function BoardPage({
     enabled: capabilities?.diagramDraft === true,
   });
 
-  // 表を置く・フレームへ寄せる（`useCanvasCommands`）。
-  const { addTable, focusFrame } = useCanvasCommands({
+  // 表を置く・検索の面を開く・フレームへ寄せる（`useCanvasCommands`）。
+  const { addTable, openSearch, focusFrame } = useCanvasCommands({
     api,
     currentElements,
     updateElements,
@@ -342,6 +352,7 @@ export function BoardPage({
     boardName: board.name,
     exclusive,
     isDirty,
+    annotations,
     updateElements,
     onError,
   });
@@ -357,6 +368,7 @@ export function BoardPage({
     recordCreated,
     discardRuns,
     refreshAnnotations,
+    onRunRecorded: onTargetLocked,
   });
 
   /**
@@ -403,6 +415,7 @@ export function BoardPage({
     currentBackground,
     confirm: confirmSave,
     markSaved,
+    markPartlySaved,
     onSaved: discardAfterSave,
     onError,
     dismiss: dismissHere,
@@ -640,6 +653,7 @@ export function BoardPage({
         importBlocked={importBlocked}
         importing={importing}
         onAddTable={addTable}
+        onSearch={openSearch}
         deletion={deletion}
         onAskDelete={() => void askDelete()}
       />
@@ -663,6 +677,7 @@ export function BoardPage({
       importBlocked,
       importing,
       addTable,
+      openSearch,
       askDelete,
       deletion,
     ],

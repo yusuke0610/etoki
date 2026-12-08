@@ -21,6 +21,15 @@ type Options = {
   discardRuns: (annotationId: string) => void;
   /** 注釈の状態を取り直す。失敗は自分で出す。返す一覧は使わない。 */
   refreshAnnotations: () => Promise<unknown>;
+  /**
+   * 作成の応答が届いた、つまりサーバーがこのボードに run を記録したことを伝える
+   * （#514）。作成先の固定は run の有無で決まる（ADR 0014）ので、受け取った側は
+   * 開き直さずに固定を立てられる。
+   *
+   * **ボードの ID を渡す。** 応答を待つあいだにボードを移れるので、受け取った側が
+   * 開いているボードと照合する（`.claude/rules/async-ui.md`）。
+   */
+  onRunRecorded: (boardId: string) => void;
 };
 
 export type Creation = {
@@ -47,6 +56,7 @@ export function useCreation({
   recordCreated,
   discardRuns,
   refreshAnnotations,
+  onRunRecorded,
 }: Options): Creation {
   const [states, setStates] = useState<Record<string, CreationState>>({});
   // 作成は解釈とは別の世代で管理する。共有すると、片方の実行がもう片方の
@@ -73,6 +83,16 @@ export function useCreation({
 
         try {
           const run = await boardsApi.createItems(boardId, annotationId, interpretation);
+          // **応答が届いたら run は記録されている。** 作成の口が 201 で返すのは
+          // run を記録したときだけで、途中で失敗しても作れたぶんは記録してから
+          // 返す（ADR 0009）。失敗の応答（catch に落ちるもの）は記録していない。
+          // 応答そのものが届かなかったときは記録したか分からないので、立てずに
+          // おく。選び直しを押せば、サーバーが固定済みかどうかを 409 で答える。
+          //
+          // **世代を見る前に伝える。** 世代が答えるのは「どの解釈に対する結果か」
+          // で、run が残ったことはボードについての事実。保存を挟んで結果を捨てても、
+          // GitHub に作ったものと記録は残っている。
+          onRunRecorded(boardId);
           // 保存が挟まっていたら、この結果は保存前の解釈に対するもの。表示すると
           // いまの内容に対して作られたと誤読される。
           if (!generations.isCurrent(annotationId, generation)) return;
@@ -104,7 +124,15 @@ export function useCreation({
         }
       });
     },
-    [boardId, discardRuns, exclusive, generations, recordCreated, refreshAnnotations],
+    [
+      boardId,
+      discardRuns,
+      exclusive,
+      generations,
+      onRunRecorded,
+      recordCreated,
+      refreshAnnotations,
+    ],
   );
 
   const discardAll = useCallback(() => {

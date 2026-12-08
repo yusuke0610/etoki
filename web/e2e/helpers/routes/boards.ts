@@ -4,6 +4,7 @@ import type {
   BoardAccess,
   BoardDeletion,
   BoardDetail,
+  BoardListEntry,
   BoardTarget,
   BoardTargetDisplay,
   BoardWithFiles,
@@ -121,15 +122,21 @@ export async function installBoardRoutes(page: Page, mock: ApiMock): Promise<voi
         await json(route, mock.boardsError.status, mock.boardsError.body);
         return;
       }
-      await json(
-        route,
-        200,
-        mock.boards.map((b) =>
-          mock.unreadableCounts?.includes(b.id)
-            ? { ...b, annotationCounts: null }
-            : listEntry(b, mock.annotations[b.id] ?? []),
-        ),
-      );
+      // **型を通す。** `json` の本文は `unknown` なので、ここで締めないと契約に
+      // 足したフィールドを読めないボードの枝だけが書き忘れたまま通る。
+      const entries: BoardListEntry[] = mock.boards.map((b) => {
+        const entry = listEntry(
+          b,
+          mock.annotations[b.id] ?? [],
+          mock.detached[b.id] ?? [],
+        );
+        // シーンを読めないボードでも、届いたか分からない書き込みは数える
+        // （#442）。出どころがシーンではないので、件数と一緒に諦めない。
+        return mock.unreadableCounts?.includes(b.id)
+          ? { ...entry, annotationCounts: null }
+          : entry;
+      });
+      await json(route, 200, entries);
     },
   );
 
@@ -419,7 +426,7 @@ export async function installBoardRoutes(page: Page, mock: ApiMock): Promise<voi
       if (req.baseUpdatedAt !== detail.updatedAt) {
         await json(route, 409, {
           code: "scene_conflict",
-          error: "他の人がこのボードを保存しています",
+          error: "別のタブか端末で先に保存されています",
         } satisfies ErrorResponse);
         return;
       }

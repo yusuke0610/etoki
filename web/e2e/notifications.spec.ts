@@ -143,7 +143,7 @@ test.describe("通知", () => {
     await drawRectangle(page);
     await saveScene(page);
 
-    await expect(page.getByText("他の人がこのボードを保存しました")).toBeVisible();
+    await expect(page.getByText("別のタブか端末で先に保存されました")).toBeVisible();
     await expect(page.locator(".notifications .notification")).toHaveCount(0);
   });
 

@@ -4,9 +4,10 @@ import type { SceneSource } from "./image";
  * 貼った画像をシーンとは別に保存する（ADR 0074、#102）。
  *
  * 保存は画像を抜いたシーン（`savedSceneJSON`）に、**サーバーがまだ持っていない
- * 画像だけ**を添えて送る。持っている画像は開いたときの `files` のキーと、保存の
- * 応答の `fileIds` で知る。**何が残って何が消えるかを手元で導かない。** その
- * 規則はサーバーが持つ。
+ * 画像だけ**を添えて送る。添える画像が多ければ、何回かのリクエストに分ける
+ * （`saveBatches`、ADR 0120）。持っている画像は開いたときの `files` のキーと、
+ * 保存の応答の `fileIds` で知る。**何が残って何が消えるかを手元で導かない。**
+ * その規則はサーバーが持つ。
  */
 
 /** 画像を参照しうる要素。参照の判定に要るフィールドだけを型に出す。 */
@@ -61,6 +62,51 @@ export function filesToSave(
     out[id] = JSON.stringify(file);
   }
   return out;
+}
+
+/**
+ * 1 回の保存のリクエストに載せる画像の目安。画像データを JSON にした文字列の
+ * 長さで数える（ADR 0120）。
+ *
+ * 値は Excalidraw が貼らせる 1 枚の上限（4 MiB）を base64 にした長さ。**1 枚は
+ * 分けられない**ので、1 回の最大は「シーン + 最大の 1 枚」より小さくできない。
+ * その大きさまでは束ねても最大は増えず、束ねたぶん回数とシーンの送り直しが減る。
+ * Excalidraw はこの上限をパッケージの入口から出していないので、値をここに置く。
+ *
+ * **上限ではない。** 超える画像も弾かずに 1 枚だけで送る。弾くかどうかを決めるのは
+ * サーバーだけ（ADR 0038）。**載せる先の基盤の上限から導いた値でもない。** etoki は
+ * 載せる先を知らない（ADR 0108）。
+ */
+export const SAVE_BATCH_CHARS = Math.ceil((4 * 1024 * 1024) / 3) * 4;
+
+/**
+ * 保存に添える画像を、1 回のリクエストに載せる束に分ける（ADR 0120）。
+ *
+ * 並び順を保ったまま前から詰め、束の合計が `SAVE_BATCH_CHARS` を超える画像から
+ * 次の束に移る。1 枚で超える画像は、1 枚だけの束にする。
+ *
+ * **送る画像が無くても空の束を 1 つ返す。** シーンは毎回送るので、保存は最低
+ * 1 回のリクエストになる。
+ */
+export function saveBatches(files: Record<string, string>): Record<string, string>[] {
+  const batches: Record<string, string>[] = [];
+  let batch: Record<string, string> = {};
+  let count = 0;
+  let size = 0;
+
+  for (const [id, data] of Object.entries(files)) {
+    if (count > 0 && size + data.length > SAVE_BATCH_CHARS) {
+      batches.push(batch);
+      batch = {};
+      count = 0;
+      size = 0;
+    }
+    batch[id] = data;
+    count++;
+    size += data.length;
+  }
+  batches.push(batch);
+  return batches;
 }
 
 /**

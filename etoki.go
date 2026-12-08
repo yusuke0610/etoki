@@ -1,10 +1,9 @@
 // Package etoki は etoki サーバーの組み立て口を提供する。
 //
-// このパッケージと port パッケージだけが internal/ の外に置かれている。
-// クラウド固有の認証が必要な環境では、利用者が port のインターフェースを
-// 実装したうえで自前の main からこのパッケージを呼び、独自のアダプタを
-// 差し込む想定になっている。Go の internal/ は他モジュールから import
-// できないため、公開面をここに切り出す必要がある。
+// このパッケージと port パッケージは internal/ の外に置いてある。外部
+// リポジトリが port のインターフェースを実装し、自前の main からこの
+// パッケージを呼んで差し込めるようにするためだったが、その約束は外した
+// （ADR 0001 の追記）。呼ぶのは cmd/etoki とテストだけで、外への互換は約束しない。
 package etoki
 
 import (
@@ -14,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/yusuke0610/etoki/internal/adapter/cimd"
@@ -24,8 +24,9 @@ import (
 
 // 種別・親を表すカスタムフィールド名の既定値。
 //
-// usecase の定数を公開面に出している。cmd/etoki を写して独自の main を書く
-// 利用者は internal/ を import できないため、ここから参照できる必要がある。
+// usecase の定数をここから出している。cmd/etoki を写して独自の main を書く
+// 利用者が internal/ を import できないためだった。その約束は外したが
+// （ADR 0001 の追記）、別名ははがしていない。いま読むのはこのリポジトリの中だけ。
 const (
 	DefaultKindFieldName   = usecase.DefaultKindFieldName
 	DefaultParentFieldName = usecase.DefaultParentFieldName
@@ -33,8 +34,7 @@ const (
 
 // LLMLimits は LLM を叩く実行の上限（ADR 0044）。
 //
-// 実体はユースケース層の型。別名で公開しているのは、cmd/etoki を写して独自の
-// main を書く利用者が internal/ を import できないため（ADR 0001）。
+// 実体はユースケース層の型。別名にしてあるのは DefaultKindFieldName と同じ理由。
 type LLMLimits = usecase.LLMLimits
 
 // 実行の上限の既定値。**回数の上限には既定値が無い。** 未設定なら無制限で、
@@ -45,15 +45,15 @@ const (
 )
 
 // DefaultLLMCallTimeout は LLM の 1 回の呼び出しを待つ上限の既定値（ADR 0104）。
-// usecase の定数を公開面に出している（DefaultKindFieldName と同じ理由）。
+// usecase の定数をここから出している（DefaultKindFieldName と同じ理由）。
 const DefaultLLMCallTimeout = usecase.DefaultLLMCallTimeout
 
 // DefaultAddr は Options.Addr が空のときに使うリッスンアドレス。
 //
 // 認証を設定しない構成が既定であり続ける。既定でループバックだけにバインドする
 // のはそのためで（ADR 0016）、公開インターフェースにバインドしたい場合は
-// 利用者が明示的に Addr を指定する必要がある。**そのときは認証が要る**
-// （ErrExposedWithoutAuth）。
+// 利用者が明示的に Addr を指定する必要がある。**そのときは認証と https の公開 URL が
+// 要る**（ErrExposedWithoutAuth / ErrExposedWithoutPublicURL）。
 const DefaultAddr = "127.0.0.1:8080"
 
 // ErrExposedWithoutAuth は、認証を設定しないままループバック以外で待ち受けようと
@@ -63,6 +63,16 @@ const DefaultAddr = "127.0.0.1:8080"
 // 全ボードを読み書きでき、PAT と LLM の鍵もそのまま使える。Cloud Run に秘密の値を
 // 1 つ渡し忘れただけでそうなるので、知らせて動き続けるのでは遅い。
 var ErrExposedWithoutAuth = errors.New("etoki: refusing to listen beyond loopback without authentication")
+
+// ErrExposedWithoutPublicURL は、https の公開 URL（Options.PublicURL）を渡さないまま
+// ループバック以外で待ち受けようとしたことを表す（#507）。New が返す。
+//
+// etoki は TLS を自分で終えないので、ループバックの外で https になるのは手前で
+// 終える構成（Cloud Run など）だけ。そこで公開 URL が無いと、自分の URL を
+// リクエストから http で組み、ログインの戻り先が登録した Callback URL と食い違う。
+// セッションの cookie にも Secure が付かない。**ErrExposedWithoutAuth と同じく、
+// 使い始めてから気づくのでは遅いので起動を止める。**
+var ErrExposedWithoutPublicURL = errors.New("etoki: refusing to listen beyond loopback without an https public url")
 
 // cancelRequestsAfter は停止を始めてから、処理中のリクエストの ctx を切るまでの長さ。
 //
@@ -117,8 +127,9 @@ const idleTimeout = 2 * time.Minute
 
 // Options は Server の組み立てに必要な設定と依存を束ねる。
 //
-// リポジトリを引数で受け取るのは、利用者が独自の実装を差し込めるようにする
-// ため。etoki 本体は SQLite を前提としない。
+// リポジトリは引数で受け取り、etoki 本体は SQLite を前提としない。SQLite の
+// 配線を知っているのは cmd/etoki だけ。利用者が独自の実装を差し込めるように
+// した形で、その約束は外したが形は保っている（ADR 0001 の追記）。
 type Options struct {
 	// Addr はリッスンアドレス。空なら DefaultAddr を使う。
 	Addr string
@@ -179,10 +190,15 @@ type Options struct {
 	// 「設定したのに配られない」を実行時の 404 に持ち越さないため。
 	WebDir string
 
-	// PublicURL は認可から戻ってくる先の組み立てに使う。任意。
+	// PublicURL は外から開く URL のオリジン。認可から戻ってくる先と、MCP の
+	// 認可サーバーの URL の組み立てに使い、セッションの cookie に Secure を
+	// 付けるかもこれで決まる。
 	//
-	// 空ならリクエストの Host から組む。リバースプロキシの背後など、
-	// 届く Host が外から見た URL と違う場合に指定する。
+	// **ループバック以外で待ち受けるなら必須で、https に限る**
+	// （ErrExposedWithoutPublicURL、#507）。ループバックでは任意で、空なら
+	// リクエストの Host から組む。オリジンの形（scheme://host[:port]）でなければ
+	// New が落ちる（httpapi.ParseOrigin）。**このオリジンは AllowedOrigins に
+	// 書かなくても許す。**
 	PublicURL string
 
 	// Logger はリクエストとエラーの記録先。nil なら slog の既定を使う。
@@ -204,31 +220,31 @@ type Options struct {
 	// 短いほうで切れる。
 	LLMCallTimeout time.Duration
 
-	// AllowedOrigins はループバック以外に追加で許すオリジン。任意。
+	// AllowedOrigins はループバックと PublicURL のほかに追加で許すオリジン。任意。
 	//
-	// ブラウザ由来の cross-site リクエストは既定で弾く。ループバックは常に
-	// 許すので、既定の構成では空でよい。Addr で公開インターフェースに
-	// バインドしたときだけ、そのオリジンを足す必要がある（ADR 0013）。
+	// ブラウザ由来の cross-site リクエストは既定で弾く（ADR 0013）。ループバックは
+	// 常に許し、PublicURL のオリジンも許すので、ふつうは空でよい。PublicURL と別の
+	// オリジン（スキーム・ホスト・ポートのどれかが違う URL）からも開くときだけ
+	// 足す。**1 つでもオリジンの形でなければ New が落ちる**
+	// （httpapi.ParseOrigin、#507）。黙って捨てると、全部 403 になってから気づく。
 	AllowedOrigins []string
 
 	// SetupHints は「設定されていない」ときに添える、何を設定すればよいかの
 	// 案内。任意。
 	//
 	// 環境変数の名前を知っているのは配線（cmd/etoki）だけ（ADR 0083）。空なら
-	// 応答にも起動時の警告にも名前を載せない。自前の実装を差し込む構成には、
-	// 案内すべき ETOKI_* が無い。
+	// 応答にも起動時の警告にも名前を載せない。
 	SetupHints SetupHints
 }
 
 // SetupHints は機能ごとの「何を設定すればよいか」の案内文。
 //
-// 別名で公開しているのは Authenticator と同じ理由（ADR 0001）。
+// 別名にしてあるのは DefaultKindFieldName と同じ理由。
 type SetupHints = httpapi.SetupHints
 
 // Authenticator はログインとセッションを担う。
 //
-// 実体はユースケース層の型。別名で公開しているのは、cmd/etoki を写して独自の
-// main を書く利用者が internal/ を import できないため（ADR 0001）。
+// 実体はユースケース層の型。別名にしてあるのは DefaultKindFieldName と同じ理由。
 type Authenticator = usecase.AuthService
 
 // NewAuthenticator は Authenticator を作る。
@@ -294,6 +310,11 @@ func New(opts Options) (*Server, error) {
 	if err := checkExposure(addr, opts.Auth != nil, opts.SetupHints.Auth); err != nil {
 		return nil, err
 	}
+	publicURL, allowedOrigins, err := checkOrigins(addr, opts.PublicURL, opts.AllowedOrigins,
+		opts.SetupHints.PublicURL)
+	if err != nil {
+		return nil, err
+	}
 	if opts.WebDir != "" {
 		if err := httpapi.CheckWebDir(opts.WebDir); err != nil {
 			return nil, fmt.Errorf("etoki: %w", err)
@@ -329,11 +350,13 @@ func New(opts Options) (*Server, error) {
 		Annotations: usecase.NewAnnotationService(opts.Boards, opts.Mappings),
 		// GitHub が nil でも組み立てる。確かめられないことは「分からない」と
 		// して返るので、権限の表示そのものを落とす理由が無い（ADR 0017）。
-		Access:         usecase.NewBoardAccessService(opts.Boards, opts.GitHub, opts.Logger),
-		WebDir:         opts.WebDir,
-		PublicURL:      opts.PublicURL,
+		Access: usecase.NewBoardAccessService(opts.Boards, opts.GitHub, opts.Logger),
+		WebDir: opts.WebDir,
+		// 揃えた形で渡す。Secure を付けるかは先頭が "https://" かで見るので、
+		// 書いたままの "HTTPS://…" を渡すと付かない。
+		PublicURL:      publicURL,
 		Logger:         opts.Logger,
-		AllowedOrigins: opts.AllowedOrigins,
+		AllowedOrigins: allowedOrigins,
 		SetupHints:     opts.SetupHints,
 	}
 	deps.Auth = opts.Auth
@@ -421,6 +444,54 @@ func checkExposure(addr string, authConfigured bool, authHint string) error {
 	return fmt.Errorf("%w on %s: anyone who could reach it could read and write every board, "+
 		"and use the configured GitHub token and LLM key; %s, or bind to %s",
 		ErrExposedWithoutAuth, addr, configure, DefaultAddr)
+}
+
+// checkOrigins は公開 URL と追加で許すオリジンを検査し、揃えた形で返す（#507）。
+// 返すオリジンの一覧には、公開 URL のオリジンも入れる。
+//
+// **形の誤りは起動の時点で止める**（httpapi.ParseOrigin）。以前は許すオリジンの
+// 書き損じを黙って捨て、公開 URL は形を見ずに使っていた。どちらも起動して
+// しまい、全部 403 やログインできない状態になってから気づくことになった。
+//
+// **ループバック以外では https の公開 URL を求める**（ErrExposedWithoutPublicURL）。
+// 判定は checkExposure と同じ httpapi.IsLoopbackHost に預ける。認証なしで外に
+// 開く構成は checkExposure が先に止めるので、ここに来るのは認証ありの構成だけ。
+//
+// **公開 URL のオリジンを許すオリジンに足す。** 外から開く URL はそれ自体が
+// ブラウザの Origin になる。許すオリジンに別に書かせると、片方だけ書いて全部
+// 403 になる（ADR 0013 が Host と Origin を 1 つの変数から導いたのと同じ理由）。
+//
+// 公開 URL の設定の仕方は publicURLHint（Options.SetupHints.PublicURL）で受け取る。
+// 空なら名前を出さずに言う（ADR 0083）。
+func checkOrigins(addr, publicURL string, allowed []string, publicURLHint string) (string, []string, error) {
+	origins := make([]string, 0, len(allowed)+1)
+	for _, raw := range allowed {
+		origin, err := httpapi.ParseOrigin(raw)
+		if err != nil {
+			return "", nil, fmt.Errorf("etoki: invalid allowed origin: %w", err)
+		}
+		origins = append(origins, origin)
+	}
+
+	if publicURL != "" {
+		origin, err := httpapi.ParseOrigin(publicURL)
+		if err != nil {
+			return "", nil, fmt.Errorf("etoki: invalid public url: %w", err)
+		}
+		publicURL = origin
+		origins = append(origins, origin)
+	}
+
+	if !httpapi.IsLoopbackHost(addr) && !strings.HasPrefix(publicURL, "https://") {
+		configure := "pass the https URL etoki is opened at"
+		if publicURLHint != "" {
+			configure += " (" + publicURLHint + ")"
+		}
+		return "", nil, fmt.Errorf("%w on %s: login would return to an http URL "+
+			"and the session cookie would not be Secure; %s, or bind to %s",
+			ErrExposedWithoutPublicURL, addr, configure, DefaultAddr)
+	}
+	return publicURL, origins, nil
 }
 
 // validateLLMLimits は実行の上限の設定を見る。

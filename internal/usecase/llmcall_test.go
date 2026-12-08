@@ -70,6 +70,16 @@ func TestLLMCallError_MapsCauseWithoutNesting(t *testing.T) {
 			want:  "usecase.ErrLLMOverloaded",
 		},
 		{
+			// 使用量を添える包み（port.UsageError）の下でも名乗りは辿れる（#512）。
+			// 辿れないと、使用量を添えた打ち切りだけが llm_unavailable に落ちる。
+			name: "使用量を添えた打ち切り",
+			cause: &port.UsageError{
+				Usage: port.Usage{InputTokens: 3000, OutputTokens: 16000},
+				Err:   fmt.Errorf("%w: reached our limit of 16000 output tokens", port.ErrLLMTruncated),
+			},
+			want: "usecase.ErrLLMTruncated",
+		},
+		{
 			// 外部の LLMClient 実装は sentinel を返さなくてよい。返さなければ
 			// いままでどおり llm_unavailable に落ちる。
 			name:  "名乗らない失敗",
@@ -124,5 +134,86 @@ func TestLLMCallError_KeepsCancellationReachable(t *testing.T) {
 				t.Errorf("err = %v, want to reach context.Canceled", err)
 			}
 		})
+	}
+}
+
+// loggingLLMCallers は llmCallers と同じ 2 つの経路を、実績ログを捕まえて走らせる。
+var loggingLLMCallers = map[string]func(t *testing.T, llm *fakeLLM) (string, error){
+	"解釈": func(t *testing.T, llm *fakeLLM) (string, error) {
+		svc, buf := newLoggingInterpretService(t, llm, 3)
+		_, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
+		return buf.String(), err
+	},
+	"図の生成": func(t *testing.T, llm *fakeLLM) (string, error) {
+		buf, logger := captureLogs()
+		svc, _ := newDiagramService(t, llm, usecase.WithDiagramLogger(logger))
+		_, err := generate(t, svc, t.Context(), "board-1", req("段取り"))
+		return buf.String(), err
+	},
+}
+
+// 打ち切りや拒否も課金されている（#512）。LLMClient が失敗に使用量を添えたら
+// （port.UsageError）、実行 1 回ぶんに積んで残す。積まないと、いちばん高くつく
+// 失敗（出力の上限いっぱいの打ち切り）が 0 トークンと残る（ADR 0031 の追記）。
+//
+// 途中の回で落ちる場合も見る。それまでの回のぶんに足すこと（上書きしないこと）を
+// 確かめるため。入力と出力は回ごとに別の値にしてある。
+func TestLLMRetry_LogsUsageCarriedByFailedCall(t *testing.T) {
+	t.Parallel()
+
+	truncated := &port.UsageError{
+		Usage: port.Usage{InputTokens: 3000, OutputTokens: 16000},
+		Err:   fmt.Errorf("%w: reached our limit of 16000 output tokens", port.ErrLLMTruncated),
+	}
+	refused := &port.UsageError{
+		Usage: port.Usage{InputTokens: 2100, OutputTokens: 5},
+		Err:   fmt.Errorf("%w: model refused the request", port.ErrLLMRefused),
+	}
+
+	tests := []struct {
+		name string
+		llm  func() *fakeLLM
+		// want は実績ログに出る項目。
+		want []string
+		// cause は返るエラーが名乗る sentinel。使用量を添えても写し替えは変わらない。
+		cause error
+	}{
+		{
+			name:  "1 回目で打ち切り",
+			llm:   func() *fakeLLM { return &fakeLLM{errs: []error{truncated}} },
+			want:  []string{"attempts=1", "inputTokens=3000", "outputTokens=16000", "ok=false"},
+			cause: usecase.ErrLLMTruncated,
+		},
+		{
+			name: "読めない出力のあとで拒否",
+			llm: func() *fakeLLM {
+				return &fakeLLM{
+					// 解釈でも図の生成でも読めない出力。修正指示を添えて投げ直す。
+					responses: []string{"図は描けません"},
+					usages:    []port.Usage{{InputTokens: 1000, OutputTokens: 100}},
+					errs:      []error{nil, refused},
+				}
+			},
+			want:  []string{"attempts=2", "inputTokens=3100", "outputTokens=105", "ok=false"},
+			cause: usecase.ErrLLMRefused,
+		},
+	}
+
+	for caller, call := range loggingLLMCallers {
+		for _, tt := range tests {
+			t.Run(caller+"/"+tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				out, err := call(t, tt.llm())
+				if !errors.Is(err, tt.cause) {
+					t.Fatalf("err = %v, want %v", err, tt.cause)
+				}
+				for _, want := range tt.want {
+					if !strings.Contains(out, want) {
+						t.Errorf("実績ログに %s が無い: %q", want, out)
+					}
+				}
+			})
+		}
 	}
 }

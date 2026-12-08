@@ -255,6 +255,11 @@ func TestSaveScene_AcceptsEmptyFilesInScene(t *testing.T) {
 // いまも実体の欠けた画像の要素はそのまま保存されている（Excalidraw の直列化が
 // 実体の無い画像を落とす）。弾くと、実体の欠けた `.excalidraw` を取り込んだ
 // ボードが保存できなくなる。
+//
+// **画面の保存もこれに乗っている**（ADR 0120）。画面は添える画像を何回かの
+// リクエストに分け、毎回すべての画像を参照するシーンを送るので、最後の回より
+// 前は、参照しているのにまだ送っていない画像を抱える。弾くと、1 回に収まらない
+// 画像を持つボードが保存できなくなる（TestSaveScene_FillsFilesAcrossSaves）。
 func TestSaveScene_AllowsMissingFile(t *testing.T) {
 	t.Parallel()
 
@@ -263,6 +268,35 @@ func TestSaveScene_AllowsMissingFile(t *testing.T) {
 
 	if len(saved.FileIDs) != 0 {
 		t.Errorf("FileIDs = %v, want 空", saved.FileIDs)
+	}
+}
+
+// 2 枚を参照するシーンを、1 回目は 1 枚目だけ、2 回目は 2 枚目だけを添えて
+// 保存すると、2 回目のあとに両方がそろう。
+//
+// **画面が 1 回の保存を分けて送る形そのもの**（ADR 0120）。1 回目で参照だけの
+// 画像を弾くか、2 回目で送らなかった 1 枚目を消すと、分けて送った画像が欠ける。
+func TestSaveScene_FillsFilesAcrossSaves(t *testing.T) {
+	t.Parallel()
+
+	boards := &fakeBoards{board: newBoard(emptyScene)}
+	svc := newBoardService(boards)
+
+	scene := imageScene("file-1", "file-2")
+	first := imageData("file-1", "AAAA")
+	second := imageData("file-2", "BBBB")
+
+	saved := saveFiles(t, svc, boards, scene, map[string]string{"file-1": first})
+	if want := []string{"file-1"}; !slices.Equal(saved.FileIDs, want) {
+		t.Fatalf("1 回目の FileIDs = %v, want %v", saved.FileIDs, want)
+	}
+
+	saved = saveFiles(t, svc, boards, scene, map[string]string{"file-2": second})
+	if want := []string{"file-1", "file-2"}; !slices.Equal(saved.FileIDs, want) {
+		t.Errorf("2 回目の FileIDs = %v, want %v", saved.FileIDs, want)
+	}
+	if want := map[string]string{"file-1": first, "file-2": second}; !maps.Equal(boards.files, want) {
+		t.Errorf("files = %v, want %v", boards.files, want)
 	}
 }
 

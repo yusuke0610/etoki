@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,8 +74,7 @@ func TestNewRejectsInvalidAddr(t *testing.T) {
 	}
 }
 
-// リポジトリは必須。外部リポジトリが差し込みを忘れたまま起動しないよう、
-// 組み立て時点で弾く。
+// リポジトリは必須。配線が渡し忘れたまま起動しないよう、組み立て時点で弾く。
 func TestNewRequiresRepositories(t *testing.T) {
 	t.Parallel()
 
@@ -737,6 +737,9 @@ func TestNewRefusesExposureWithoutAuth(t *testing.T) {
 			opts := options(t, tc.addr)
 			if tc.auth {
 				opts.Auth = fakeAuthenticator(t)
+				// 外で待ち受けるには https の公開 URL も要る
+				// （TestNewRequiresHTTPSPublicURLBeyondLoopback）。ここでは認証だけを見る。
+				opts.PublicURL = "https://etoki.example"
 			}
 
 			srv, err := etoki.New(opts)
@@ -754,8 +757,8 @@ func TestNewRefusesExposureWithoutAuth(t *testing.T) {
 }
 
 // 止めるときの案内にも、設定の仕方は配線から受け取ったものだけを載せる
-// （ADR 0083）。自前の実装を差し込む構成は ETOKI_* を読まないので、渡されて
-// いなければ名前を出さない。
+// （ADR 0083）。名前を知っているのは配線だけなので、渡されていなければ名前を
+// 出さない。
 func TestNewRefusesExposureWithSetupHint(t *testing.T) {
 	t.Parallel()
 
@@ -798,6 +801,193 @@ func TestNewRefusesExposureWithSetupHint(t *testing.T) {
 				t.Errorf("error = %q, names an environment variable", msg)
 			}
 		})
+	}
+}
+
+// ループバック以外で待ち受けるなら、https の公開 URL を求める（#507）。
+//
+// etoki は TLS を自分で終えないので、外で https になるのは手前で終える構成だけ。
+// そこで公開 URL が無いと、ログインの戻り先を http で組み、cookie に Secure が
+// 付かない。**止まらないほうも固定する。** 常に止める実装でも「止まる」側だけ
+// なら通る。
+func TestNewRequiresHTTPSPublicURLBeyondLoopback(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		addr      string
+		publicURL string
+		want      bool
+	}{
+		"外で公開 URL が無い":       {addr: "0.0.0.0:8080", want: true},
+		"外で http の公開 URL":    {addr: "0.0.0.0:8080", publicURL: "http://etoki.example", want: true},
+		"LAN でも http は通さない":  {addr: "192.168.1.10:8080", publicURL: "http://192.168.1.10:8080", want: true},
+		"外で https の公開 URL":   {addr: "0.0.0.0:8080", publicURL: "https://etoki.example", want: false},
+		"大文字の HTTPS も https": {addr: "0.0.0.0:8080", publicURL: "HTTPS://etoki.example", want: false},
+		"ループバックなら無くてよい":      {addr: "127.0.0.1:8080", want: false},
+		"ループバックなら http でよい":  {addr: "127.0.0.1:8080", publicURL: "http://127.0.0.1:5173", want: false},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := options(t, tc.addr)
+			// 認証なしで外に開く構成は ErrExposedWithoutAuth が先に止める。
+			// ここでは認証ありの構成で、公開 URL の判定だけを見る。
+			opts.Auth = fakeAuthenticator(t)
+			opts.PublicURL = tc.publicURL
+
+			srv, err := etoki.New(opts)
+			if got := errors.Is(err, etoki.ErrExposedWithoutPublicURL); got != tc.want {
+				t.Fatalf("New() = %v, refused = %t, want %t", err, got, tc.want)
+			}
+			if tc.want && srv != nil {
+				t.Error("止めたのに Server を返している")
+			}
+			if !tc.want && err != nil {
+				t.Fatalf("New() = %v, want nil", err)
+			}
+		})
+	}
+}
+
+// 止めるときの案内も、設定の仕方は配線から受け取ったものだけを載せる
+// （ADR 0083）。何が起きる構成なのかと、打ち手を 2 つとも言う。
+func TestNewRefusesMissingPublicURLWithSetupHint(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		hint string
+		// want は案内に載っているべき文字列。空なら確かめない。
+		want string
+	}{
+		"案内を渡した":    {hint: "hint-for-public-url", want: "(hint-for-public-url)"},
+		"案内を渡していない": {hint: ""},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := options(t, "0.0.0.0:8080")
+			opts.Auth = fakeAuthenticator(t)
+			opts.SetupHints = etoki.SetupHints{PublicURL: tc.hint}
+
+			_, err := etoki.New(opts)
+			if !errors.Is(err, etoki.ErrExposedWithoutPublicURL) {
+				t.Fatalf("New() = %v, want ErrExposedWithoutPublicURL", err)
+			}
+
+			msg := err.Error()
+			for _, want := range []string{
+				"0.0.0.0:8080", "an http URL", "would not be Secure",
+				"pass the https URL etoki is opened at", "or bind to " + etoki.DefaultAddr,
+			} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("error = %q, want it to contain %q", msg, want)
+				}
+			}
+			if tc.want != "" && !strings.Contains(msg, tc.want) {
+				t.Errorf("error = %q, want it to contain %q", msg, tc.want)
+			}
+			if tc.want == "" && strings.Contains(msg, "ETOKI_") {
+				t.Errorf("error = %q, names an environment variable", msg)
+			}
+		})
+	}
+}
+
+// 公開 URL と許すオリジンの書き損じは、起動の時点で止める（#507）。ループバック
+// でも止める。以前は許すオリジンの書き損じを黙って捨て、全部 403 になってから
+// 気づくことになっていた。**どちらの設定の誤りかを言う。**
+func TestNewRejectsMalformedOrigins(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		publicURL string
+		allowed   []string
+		want      string
+	}{
+		"スキームの無い許すオリジン":      {allowed: []string{"etoki-abc.run.app"}, want: "invalid allowed origin"},
+		"パス付きの許すオリジン":        {allowed: []string{"https://ok.example", "https://etoki.example/app"}, want: "invalid allowed origin"},
+		"パス付きの公開 URL":        {publicURL: "https://etoki.example/etoki", want: "invalid public url"},
+		"前に空白のある公開 URL":      {publicURL: " https://etoki.example", want: "invalid public url"},
+		"資格情報の付いた公開 URL":     {publicURL: "https://user:secret@etoki.example", want: "invalid public url"},
+		"クエリの付いた許すオリジン":      {allowed: []string{"https://etoki.example?x=1"}, want: "invalid allowed origin"},
+		"https でも http でもない": {publicURL: "ftp://etoki.example", want: "invalid public url"},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := options(t, "")
+			opts.PublicURL = tc.publicURL
+			opts.AllowedOrigins = tc.allowed
+
+			srv, err := etoki.New(opts)
+			if err == nil {
+				t.Fatal("New() = nil, want an error")
+			}
+			if srv != nil {
+				t.Error("止めたのに Server を返している")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %q, want it to contain %q", err, tc.want)
+			}
+			if strings.Contains(err.Error(), "secret") {
+				t.Errorf("error = %q, leaks the credentials", err)
+			}
+		})
+	}
+}
+
+// 公開 URL のオリジンは、許すオリジンに書かなくても許す（#507）。揃えた公開
+// URL が、ログインの戻り先にも届く。
+//
+// 書いたのは大文字・既定のポート・末尾の / つき。揃えずに渡す実装は、Host の
+// 照合（etoki.example:443 のまま）で 403 になるか、戻り先が書いたままになる。
+func TestNewAllowsPublicURLOriginWithoutAllowedOrigins(t *testing.T) {
+	t.Parallel()
+
+	opts := options(t, "0.0.0.0:8080")
+	opts.Auth = fakeAuthenticator(t)
+	opts.PublicURL = "HTTPS://Etoki.Example:443/"
+	srv, err := etoki.New(opts)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	send := func(host, origin string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/login", nil)
+		req.Host = host
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := send("etoki.example", "https://etoki.example")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d (%s)", rec.Code, http.StatusOK, rec.Body)
+	}
+	var got struct {
+		AuthorizeURL string `json:"authorizeUrl"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rec.Body)
+	}
+	authorize, err := url.Parse(got.AuthorizeURL)
+	if err != nil {
+		t.Fatalf("parse %q: %v", got.AuthorizeURL, err)
+	}
+	if want := "https://etoki.example/api/auth/callback"; authorize.Query().Get("redirect_uri") != want {
+		t.Errorf("redirect_uri = %q, want %q", authorize.Query().Get("redirect_uri"), want)
+	}
+
+	// 許したのは公開 URL のオリジンだけ。ほかのオリジンは開かない。
+	if rec := send("etoki.example", "https://evil.example"); rec.Code != http.StatusForbidden {
+		t.Errorf("別のオリジン: status = %d, want %d", rec.Code, http.StatusForbidden)
 	}
 }
 
@@ -872,9 +1062,11 @@ func TestNew_CreatesBoardsWithoutTargetOnlyWithoutGitHub(t *testing.T) {
 	}
 }
 
-// fakeAuthenticator は「認証を設定した」状態を作るためだけの Authenticator。
+// fakeAuthenticator は「認証を設定した」状態を作るための Authenticator。
 //
-// 中身は呼ばない。New が見るのは nil かどうかだけ。
+// New が見るのは nil かどうかだけ。GitHub には繋がないが、ログインの開始
+// （state を書いて認可画面の URL を返す）までは通せるよう、DB はマイグレーション
+// しておく（TestNewAllowsPublicURLOriginWithoutAllowedOrigins）。
 func fakeAuthenticator(t *testing.T) *etoki.Authenticator {
 	t.Helper()
 
@@ -890,6 +1082,9 @@ func fakeAuthenticator(t *testing.T) *etoki.Authenticator {
 		t.Fatalf("Open: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	if err := sqlite.Migrate(t.Context(), db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
 
 	auth, err := etoki.NewAuthenticator(provider, sqlite.NewSessionRepository(db),
 		provider.AllowedSubject())
