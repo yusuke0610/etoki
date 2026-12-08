@@ -79,8 +79,11 @@ export function emptyScene(): string {
  *
  * **サーバーと同じ順で同じ規則を使う。** 判定は「`type === "frame"` かつ
  * `customData.etoki` をメタデータとして読める形で持つ」で、これはルートの
- * `CLAUDE.md` が正本（Go 側は `internal/domain/scene.go`）。緩めると、注釈に
- * なっていない frame まで注釈として並ぶモックになり、判定の誤りを隠す。
+ * `CLAUDE.md` が正本（Go 側は `internal/domain/scene.go`）。読める形とは、
+ * オブジェクトで、`granularity` と `kind` がどれも、無いか null か文字列であること。
+ * 緩めると、注釈になっていない frame まで注釈として並ぶモックになり、判定の誤りを
+ * 隠す。**フロントの `isAnnotation` を import しない。** このモックはサーバーの
+ * 代わりなので、フロントの判定がずれたときに一緒にずれると気づけない。
  *
  * 3 状態は必ず `uncreated`。作ったばかりのボードには run が無い。
  */
@@ -99,7 +102,12 @@ export function annotationsOfScene(scene: string): AnnotationStatus[] {
     .filter((el) => {
       if (el.type !== "frame" || el.isDeleted) return false;
       const meta = el.customData?.etoki;
-      return typeof meta === "object" && meta !== null && !Array.isArray(meta);
+      if (typeof meta !== "object" || meta === null || Array.isArray(meta)) return false;
+      const fields = meta as Record<string, unknown>;
+      return ["granularity", "kind"].every((key) => {
+        const value = fields[key];
+        return value === undefined || value === null || typeof value === "string";
+      });
     })
     .map((el) => {
       const meta = el.customData?.etoki as { granularity?: string; kind?: string };

@@ -72,12 +72,40 @@ type VisionResponse struct {
 //
 // **読む側は 0 を「報告が無かった」として扱う**（ADR 0031）。0 トークンで
 // 返る呼び出しは無いので、実測として 0 と報告なしを区別する必要が無い。
+//
+// 失敗した呼び出しのぶんは、VisionResponse ではなく UsageError で運ぶ。
 type Usage struct {
 	// InputTokens は入力に使ったトークン数。
 	InputTokens int
 	// OutputTokens は出力に使ったトークン数。
 	OutputTokens int
 }
+
+// UsageError は、失敗した呼び出しに、その回に使ったトークン数を添える
+// （ADR 0031 の追記）。
+//
+// 打ち切り（ErrLLMTruncated）や拒否（ErrLLMRefused）は応答としては返って
+// きていて、向こうは使ったぶんを課金している。失敗として返すと VisionResponse は
+// 読まれないので、使ったぶんはここに載せる。**失敗のときに VisionResponse を
+// 読ませる約束にはしない。** err が nil でないときにほかの戻り値を読まないのが
+// Go の慣習で、実装も呼び出し側もその前提で書かれている。
+//
+// **添えるかどうかは実装の任意。** 添えなければ、その回は 0（報告が無い）として
+// 積まれる。Usage を埋めるかどうかと同じ。添えるなら、原因の sentinel は Err の
+// 中で名乗る。errors.Is は Unwrap を辿るので、この包みの下でも名乗りは消えない。
+type UsageError struct {
+	// Usage はこの呼び出しで使ったトークン数。
+	Usage Usage
+	// Err は失敗そのもの。nil にしない。
+	Err error
+}
+
+// Error は Err の文言を返す。トークン数は載せない。載せる先は実績のログで、
+// 画面の詳細に出す文ではない。
+func (e *UsageError) Error() string { return e.Err.Error() }
+
+// Unwrap は Err を返す。
+func (e *UsageError) Unwrap() error { return e.Err }
 
 // LLMClient は Vision 対応 LLM を 1 回呼び出す。
 //
