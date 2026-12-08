@@ -117,7 +117,8 @@ func setupHints() etoki.SetupHints {
 		GitHub: "set " + github.EnvToken,
 		Auth: fmt.Sprintf("set %s, %s and %s",
 			githubauth.EnvClientID, githubauth.EnvClientSecret, githubauth.EnvAllowedUserID),
-		AllowedOrigins: fmt.Sprintf("set %s if etoki is bound beyond loopback", envAllowedOrigins),
+		AllowedOrigins: fmt.Sprintf("set %s if etoki is also opened from another origin", envAllowedOrigins),
+		PublicURL:      "set " + envPublicURL,
 	}
 }
 

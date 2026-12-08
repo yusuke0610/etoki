@@ -65,20 +65,23 @@ type Deps struct {
 	//
 	// 空ならリクエストの Host から組む。make dev ではブラウザが :5173 にいて
 	// Vite が Host を書き換えずに転送するので、それで正しい値になる。
+	// 組み立て口（etoki.New）は ParseOrigin で揃えた値を渡し、ループバックの
+	// 外では https の値を求めている（#507）。
 	PublicURL string
 	// Logger はリクエストとエラーの記録先。nil なら slog の既定を使う。
 	Logger *slog.Logger
 	// AllowedOrigins はループバック以外に追加で許すオリジン。
 	//
-	// ループバックは常に許すので、既定の構成では空でよい。ETOKI_ADDR で
-	// 公開インターフェースにバインドした利用者が、自分で自分を締め出さない
-	// ための逃げ道。
+	// ループバックは常に許すので、既定の構成では空でよい。組み立て口
+	// （etoki.New）は、PublicURL のオリジンをここに足して渡す（#507）。
+	// 読めない値を、ここでは黙って外す（normalizeOrigin）。起動を止めるのは
+	// 組み立て口で、同じ ParseOrigin を先に通している。
 	AllowedOrigins []string
 	// SetupHints は「設定されていない」ときに本文へ添える案内。空でもよい。
 	//
 	// 何という環境変数で設定するかを知っているのは配線（cmd/etoki）だけ。
-	// httpapi が名前を書くと、自前の実装を差し込む構成にも存在しない設定を
-	// 案内する（ADR 0083）。空の項目は本文に何も足さない。
+	// httpapi が名前を書くと置き場所が 2 つになり、配線で名前を変えた日に
+	// 存在しない設定を案内し続ける（ADR 0083）。空の項目は本文に何も足さない。
 	SetupHints SetupHints
 }
 
@@ -93,6 +96,9 @@ type SetupHints struct {
 	Auth string
 	// AllowedOrigins は cross-site として弾いたとき（cross_site_rejected）。
 	AllowedOrigins string
+	// PublicURL は https の公開 URL を渡さずにループバックの外で待ち受けようと
+	// して、組み立て口（etoki.New）が起動を止めたとき（#507）。応答には載らない。
+	PublicURL string
 }
 
 // NewRouter は etoki の HTTP ルーティングを構築する。

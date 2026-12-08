@@ -33,6 +33,7 @@ import {
   authRequiredMock,
   baseMock,
   board,
+  createdRun,
   historyRuns,
   interpretation,
   matchedInterpretationMock,
@@ -94,9 +95,8 @@ test.describe("スクリーンショット", () => {
     ];
     await detail.getByRole("button", { name: "GitHub に作成する" }).click();
     await detail.getByText("3 件を作成しました。").waitFor();
-    // 結果はパネルの下端に出る。寄せずに撮ると、この画面の要点である作成結果と
-    // GitHub へ辿るリンク（ADR 0025）が画面の外に残る。
-    await detail.locator(".creation-result").scrollIntoViewIfNeeded();
+    // 結果は本文のいちばん上に出て、出たら寄せる（#513）。**ここで寄せない。**
+    // 寄せると、押した直後に何が見えるかを撮れない。
     await shot(page, "04-created");
 
     // 作れた項目は選択が外れ、同じ解釈からは新規に作れない（ADR 0052）。
@@ -104,6 +104,32 @@ test.describe("スクリーンショット", () => {
     await detail.getByLabel("1 件目を作成する").check();
     await detail.getByLabel("1 件目を作成する").scrollIntoViewIfNeeded();
     await shot(page, "04-created-draft");
+
+    // 選び直した epic を送ると書き換えになる。書き換えた直後の結果と、下書きの
+    // 印が「更新した」になった画面を撮る（#513）。
+    mock.createItems = {
+      status: 201,
+      body: {
+        runId: 8,
+        createdAt: "2026-08-05T10:05:00Z",
+        items: [
+          {
+            itemId: "PVTI_1",
+            itemDatabaseId: 201,
+            kind: "epic",
+            title: "ログイン基盤",
+            body: "入口をまとめる",
+            localId: "e1",
+            action: "updated",
+            confirmed: true,
+          },
+        ],
+      },
+    };
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await detail.getByText("1 件を更新しました。").waitFor();
+    await detail.locator(".badge-created", { hasText: "更新した" }).waitFor();
+    await shot(page, "04-updated");
   });
 
   // changed の注釈に更新の出口ができた（ADR 0026）。何が書き換わり、何が
@@ -371,6 +397,32 @@ test.describe("スクリーンショット", () => {
     await shot(page, "37-board-menu-locked");
   });
 
+  // 最初の draft issue を作った直後のメニューと下の帯（#514）。開き直さなくても
+  // 「作成先は確定」に切り替わっていることを、作成の結果と同じ画面で見る。
+  test("作成した直後に作成先が確定したメニューを撮る", async ({ page }) => {
+    const mock = await openBoardWithMock(page, baseMock());
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(annotationCard(page, "ログイン"));
+    // 作成後の取り直しで返る状態を先に差し替えておく。差し替えないと、作った
+    // 注釈のカードが「未作成」のまま写る。
+    mock.annotations[BOARD_ID] = (mock.annotations[BOARD_ID] ?? []).map((a) =>
+      a.name === "ログイン"
+        ? {
+            ...a,
+            state: "created",
+            lastSyncedAt: "2026-08-05T10:00:00Z",
+            items: createdRun().items,
+          }
+        : a,
+    );
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await detail.getByText("3 件を作成しました。").waitFor();
+    await page.locator(".board-context").getByText("作成先は確定").waitFor();
+    const menu = await openBoardMenu(page);
+    await menu.getByText("作成先は確定（draft issue を作成済み）").waitFor();
+    await shot(page, "37-board-menu-locked-after-create");
+  });
+
   // 押せない理由は title ではなく本文で出す。ホバーできない利用者と読み上げにも
   // 届く必要がある。見た目の話でもあるので撮る。
   test("作成先を変更できない状態を撮る", async ({ page }) => {
@@ -380,7 +432,7 @@ test.describe("スクリーンショット", () => {
     await shot(page, "08-target-change-blocked");
   });
 
-  // 他の人が先に保存した状態（ADR 0020）。上書きしなかったことと、この後どう
+  // 別のタブか端末で先に保存された状態（ADR 0020）。上書きしなかったことと、この後どう
   // すればよいかが読める必要がある。
   test("保存が衝突した状態を撮る", async ({ page }) => {
     const mock = await openBoardWithMock(page, baseMock());
@@ -388,7 +440,7 @@ test.describe("スクリーンショット", () => {
     mock.details[BOARD_ID] = { ...board(), updatedAt: "2026-08-05T09:45:00Z" };
     await drawRectangle(page);
     await saveScene(page);
-    await page.getByText("他の人がこのボードを保存しました").waitFor();
+    await page.getByText("別のタブか端末で先に保存されました").waitFor();
     await shot(page, "15-save-conflict");
   });
 
@@ -629,6 +681,48 @@ test.describe("スクリーンショット", () => {
     // 新しいボードのダイアログ（#200）。
     await newBoardDialog(page);
     await shot(page, "14-new-board-dialog");
+  });
+
+  // 作成が途中で止まったボード（#442）。**状態のバッジと知らせが別の並びに
+  // 見えているか**、届いたか分からない書き込みが「失敗」と読めないかを画像で見る。
+  // シーンを読めないボードにも知らせが出る姿を並べる。
+  test("作成が途中で止まったボードの一覧を撮る", async ({ page }) => {
+    const mock = baseMock();
+    const unconfirmed = {
+      itemId: "",
+      kind: "issue" as const,
+      title: "再設定メールの文面を決める",
+      body: "",
+      localId: "i9",
+      action: "created" as const,
+      confirmed: false,
+    };
+    const stopped = { ...board(), id: "board-stopped", name: "課金まわりのブレスト" };
+    const broken = { ...board(), id: "board-broken", name: "配信基盤の棚卸し" };
+    mock.boards = [summarize(stopped), summarize(broken), ...mock.boards];
+    for (const b of [stopped, broken]) {
+      mock.details[b.id] = b;
+    }
+    mock.annotations[stopped.id] = annotations().map((a) =>
+      a.id === ANNOTATION_IDS.created || a.id === ANNOTATION_IDS.changed
+        ? {
+            ...a,
+            lastRunOutcome: "incomplete" as const,
+            ...(a.id === ANNOTATION_IDS.created
+              ? { unconfirmedItems: [unconfirmed] }
+              : {}),
+          }
+        : a,
+    );
+    mock.annotations[broken.id] = annotations().map((a) =>
+      a.id === ANNOTATION_IDS.created ? { ...a, unconfirmedItems: [unconfirmed] } : a,
+    );
+    mock.unreadableCounts = [broken.id];
+
+    await installApi(page, mock);
+    await page.goto("/");
+    await page.locator(".board-card-warnings").first().waitFor();
+    await shot(page, "90-board-list-warnings");
   });
 
   // MCP のクライアントからの接続（ADR 0076）。同意の画面は `/oauth/authorize`

@@ -486,6 +486,128 @@ test.describe("解釈と作成", () => {
     await expect(card.getByText("作成済み")).toBeVisible();
   });
 
+  // 作成は取り消せない（ADR 0009）。押した直後に何が起きたかが見えないと、確かめ
+  // ないまま次に進む（#513）。帯は下端に固定してあり、押すときは下書きを読み進めた
+  // 位置にいることが多い。**下書きの下まで進めてから押す。** 上から押すと、結果を
+  // 寄せなくても見えてしまう。
+  test("作成の結果は、下書きを読み進めた位置で押しても見える範囲に出る", async ({
+    page,
+  }) => {
+    // 既定の 3 件では下書きが面にほぼ収まり、読み進める余地が無い。下書きの長さで
+    // 起きる問題なので、項目を足して面より長くする。
+    const mock = baseMock();
+    const base = interpretation();
+    mock.interpret = {
+      status: 200,
+      body: {
+        ...base,
+        items: [
+          ...base.items,
+          ...["パスワードを忘れたとき", "ログイン状態を保つ", "ログアウトする"].map(
+            (title, i) => ({
+              localId: `i${i + 3}`,
+              kind: "issue" as const,
+              title,
+              body: `${title}の本文`,
+              parentLocalId: "e1",
+            }),
+          ),
+        ],
+      },
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    const summary = detail.getByText(
+      "ログインの入口まわりを 1 つの epic として読みました。",
+    );
+    await interpret(card);
+
+    await detail.getByLabel("6 件目の本文").scrollIntoViewIfNeeded();
+    // 前提: 下書きの上端は見える範囲の外にある。ここが崩れると、結果を寄せて
+    // いなくても通る。
+    await expect(summary).not.toBeInViewport();
+
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+
+    const result = detail.locator(".creation-result");
+    await expect(result.getByText("3 件を作成しました。")).toBeInViewport();
+    // 作ったものへ辿る口も一緒に見えている（ADR 0057）。
+    await expect(
+      result.getByRole("link", { name: "「ログイン基盤」を GitHub で開く" }),
+    ).toBeInViewport();
+    // 結果は下書きより上に出る。
+    const resultBox = await result.boundingBox();
+    const summaryBox = await summary.boundingBox();
+    expect(resultBox?.y ?? Infinity).toBeLessThan(summaryBox?.y ?? -Infinity);
+  });
+
+  // 作ったものが多いと、結果そのものが見える範囲より長くなる。いちばん近い端に
+  // 寄せると下端が合い、件数と先頭の項目が外に残る。**結果は見える範囲より長くする。**
+  // 短い結果では、どちらの端に寄せても件数が見えてしまう。
+  test("作成の結果が見える範囲より長くても、件数と先頭の項目が見える", async ({
+    page,
+  }) => {
+    const mock = baseMock();
+    const base = interpretation();
+    mock.interpret = {
+      status: 200,
+      body: {
+        ...base,
+        items: [
+          ...base.items,
+          ...["パスワードを忘れたとき", "ログイン状態を保つ", "ログアウトする"].map(
+            (title, i) => ({
+              localId: `i${i + 3}`,
+              kind: "issue" as const,
+              title,
+              body: `${title}の本文`,
+              parentLocalId: "e1",
+            }),
+          ),
+        ],
+      },
+    };
+    const run = createdRun();
+    const [first] = run.items;
+    if (first === undefined) throw new Error("fixture");
+    const items = [
+      first,
+      ...Array.from({ length: 40 }, (_, i) => ({
+        ...first,
+        itemId: `PVTI_X${i}`,
+        itemDatabaseId: 300 + i,
+        kind: "issue" as const,
+        title: `作った項目 ${i + 1}`,
+        body: `作った項目 ${i + 1} の本文`,
+        localId: `x${i}`,
+        parentLocalId: "e1",
+      })),
+    ];
+    mock.createItems = { status: 201, body: { ...run, items } };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+
+    await detail.getByLabel("6 件目の本文").scrollIntoViewIfNeeded();
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+
+    const result = detail.locator(".creation-result");
+    await expect(result.getByText(`${items.length} 件を作成しました。`)).toBeInViewport();
+    await expect(
+      result.getByRole("link", { name: "「ログイン基盤」を GitHub で開く" }),
+    ).toBeInViewport();
+    // 前提: 結果は見える範囲より長い。ここが崩れると、下端に寄せても通る。
+    await expect(
+      result.getByRole("link", {
+        name: `「作った項目 ${items.length - 1}」を GitHub で開く`,
+      }),
+    ).not.toBeInViewport();
+  });
+
   test("途中で失敗した run は、作れた件数と理由を両方出す", async ({ page }) => {
     const mock = baseMock();
     mock.createItems = {
@@ -587,7 +709,12 @@ test.describe("解釈と作成", () => {
 
     const button = detail.getByRole("button", { name: "GitHub に作成する" });
     await expect(button).toBeDisabled();
-    await expect(detail.getByText("作るものが 1 件も選ばれていません。")).toBeVisible();
+    // 押せない理由は送り終えたこと（#513）。「選ばれていません」は失敗の言い方で、
+    // 送り終えた状態に当てると押し直したくなる。
+    await expect(
+      detail.getByText("選んだものは GitHub に送り終えました。"),
+    ).toBeVisible();
+    await expect(detail.getByText("作るものが 1 件も選ばれていません。")).toHaveCount(0);
     for (const n of [1, 2, 3]) {
       await expect(detail.getByLabel(`${n} 件目を作成する`)).not.toBeChecked();
     }

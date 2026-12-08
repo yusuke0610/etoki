@@ -137,6 +137,23 @@ test.describe("押せない理由が本文として読める", () => {
     );
   });
 
+  // 送れた項目は選択が外れる（ADR 0052）ので、送り終えた直後も押せない。理由が
+  // 「選ばれていません」だと失敗に読めて押し直したくなる（#513）。
+  test("GitHub に作成する：選んだものを送り終えたとき", async ({ page }) => {
+    await openBoardWithMock(page, baseMock());
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await detail.getByText("3 件を作成しました。").waitFor();
+
+    await expectBlockedReason(
+      detail.getByRole("button", { name: "GitHub に作成する" }),
+      "選んだものは GitHub に送り終えました。",
+    );
+  });
+
   // MCP の接続は認証を設定した構成でしか扱えない（ADR 0076）。項目を消さずに
   // 押せない理由を出す（ADR 0030）。既定の fixture は扱えない構成。
   test("MCP の接続：扱えない構成のとき", async ({ page }) => {
@@ -594,6 +611,39 @@ for (const colorScheme of ["light", "dark"] as const) {
 
       await page.goto("/");
       await page.locator(".board-list").waitFor();
+
+      await expectNoAxeViolations(page);
+    });
+
+    // カードに出す、作成が途中で止まった知らせ（#442）。**作成がこけたボードが
+    // 無いと DOM に出ない**ので、上の一覧の検査には掛かっていない。色と、
+    // `aria-describedby` の指す先を描いて確かめる。
+    test("ボードの一覧で、作成が途中で止まった知らせが出ている状態", async ({ page }) => {
+      const mock = baseMock();
+      mock.annotations[BOARD_ID] = annotations().map((a) =>
+        a.id === ANNOTATION_IDS.created
+          ? {
+              ...a,
+              lastRunOutcome: "incomplete" as const,
+              unconfirmedItems: [
+                {
+                  itemId: "",
+                  kind: "issue" as const,
+                  title: "確認できていないほう",
+                  body: "本文",
+                  localId: "i9",
+                  action: "created" as const,
+                  confirmed: false,
+                },
+              ],
+            }
+          : a,
+      );
+      await installApi(page, mock);
+
+      await page.goto("/");
+      const warnings = page.locator(".board-card-warnings > *");
+      await expect(warnings).toHaveCount(2);
 
       await expectNoAxeViolations(page);
     });

@@ -35,6 +35,7 @@ const entry = (id: string): BoardListEntry => ({
   projectTitle: "ロードマップ",
   projectUrl: "https://github.com/orgs/acme/projects/1",
   annotationCounts: null,
+  unconfirmedWriteCount: 0,
 });
 
 const failure = new ApiError(500, "test_unknown", "boom");

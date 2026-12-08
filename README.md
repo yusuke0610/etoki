@@ -31,10 +31,14 @@ etoki は 1 人専用のツールで、クラウドに載せて使います
 - **認証を設定する。** ループバックの外で待ち受けるなら必須で、無ければ起動
   しません（[ADR 0105](docs/adr/0105-only-the-owner-signs-in.md)）。手順は
   [GitHub App でログインする](#github-app-でログインする)にあります。
-- **載せた先の URL を渡す。** `ETOKI_PUBLIC_URL` に https の URL を、
-  `ETOKI_ALLOWED_ORIGINS` にそのオリジンを渡します。TLS を基盤の側で終端するなら、
-  `ETOKI_PUBLIC_URL` を渡さないと、etoki は認可の戻り先を http で組み、
-  セッションの cookie に Secure を付けません。
+- **載せた先の URL を渡す。** `ETOKI_PUBLIC_URL` に、外から開く https の URL
+  （`https://etoki.example` のようなオリジン）を渡します。ループバックの外で
+  待ち受けるなら必須で、無いか http なら起動しません。etoki は TLS を自分で
+  終えないので、渡さないと認可の戻り先を http で組み、セッションの cookie に
+  Secure を付けないためです。このオリジンは許すオリジンにも足すので、
+  `ETOKI_ALLOWED_ORIGINS` は、公開 URL と別のオリジン（スキーム・ホスト・ポートの
+  どれかが違う URL）からも開くときだけ書きます
+  （[ADR 0110](docs/adr/0110-check-public-url-and-origins-at-startup.md)）。
 - **1 台で動かす。** 解釈と図の生成のジョブ、ボードごとの排他、LLM の上限は
   プロセスのメモリにあります。2 台に分かれると、片方で始めたジョブをもう片方
   から受け取れず、排他と上限も台ごとに分かれます。
@@ -102,7 +106,7 @@ direnv allow
 | 変数                             | 既定値                      | 用途                                                               |
 | -------------------------------- | --------------------------- | ------------------------------------------------------------------ |
 | `ETOKI_ADDR`                     | `127.0.0.1:8080`            | リッスンアドレス                                                   |
-| `ETOKI_ALLOWED_ORIGINS`          | （なし）                    | 追加で許すオリジン（カンマ区切り）。ループバックは常に許す         |
+| `ETOKI_ALLOWED_ORIGINS`          | （なし）                    | 追加で許すオリジン（カンマ区切り）。ループバックと公開 URL は許す  |
 | `ETOKI_DB_PATH`                  | `etoki.db`                  | SQLite ファイルのパス                                              |
 | `ETOKI_WEB_DIR`                  | （なし）                    | ビルド済みフロントエンドの置き場所。未設定なら画面を配らない       |
 | `ETOKI_LLM_BASE_URL`             | `https://api.anthropic.com` | LLM のエンドポイント。鍵を設定しているなら http はループバックだけ |
@@ -118,7 +122,7 @@ direnv allow
 | `ETOKI_GITHUB_APP_CLIENT_ID`     | （なし）                    | GitHub App の client ID。設定するとログインを要求する              |
 | `ETOKI_GITHUB_APP_CLIENT_SECRET` | （なし）                    | 同 client secret                                                   |
 | `ETOKI_ALLOWED_GITHUB_USER_ID`   | （なし）                    | ログインを通す 1 人の GitHub の数値 ID。認証を使うなら必須         |
-| `ETOKI_PUBLIC_URL`               | （なし）                    | 認可から戻る先。空ならリクエストの Host から組む                   |
+| `ETOKI_PUBLIC_URL`               | （なし）                    | 外から開く URL のオリジン。ループバックの外では必須で https に限る |
 | `ETOKI_GITHUB_KIND_FIELD`        | `Kind`                      | 種別のカスタムフィールド名                                         |
 | `ETOKI_GITHUB_PARENT_FIELD`      | `Parent`                    | 親のカスタムフィールド名                                           |
 
@@ -132,9 +136,11 @@ direnv allow
 どちらの構成でも、許可していない Host / Origin を持つブラウザからのリクエストは
 拒否します（ADR 0013）。ループバックは常に許可されるので、通常の
 使い方では意識する必要はありません。`curl` やスクリプトからの利用にも影響しません。
-`ETOKI_ADDR` で公開インターフェースにバインドする場合は、
-`ETOKI_ALLOWED_ORIGINS` にそのオリジンを足さないと自分のブラウザからも
-届かなくなります。
+`ETOKI_ADDR` で公開インターフェースにバインドする場合は、外から開く URL を
+`ETOKI_PUBLIC_URL` に渡します（必須）。そのオリジンは許すので、ほかのオリジンから
+も開くときだけ `ETOKI_ALLOWED_ORIGINS` に足します。どちらもオリジンの形
+（`https://etoki.example`）で書き、パスやクエリが付いているなど読めない値なら
+起動しません。黙って捨てると、全部 403 になってから気づくことになるためです。
 
 **認証を設定しないまま `ETOKI_ADDR` を広げると、起動しません。** 認証なしの構成では
 全ボードが 1 人のもの（[ADR 0016](docs/adr/0016-boards-have-owners.md)）なので、
@@ -167,8 +173,7 @@ GitHub App を設定しているなら、Callback URL と `ETOKI_PUBLIC_URL` も
 持っているので、両方が配ると画面の出どころが構成によって変わるためです
 （[ADR 0032](docs/adr/0032-serve-the-built-frontend.md)）。渡したのに `index.html`
 が無い場合は起動時に落ちます。公開インターフェースにバインドするときの
-`ETOKI_ALLOWED_ORIGINS` は[上に書いたとおり](#設定)で、足さないと API だけでなく
-画面も開けません。
+`ETOKI_PUBLIC_URL` と `ETOKI_ALLOWED_ORIGINS` は[上に書いたとおり](#設定)です。
 
 ### データを残す
 
@@ -249,8 +254,9 @@ make dev
 ```
 
 読むのは `make dev` / `make dev-api` だけです。**etoki のバイナリは環境変数しか
-見ません。** 設定ファイルを読ませると、`cmd/etoki` を写して独自のアダプタを
-差し込む使い方に、その前提まで付いていくためです。
+見ません。** クラウドに載せるときも設定は環境変数で渡すので
+（[ADR 0108](docs/adr/0108-single-user-cloud-tool.md)）、設定ファイルを読む経路を
+別に持たせていません。
 
 そのため `etoki claim` のように make を通さず叩くコマンドには効きません。
 必要なら自分でシェルに読み込ませてください。
@@ -287,8 +293,8 @@ LM Studio は 0.4.1 から Anthropic 互換の `POST /v1/messages` も公開し�
 ただし etoki が読む応答のフィールド（`content`・`stop_reason`・`usage`）まで
 揃うかは確かめていないので、直接つなげるとは言い切れません。つなげて動かない
 ときは、モデル ID（`ETOKI_LLM_MODEL`）を LM Studio 側の名前に合わせたうえで、
-形状を変換するプロキシを挟むか、`port.LLMClient` を自前実装して差し込んで
-ください。それより前の版は OpenAI Chat Completions 形状だけなので、直接は
+形状を変換するプロキシを挟むか、`port.LLMClient` の実装を足して `cmd/etoki` から
+渡してください。それより前の版は OpenAI Chat Completions 形状だけなので、直接は
 動きません。Ollama は
 Messages API 形状（`/v1/messages`）も公開していて、0.34.4 では
 `ETOKI_LLM_BASE_URL=http://localhost:11434` で動くことを確かめています。
@@ -558,11 +564,11 @@ https だけに絞り、プロキシは使いません。
 差し替えの継ぎ目は 2 段あります。詳細は
 [ADR 0008](docs/adr/0008-llm-swap-seams.md) を参照してください。
 
-| 何が違うか   | 継ぎ目                                             |
-| ------------ | -------------------------------------------------- |
-| 向き先だけ   | `ETOKI_LLM_BASE_URL`                               |
-| 認証・ヘッダ | `llm.Config.HTTPClient` に `RoundTripper` を差す   |
-| wire format  | `port.LLMClient` を自前実装して `etoki.New` に渡す |
+| 何が違うか   | 継ぎ目                                                      |
+| ------------ | ----------------------------------------------------------- |
+| 向き先だけ   | `ETOKI_LLM_BASE_URL`                                        |
+| 認証・ヘッダ | `llm.Config.HTTPClient` に `RoundTripper` を差す            |
+| wire format  | `port.LLMClient` の実装を `cmd/etoki` で `etoki.New` に渡す |
 
 ## ドキュメント
 
