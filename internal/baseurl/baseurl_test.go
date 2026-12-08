@@ -67,13 +67,17 @@ func TestParse_Accepts(t *testing.T) {
 }
 
 // URL に埋め込まれた資格情報をエラーに載せない。形の検査で弾いたときも、
-// url.Parse が読めなかったときも（*url.Error は入力の URL をそのまま運ぶ、#284）。
+// url.Parse が読めなかったときも（*url.Error は入力の URL をそのまま運ぶ、#284）、
+// `//` の無い形のときも（資格情報が Opaque に入り、Redacted が伏せない）。
 func TestParse_RedactsCredentials(t *testing.T) {
 	t.Parallel()
 
 	for name, raw := range map[string]string{
 		"形の検査で弾く":       "https://user:secret@api.example.test?x=1",
 		"url.Parse が失敗": "https://user:secret@api.example.test/%zz",
+		"// の無い形":       "https:user:secret@api.example.test",
+		// スキームの検査も値を載せる。`//` の無い形はそれより先に弾く。
+		"// の無い形で、スキームも対応しない": "ftp:user:secret@api.example.test",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
