@@ -658,6 +658,48 @@ test.describe("スクリーンショット", () => {
     await shot(page, "14-new-board-dialog");
   });
 
+  // 作成が途中で止まったボード（#442）。**状態のバッジと知らせが別の並びに
+  // 見えているか**、届いたか分からない書き込みが「失敗」と読めないかを画像で見る。
+  // シーンを読めないボードにも知らせが出る姿を並べる。
+  test("作成が途中で止まったボードの一覧を撮る", async ({ page }) => {
+    const mock = baseMock();
+    const unconfirmed = {
+      itemId: "",
+      kind: "issue" as const,
+      title: "再設定メールの文面を決める",
+      body: "",
+      localId: "i9",
+      action: "created" as const,
+      confirmed: false,
+    };
+    const stopped = { ...board(), id: "board-stopped", name: "課金まわりのブレスト" };
+    const broken = { ...board(), id: "board-broken", name: "配信基盤の棚卸し" };
+    mock.boards = [summarize(stopped), summarize(broken), ...mock.boards];
+    for (const b of [stopped, broken]) {
+      mock.details[b.id] = b;
+    }
+    mock.annotations[stopped.id] = annotations().map((a) =>
+      a.id === ANNOTATION_IDS.created || a.id === ANNOTATION_IDS.changed
+        ? {
+            ...a,
+            lastRunOutcome: "incomplete" as const,
+            ...(a.id === ANNOTATION_IDS.created
+              ? { unconfirmedItems: [unconfirmed] }
+              : {}),
+          }
+        : a,
+    );
+    mock.annotations[broken.id] = annotations().map((a) =>
+      a.id === ANNOTATION_IDS.created ? { ...a, unconfirmedItems: [unconfirmed] } : a,
+    );
+    mock.unreadableCounts = [broken.id];
+
+    await installApi(page, mock);
+    await page.goto("/");
+    await page.locator(".board-card-warnings").first().waitFor();
+    await shot(page, "90-board-list-warnings");
+  });
+
   // MCP のクライアントからの接続（ADR 0076）。同意の画面は `/oauth/authorize`
   // から転送されたときにしか出ない。
   test("MCP の接続の同意と一覧を撮る", async ({ page }) => {

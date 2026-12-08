@@ -3,6 +3,7 @@ import type {
   BoardDetail,
   BoardListEntry,
   BoardSummary,
+  DetachedAnnotation,
 } from "../../src/api/types";
 
 /**
@@ -32,20 +33,32 @@ export function summarize(b: BoardDetail): BoardSummary {
  * **控えずに、返すたびに数える。** サーバーも一覧を返すたびに保存済みシーンから
  * 数える。控えにすると、テストの途中で注釈の状態を書き換えたときに、一覧だけが
  * 古い件数を返す。
+ *
+ * **数え方はサーバーと同じにする**（#442）。途中で失敗した注釈はキャンバスに
+ * 残っている注釈（`annotations`）の `lastRunOutcome` だけから数え、届いたか
+ * 分からない書き込みはキャンバスから消えた注釈（`detached`）のぶんも数える
+ * （`internal/usecase/board_list.go`）。
  */
 export function listEntry(
   b: BoardSummary,
   annotations: AnnotationStatus[],
+  detached: DetachedAnnotation[] = [],
 ): BoardListEntry {
   const count = (state: AnnotationStatus["state"]) =>
     annotations.filter((a) => a.state === state).length;
+  const unconfirmed = [...annotations, ...detached].reduce(
+    (n, a) => n + (a.unconfirmedItems?.length ?? 0),
+    0,
+  );
   return {
     ...b,
     annotationCounts: {
       uncreated: count("uncreated"),
       created: count("created"),
       changed: count("changed"),
+      incomplete: annotations.filter((a) => a.lastRunOutcome === "incomplete").length,
     },
+    unconfirmedWriteCount: unconfirmed,
   };
 }
 
