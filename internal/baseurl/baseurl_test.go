@@ -80,6 +80,9 @@ func TestParse_RedactsCredentials(t *testing.T) {
 		"// の無い形":       "https:user:secret@api.example.test",
 		// スキームの検査も値を載せる。`//` の無い形はそれより先に弾く。
 		"// の無い形で、スキームも対応しない": "ftp:user:secret@api.example.test",
+		// `/` が 1 つだと資格情報は Path に入る。User にも Opaque にも入らない。
+		"/ が 1 つの形": "https:/user:secret@api.example.test",
+		"/ が 1 つの形で、スキームも対応しない": "ftp:/user:secret@api.example.test",
 		// トークンをユーザー名に載せる書き方は珍しくない。値を載せる検査ごとに置く。
 		"ユーザー名だけで、スキームが対応しない": "ftp://secret@api.example.test",
 		"ユーザー名だけで、ホストが無い":     "https://secret@",

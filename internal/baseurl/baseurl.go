@@ -20,7 +20,7 @@ import (
 //
 // what はエラーに載せる送り先の名前（"github" / "llm"）。エラーは
 // `etoki: invalid <what> base url ...` の形で、URL に埋め込まれた資格情報は
-// 伏せる（[Redacted]）。`//` の無い形は値を載せない。
+// 伏せる（[Redacted]）。ホストの無い形は値を載せない。
 func Parse(what, raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -32,23 +32,19 @@ func Parse(what, raw string) (*url.URL, error) {
 		}
 		return nil, fmt.Errorf("etoki: invalid %s base url: %w", what, err)
 	}
-	// url.Parse は "https:api.github.com" のように `//` の無い形も通し、
-	// スキームの後ろを丸ごと Opaque に入れる。ホストは空なので下のホストの
-	// 検査でも弾けるが、"https:user:secret@host" なら資格情報も User ではなく
-	// Opaque に入り、User しか見ない Redacted では伏せられない。値を載せずに、
-	// 値を載せるスキームの検査より先に弾く。
-	if u.Opaque != "" {
+	// ホストの無い形は、値を載せずに、値を載せるどの検査よりも先に弾く。
+	// url.Parse は `//` の無い形（"https:user:secret@host"）も `/` が 1 つの形
+	// （"https:/user:secret@host"）も通し、資格情報を User ではなく Opaque や
+	// Path に入れる。Redacted が伏せるのは User だけなので、値を載せると出る。
+	// ホストの無い URL はどのみち送り先にならない（スキームだけ見て通すと、
+	// 呼び出したときに "no Host in request URL" として初めて失敗する）。
+	if u.Opaque != "" || u.Hostname() == "" {
 		return nil, fmt.Errorf("etoki: invalid %s base url: must be written as scheme://host[:port][/path]", what)
 	}
+	// ここから下はホストがあるので、資格情報が入るのは User だけ。
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("etoki: invalid %s base url %q: scheme must be http or https",
 			what, Redacted(u))
-	}
-	// url.Parse は "http://" も通す。スキームだけ見て通すと、ホストの無い URL が
-	// 起動時の検証をすり抜け、呼び出したときに "no Host in request URL" として
-	// 初めて失敗する。
-	if u.Hostname() == "" {
-		return nil, fmt.Errorf("etoki: invalid %s base url %q: host is missing", what, Redacted(u))
 	}
 	// クエリと fragment は弾く。送り先は base にパスを足した文字列なので、
 	// "?x=1" が付いていると足したぶんが path ではなくクエリの一部として飛ぶ。

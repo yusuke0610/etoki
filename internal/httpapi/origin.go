@@ -121,10 +121,11 @@ func ParseOrigin(raw string) (string, error) {
 		}
 		return "", fmt.Errorf("origin is not a URL: %w", err)
 	}
-	// "https:user:secret@etoki.example" のように // の無い形は、残りが丸ごと
-	// Opaque に入る。資格情報も User ではなくそこに入り、Redacted は伏せないので、
-	// 値を載せずに弾く（下の検査はどれも Redacted を載せる）。
-	if u.Opaque != "" {
+	// ホストの無い形は値を載せずに弾く（下の検査はどれも Redacted を載せる）。
+	// "https:user:secret@etoki.example" のように // の無い形は残りが丸ごと
+	// Opaque に、"https:/user:secret@etoki.example" のように / が 1 つの形は
+	// Path に入る。資格情報も User ではなくそこに入り、Redacted は伏せない。
+	if u.Opaque != "" || u.Hostname() == "" {
 		return "", errors.New("origin must be written as scheme://host[:port]")
 	}
 
@@ -141,10 +142,6 @@ func ParseOrigin(raw string) (string, error) {
 	scheme := u.Scheme
 	if _, ok := defaultPorts[scheme]; !ok {
 		return "", fmt.Errorf("origin %q: scheme must be http or https", u.Redacted())
-	}
-	// url.Parse は "https:example.com"（Opaque）や "https://" も通す。
-	if u.Hostname() == "" {
-		return "", fmt.Errorf("origin %q: host is missing", u.Redacted())
 	}
 	if strings.HasSuffix(u.Host, ":") {
 		return "", fmt.Errorf("origin %q: port is empty", u.Redacted())
