@@ -26,6 +26,13 @@ export type CanvasCommands = {
 const SEARCH_SIDEBAR = { name: "default", tab: "search" } as const;
 
 /**
+ * 検索の面の入力欄。ライブラリの `CLASSES.SEARCH_MENU_INPUT_WRAPPER` は公開されて
+ * いないので写す。変わると開き直したときに焦点が戻らず、
+ * `web/e2e/canvasSearch.spec.ts` が落ちる。
+ */
+const SEARCH_INPUT = ".excalidraw .layer-ui__search-inputWrapper input";
+
+/**
  * キャンバスに対して etoki のメニューやパネルから行う操作。
  *
  * 返す束は `useMemo` で同一性を保つ。`addTable` と `openSearch` はキャンバスの
@@ -76,11 +83,22 @@ export function useCanvasCommands({
    * ja-JP に訳が無く、英語のまま残る。
    *
    * **開くだけにする（`force`）。** 開いていたら閉じる切り替えにすると、開いた
-   * まま押したときにメニューの名前と逆のことが起きる。入力欄への焦点は、面が
-   * 描かれるときにライブラリが入れる。
+   * まま押したときにメニューの名前と逆のことが起きる。
+   *
+   * **入力欄への焦点は、開いていたときも入れ直す。** 初めて開くときはライブラリが
+   * 描くときに入れるが、0.18.1 は同じ面を開き直しても入れない。開いたままキャンバスを
+   * 触ってから押すと、もう一度入力欄を押すことになる。ライブラリの既定の項目と同じく、
+   * 打ってあった語は選んで、打てば置き換わるようにする。面が描かれてから探すので、
+   * 次のフレームまで待つ。
    */
   const openSearch = useCallback(() => {
-    api?.toggleSidebar({ ...SEARCH_SIDEBAR, force: true });
+    if (!api) return;
+    api.toggleSidebar({ ...SEARCH_SIDEBAR, force: true });
+    requestAnimationFrame(() => {
+      const input = document.querySelector<HTMLInputElement>(SEARCH_INPUT);
+      input?.focus();
+      input?.select();
+    });
   }, [api]);
 
   /**
