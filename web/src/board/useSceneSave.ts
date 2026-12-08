@@ -64,7 +64,7 @@ type Options = {
 };
 
 export type SceneSave = {
-  /** 他の人が先に保存していて、こちらの保存を拒まれた状態（ADR 0020）。 */
+  /** 別のタブか端末で先に保存されていて、こちらの保存を拒まれた状態（ADR 0020）。 */
   conflicted: boolean;
   /**
    * 保存済みシーンが上限を超えていて、このままでは保存し直せない状態。
@@ -189,9 +189,9 @@ export function useSceneSave({
         markSaved(sent);
         written = true;
       } catch (e) {
-        // 409 は「保存に失敗した」ではなく「他の人が先に保存した」という状態。
-        // こちらの編集は未保存のまま残す。捨てて読み直すと、消えるのは相手では
-        // なくこちらの作業になる（ADR 0020）。
+        // 409 は「保存に失敗した」ではなく「別のタブか端末で先に保存された」という
+        // 状態。こちらの編集は未保存のまま残す。捨てて読み直すと、消えるのは相手
+        // ではなくこちらの作業になる（ADR 0020）。
         if (e instanceof ApiError && e.code === "scene_conflict") {
           setConflictedFor(updatedAt);
           return;

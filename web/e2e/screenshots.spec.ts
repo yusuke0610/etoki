@@ -101,9 +101,8 @@ test.describe("スクリーンショット", () => {
     ];
     await detail.getByRole("button", { name: "GitHub に作成する" }).click();
     await detail.getByText("3 件を作成しました。").waitFor();
-    // 結果はパネルの下端に出る。寄せずに撮ると、この画面の要点である作成結果と
-    // GitHub へ辿るリンク（ADR 0025）が画面の外に残る。
-    await detail.locator(".creation-result").scrollIntoViewIfNeeded();
+    // 結果は本文のいちばん上に出て、出たら寄せる（#513）。**ここで寄せない。**
+    // 寄せると、押した直後に何が見えるかを撮れない。
     await shot(page, "04-created");
 
     // 作れた項目は選択が外れ、同じ解釈からは新規に作れない（ADR 0052）。
@@ -111,6 +110,32 @@ test.describe("スクリーンショット", () => {
     await detail.getByLabel("1 件目を作成する").check();
     await detail.getByLabel("1 件目を作成する").scrollIntoViewIfNeeded();
     await shot(page, "04-created-draft");
+
+    // 選び直した epic を送ると書き換えになる。書き換えた直後の結果と、下書きの
+    // 印が「更新した」になった画面を撮る（#513）。
+    mock.createItems = {
+      status: 201,
+      body: {
+        runId: 8,
+        createdAt: "2026-08-05T10:05:00Z",
+        items: [
+          {
+            itemId: "PVTI_1",
+            itemDatabaseId: 201,
+            kind: "epic",
+            title: "ログイン基盤",
+            body: "入口をまとめる",
+            localId: "e1",
+            action: "updated",
+            confirmed: true,
+          },
+        ],
+      },
+    };
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await detail.getByText("1 件を更新しました。").waitFor();
+    await detail.locator(".badge-created", { hasText: "更新した" }).waitFor();
+    await shot(page, "04-updated");
   });
 
   // changed の注釈に更新の出口ができた（ADR 0026）。何が書き換わり、何が
@@ -413,7 +438,7 @@ test.describe("スクリーンショット", () => {
     await shot(page, "08-target-change-blocked");
   });
 
-  // 他の人が先に保存した状態（ADR 0020）。上書きしなかったことと、この後どう
+  // 別のタブか端末で先に保存された状態（ADR 0020）。上書きしなかったことと、この後どう
   // すればよいかが読める必要がある。
   test("保存が衝突した状態を撮る", async ({ page }) => {
     const mock = await openBoardWithMock(page, baseMock());
@@ -421,7 +446,7 @@ test.describe("スクリーンショット", () => {
     mock.details[BOARD_ID] = { ...board(), updatedAt: "2026-08-05T09:45:00Z" };
     await drawRectangle(page);
     await saveScene(page);
-    await page.getByText("他の人がこのボードを保存しました").waitFor();
+    await page.getByText("別のタブか端末で先に保存されました").waitFor();
     await shot(page, "15-save-conflict");
   });
 
@@ -846,6 +871,22 @@ test.describe("スクリーンショット", () => {
     await chooseFromMenu(page, "表");
     await page.getByText("未保存", { exact: true }).waitFor();
     await shot(page, "24-table");
+  });
+
+  // 見えている範囲の中央に文字があるところへ表を置いた状態（#454）。セルの地を
+  // 塗らないので、下の文字が隠れずに読めるかを見る。
+  test("文字の上に表を置いた状態を撮る", async ({ page }) => {
+    await openBoardWithMock(page, baseMock());
+    // 中央を覆う矩形を描き、その中央に文字を入れる（選んだままのダブルクリック）。
+    await drawRectangle(page);
+    const canvas = await page.locator(".excalidraw canvas").first().boundingBox();
+    if (!canvas) throw new Error("キャンバスが表示されていない");
+    await page.mouse.dblclick(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await page.keyboard.type("付箋に書いた文字");
+    await page.keyboard.press("Escape");
+
+    await chooseFromMenu(page, "表");
+    await shot(page, "56-table-over-text");
   });
 
   // 引いた解釈が 2 件並んだ状態。どれを作成に送るのかが読めるかを見る。

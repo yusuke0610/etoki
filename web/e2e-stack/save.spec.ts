@@ -66,7 +66,7 @@ test("描いて保存し、描き足してもう一度保存すると、開き�
   await expect(unsaved).toBeVisible();
   await saveScene(page);
   await expect(unsaved).toBeHidden();
-  await expect(page.getByText("他の人がこのボードを保存しました")).toBeHidden();
+  await expect(page.getByText("別のタブか端末で先に保存されました")).toBeHidden();
   expect(saves).toEqual([200, 200]);
 
   // 開き直す。手元に残っているものではなく、サーバーが返したものを見る。

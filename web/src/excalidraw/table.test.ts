@@ -108,6 +108,16 @@ describe("createTable", () => {
     expect(looks.size).toBe(1);
   });
 
+  // 切れると: 見えている範囲の中央に置くので、そこにある付箋の文字をセルの地が
+  // 隠す（#454、ADR 0069 の追記）。
+  it("セルの地を塗らず、下にある絵を隠さない", () => {
+    const table = createTable({ x: 0, y: 0 }) as (SceneElement &
+      Record<string, unknown>)[];
+    expect(new Set(table.map((el) => el.backgroundColor))).toEqual(
+      new Set(["transparent"]),
+    );
+  });
+
   // 表だけ手書き風に戻らないように（ADR 0095）。
   it("線を揺らさない", () => {
     const table = createTable({ x: 0, y: 0 }) as (SceneElement &

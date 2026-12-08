@@ -14,14 +14,29 @@ type Options = {
 
 export type CanvasCommands = {
   addTable: () => void;
+  openSearch: () => void;
   focusFrame: (frameId: string) => void;
 };
 
 /**
+ * Excalidraw の既定のサイドバーと、その中の検索のタブの名前。ライブラリは
+ * 定数（`DEFAULT_SIDEBAR` / `CANVAS_SEARCH_TAB`）を公開していないので写す。
+ * 変わると検索の面が開かなくなり、`web/e2e/canvasSearch.spec.ts` が落ちる。
+ */
+const SEARCH_SIDEBAR = { name: "default", tab: "search" } as const;
+
+/**
+ * 検索の面の入力欄。ライブラリの `CLASSES.SEARCH_MENU_INPUT_WRAPPER` は公開されて
+ * いないので写す。変わると開き直したときに焦点が戻らず、
+ * `web/e2e/canvasSearch.spec.ts` が落ちる。
+ */
+const SEARCH_INPUT = ".excalidraw .layer-ui__search-inputWrapper input";
+
+/**
  * キャンバスに対して etoki のメニューやパネルから行う操作。
  *
- * 返す束は `useMemo` で同一性を保つ。`addTable` はキャンバスのメニュー
- * （`useMemo` で持つ、ADR 0065）の依存に入る。
+ * 返す束は `useMemo` で同一性を保つ。`addTable` と `openSearch` はキャンバスの
+ * メニュー（`useMemo` で持つ、ADR 0065）の依存に入る。
  */
 export function useCanvasCommands({
   api,
@@ -63,6 +78,30 @@ export function useCanvasCommands({
   }, [api, currentElements, updateElements]);
 
   /**
+   * キャンバスの中の文字を探す面を開く（#454）。メニューの項目を etoki が持つ
+   * 理由は `BoardMenu`。**面はライブラリのものを開く。** 面の中の文言は 0.18.1 の
+   * ja-JP に訳が無く、英語のまま残る。
+   *
+   * **開くだけにする（`force`）。** 開いていたら閉じる切り替えにすると、開いた
+   * まま押したときにメニューの名前と逆のことが起きる。
+   *
+   * **入力欄への焦点は、開いていたときも入れ直す。** 初めて開くときはライブラリが
+   * 描くときに入れるが、0.18.1 は同じ面を開き直しても入れない。開いたままキャンバスを
+   * 触ってから押すと、もう一度入力欄を押すことになる。ライブラリの既定の項目と同じく、
+   * 打ってあった語は選んで、打てば置き換わるようにする。面が描かれてから探すので、
+   * 次のフレームまで待つ。
+   */
+  const openSearch = useCallback(() => {
+    if (!api) return;
+    api.toggleSidebar({ ...SEARCH_SIDEBAR, force: true });
+    requestAnimationFrame(() => {
+      const input = document.querySelector<HTMLInputElement>(SEARCH_INPUT);
+      input?.focus();
+      input?.select();
+    });
+  }, [api]);
+
+  /**
    * キャンバスをそのフレームへ寄せて選択する。
    *
    * パネルの項目とキャンバスのフレームを結ぶ唯一の手段（ADR 0022）。
@@ -84,5 +123,8 @@ export function useCanvasCommands({
     [api, currentElements, closePhonePanel],
   );
 
-  return useMemo(() => ({ addTable, focusFrame }), [addTable, focusFrame]);
+  return useMemo(
+    () => ({ addTable, openSearch, focusFrame }),
+    [addTable, openSearch, focusFrame],
+  );
 }

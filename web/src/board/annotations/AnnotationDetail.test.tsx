@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { InterpretationResult } from "../../api/types";
+import type { InterpretationResult, SyncItem } from "../../api/types";
 import { AnnotationDetail } from "./AnnotationDetail";
+import type { CreationState } from "./panelShared";
 
 function props(): ComponentProps<typeof AnnotationDetail> {
   return {
@@ -911,6 +912,227 @@ describe("AnnotationDetail", () => {
       expect(screen.queryByText(/作るもの（/)).toBeNull();
       // 読み直す口は残す。
       expect(screen.getByRole("button", { name: "絵解き直す" })).toBeEnabled();
+    });
+  });
+
+  // 作成も更新も取り消せない（ADR 0009）。押した直後に何が起きたかが最初に目に
+  // 入らないと、起きたことを確かめないまま次の操作に進む（#513）。
+  describe("作成の結果", () => {
+    const items: SyncItem[] = [
+      {
+        itemId: "PVTI_e1",
+        kind: "epic",
+        title: "ログイン基盤",
+        body: "",
+        localId: "e1",
+        action: "updated",
+        confirmed: true,
+      },
+      {
+        itemId: "PVTI_i1",
+        kind: "issue",
+        title: "ログイン画面",
+        body: "",
+        localId: "i1",
+        parentLocalId: "e1",
+        action: "created",
+        confirmed: true,
+      },
+    ];
+
+    /**
+     * 作成済みの注釈で、解釈から 1 回送り終えたところ。e1 は書き換え、i1 は新規。
+     * `creation` を渡さなければ、結果はまだ出ていない（送る前）。
+     */
+    function afterSending(creation?: CreationState) {
+      const detailProps = props();
+      const result: InterpretationResult = {
+        summary: "ログインの入口まわりを 1 つの epic として読みました",
+        contentHash: "h",
+        items: [
+          {
+            localId: "e1",
+            kind: "epic",
+            title: "ログイン基盤",
+            body: "",
+            previousItemId: "PVTI_e1",
+          },
+          {
+            localId: "i1",
+            kind: "issue",
+            title: "ログイン画面",
+            body: "",
+            parentLocalId: "e1",
+          },
+        ],
+        context: { premise: "", otherItems: [], omittedOtherItems: 0 },
+      };
+      const creationStates: Record<string, CreationState> = {};
+      if (creation) creationStates["frame-1"] = creation;
+      return {
+        ...detailProps,
+        annotations: [
+          {
+            id: "frame-1",
+            name: "ログイン",
+            granularity: "" as const,
+            state: "created" as const,
+          },
+        ],
+        interpretation: {
+          ...detailProps.interpretation,
+          states: {
+            "frame-1": {
+              running: false,
+              runs: [
+                {
+                  id: 1,
+                  at: "2026-01-01T00:00:00Z",
+                  granularity: "" as const,
+                  result,
+                  created: creation?.status === "done" ? [items] : undefined,
+                },
+              ],
+              selectedId: 1,
+            },
+          },
+        },
+        creation: { ...detailProps.creation, states: creationStates },
+      };
+    }
+
+    const done: CreationState = {
+      status: "done",
+      run: { runId: 9, createdAt: "2026-01-01T00:00:01Z", items },
+    };
+
+    /** a が b より前に描かれているか。 */
+    function precedes(a: Element, b: Element): boolean {
+      return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    }
+
+    // 下書きと案内は長い。結果を下書きの後ろに置くと、下までスクロールしないと
+    // 件数も GitHub へのリンクも見えない。
+    it("送った直後は、件数を案内と下書きより上に出す", () => {
+      render(<AnnotationDetail {...afterSending(done)} />);
+
+      const outcome = screen.getByText("1 件を作成し、1 件を更新しました。");
+      expect(precedes(outcome, screen.getByText(/矢印や図形、貼った画像/))).toBe(true);
+      expect(
+        precedes(
+          outcome,
+          screen.getByText("ログインの入口まわりを 1 つの epic として読みました"),
+        ),
+      ).toBe(true);
+      expect(precedes(outcome, screen.getByText(/作るもの（/))).toBe(true);
+    });
+
+    // 作成の失敗も取り消せない操作の結果。成功と同じ場所に出す。
+    it("送れなかったときも、失敗を案内と下書きより上に出す", () => {
+      render(
+        <AnnotationDetail
+          {...afterSending({
+            status: "error",
+            failure: { message: "作成できませんでした", detail: "" },
+          })}
+        />,
+      );
+
+      const failure = screen.getByText(/作成できませんでした/);
+      expect(precedes(failure, screen.getByText(/矢印や図形、貼った画像/))).toBe(true);
+      expect(precedes(failure, screen.getByText(/作るもの（/))).toBe(true);
+    });
+
+    // 書き換えたものを「作成した」と言うと、新しく作ったのか書き換えたのかを
+    // 取り違える。**種類ごとに見る。** 片方だけ見ると、全部を同じ印にしても通る。
+    it("書き換えた項目には「更新した」、作った項目には「作成した」と出す", () => {
+      render(<AnnotationDetail {...afterSending(done)} />);
+
+      const row = (ordinal: number) => {
+        const el = screen
+          .getByLabelText(`${ordinal} 件目のタイトル`)
+          .closest(".draft-item");
+        if (!(el instanceof HTMLElement)) throw new Error(`${ordinal} 件目の行が無い`);
+        return within(el);
+      };
+
+      const updated = row(1);
+      expect(updated.getByText("更新した", { selector: ".badge" })).toBeInTheDocument();
+      expect(updated.queryByText("作成した", { selector: ".badge" })).toBeNull();
+      expect(
+        updated.getByText(
+          "更新しました。選び直すと、同じ draft issue をもう一度書き換えます。",
+        ),
+      ).toBeInTheDocument();
+
+      const created = row(2);
+      expect(created.getByText("作成した", { selector: ".badge" })).toBeInTheDocument();
+      expect(created.queryByText("更新した", { selector: ".badge" })).toBeNull();
+      expect(
+        created.getByText(
+          "作成しました。選び直すと、作成した draft issue を書き換えます。",
+        ),
+      ).toBeInTheDocument();
+
+      // 選び直したら、もう一度書き換えることを言う。
+      fireEvent.click(screen.getByLabelText("1 件目を作成する"));
+      expect(
+        updated.getByText("更新した draft issue をもう一度書き換えます。"),
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText("2 件目を作成する"));
+      expect(
+        created.getByText("作成した draft issue を書き換えます。"),
+      ).toBeInTheDocument();
+    });
+
+    // 「選ばれていません」は失敗の言い方で、送り終えた状態に当てると押し直したく
+    // なる（#513）。押せない理由として読み上げにも届く形で見る（ADR 0039）。
+    it("送り終えたら、押せない理由は送り終えたことを言う", () => {
+      render(<AnnotationDetail {...afterSending(done)} />);
+
+      const create = screen.getByRole("button", { name: "GitHub に作成する" });
+      expect(create).toBeDisabled();
+      expect(create).toHaveAccessibleDescription(
+        "選んだものは GitHub に送り終えました。",
+      );
+      expect(screen.queryByText(/選ばれていません/)).toBeNull();
+    });
+
+    // 結果を上に置いても、帯を押した位置が下書きの下なら見える範囲の外に出る。
+    // **結果が変わったときだけ寄せる。** ほかの理由で描き直すたびに寄せると、
+    // 結果を読み終えて下書きを見に行った人を引き戻す。
+    it("結果が出たら結果まで寄せ、描き直しただけでは寄せない", () => {
+      const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+      try {
+        const { rerender } = render(
+          <AnnotationDetail {...afterSending({ status: "running" })} />,
+        );
+        expect(scroll).not.toHaveBeenCalled();
+
+        const doneProps = afterSending(done);
+        rerender(<AnnotationDetail {...doneProps} />);
+        expect(scroll).toHaveBeenCalledTimes(1);
+        expect(scroll).toHaveBeenLastCalledWith({ block: "start" });
+        expect(scroll.mock.contexts[0]).toHaveTextContent(
+          "1 件を作成し、1 件を更新しました。",
+        );
+
+        rerender(<AnnotationDetail {...doneProps} stale />);
+        expect(scroll).toHaveBeenCalledTimes(1);
+
+        rerender(
+          <AnnotationDetail
+            {...afterSending({
+              status: "error",
+              failure: { message: "作成できませんでした", detail: "" },
+            })}
+          />,
+        );
+        expect(scroll).toHaveBeenCalledTimes(2);
+        expect(scroll.mock.contexts[1]).toHaveTextContent(/作成できませんでした/);
+      } finally {
+        scroll.mockRestore();
+      }
     });
   });
 
