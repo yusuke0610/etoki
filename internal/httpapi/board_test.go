@@ -69,7 +69,7 @@ func TestToDetail_CarriesEverySummaryField(t *testing.T) {
 
 	for key, want := range summary {
 		// 件数は一覧にしか載せない（`BoardListEntry`）。詳細には無いのが正しい。
-		if key == "annotationCounts" {
+		if key == "annotationCounts" || key == "unconfirmedWriteCount" {
 			continue
 		}
 		if isZeroJSON(want) {
@@ -129,9 +129,13 @@ func TestListBoards_CarriesAnnotationCounts(t *testing.T) {
 	}
 
 	want := map[string]any{
-		created:   map[string]any{"uncreated": float64(0), "created": float64(1), "changed": float64(0)},
-		uncreated: map[string]any{"uncreated": float64(1), "created": float64(0), "changed": float64(0)},
-		broken:    nil,
+		created: map[string]any{
+			"uncreated": float64(0), "created": float64(1), "changed": float64(0), "incomplete": float64(0),
+		},
+		uncreated: map[string]any{
+			"uncreated": float64(1), "created": float64(0), "changed": float64(0), "incomplete": float64(0),
+		},
+		broken: nil,
 	}
 	for _, e := range list {
 		id, _ := e["id"].(string)
@@ -142,6 +146,87 @@ func TestListBoards_CarriesAnnotationCounts(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want[id]) {
 			t.Errorf("%s: annotationCounts = %v, want %v", id, got, want[id])
+		}
+	}
+}
+
+// 一覧は、届いたか分からない書き込みの件数と、前回の実行が途中で失敗した注釈の
+// 数も載せる（#442）。開かずに、GitHub を確かめるべきボードがあると分かるように
+// する。
+//
+//   - **届いたか分からない書き込みは、シーンを読めないボードでも数える。** 出どころが
+//     実行の記録でシーンに依らないため。`annotationCounts` が null でも
+//     `unconfirmedWriteCount` は 1 で返ることを見る。
+//   - **0 件でもキーは返す。** 契約で required にしてある。
+//   - **途中で失敗した注釈は 3 状態の内数。** 作成済み 1 のうち 1 が途中で失敗した。
+func TestListBoards_CarriesUnconfirmedWritesAndIncompleteRuns(t *testing.T) {
+	t.Parallel()
+
+	r, mappings, db := newRouterWithDB(t)
+
+	stopped := createBoard(t, r, "途中で止まった")
+	saveAnnotatedScene(t, r, stopped)
+	if _, err := mappings.SaveRun(t.Context(), port.SyncRun{
+		BoardID: stopped, AnnotationID: "annot-1", ContentHash: currentHash(t, r, stopped),
+		CreatedAt: fixedTime, Outcome: port.OutcomeIncomplete, Error: "Post ...: EOF",
+		Items: []port.SyncItem{
+			{
+				ItemID: "PVTI_e1", Kind: port.KindEpic, Title: "決済API",
+				LocalID: "e1", Action: port.ActionCreated, Confirmed: true, CreatedAt: fixedTime,
+			},
+			{
+				Kind: port.KindIssue, Title: "応答を失った作成",
+				LocalID: "i1", Action: port.ActionCreated, CreatedAt: fixedTime,
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SaveRun: %v", err)
+	}
+
+	// API 経由では壊れたシーンを保存できないので、DB に直接書く。
+	broken := createBoard(t, r, "壊れたシーン")
+	if _, err := db.ExecContext(t.Context(),
+		`UPDATE boards SET scene = ? WHERE id = ?`, "{", broken); err != nil {
+		t.Fatalf("update scene: %v", err)
+	}
+	if _, err := mappings.SaveRun(t.Context(), port.SyncRun{
+		BoardID: broken, AnnotationID: "annot-1", ContentHash: "hash-1",
+		CreatedAt: fixedTime, Outcome: port.OutcomeIncomplete, Error: "Post ...: EOF",
+		Items: []port.SyncItem{{
+			Kind: port.KindEpic, Title: "応答を失った作成",
+			LocalID: "e1", Action: port.ActionCreated, CreatedAt: fixedTime,
+		}},
+	}); err != nil {
+		t.Fatalf("SaveRun: %v", err)
+	}
+
+	quiet := createBoard(t, r, "何も起きていない")
+
+	list := decodeOK[[]map[string]any](t, do(t, r, http.MethodGet, "/api/boards", nil))
+	if len(list) != 3 {
+		t.Fatalf("件数 = %d, want 3", len(list))
+	}
+
+	wantUnconfirmed := map[string]float64{stopped: 1, broken: 1, quiet: 0}
+	wantCounts := map[string]any{
+		stopped: map[string]any{
+			"uncreated": float64(0), "created": float64(1), "changed": float64(0), "incomplete": float64(1),
+		},
+		broken: nil,
+		quiet: map[string]any{
+			"uncreated": float64(0), "created": float64(0), "changed": float64(0), "incomplete": float64(0),
+		},
+	}
+	for _, e := range list {
+		id, _ := e["id"].(string)
+		got, ok := e["unconfirmedWriteCount"]
+		if !ok {
+			t.Errorf("%s: unconfirmedWriteCount のキーが無い。0 件でもキーは返す", id)
+		} else if got != wantUnconfirmed[id] {
+			t.Errorf("%s: unconfirmedWriteCount = %v, want %v", id, got, wantUnconfirmed[id])
+		}
+		if !reflect.DeepEqual(e["annotationCounts"], wantCounts[id]) {
+			t.Errorf("%s: annotationCounts = %v, want %v", id, e["annotationCounts"], wantCounts[id])
 		}
 	}
 }

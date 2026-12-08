@@ -88,13 +88,26 @@ type CustomData struct {
 	Etoki json.RawMessage `json:"etoki"`
 }
 
+// customData.etoki の中で etoki が使うキー。値はどれも文字列。
+//
+// TypeScript 側（web/src/excalidraw/annotation.ts の AnnotationMeta）の
+// プロパティ名と揃える。annotationMeta がこの名前で 1 つずつ引く。
+const (
+	metaKeyGranularity = "granularity"
+	metaKeyKind        = "kind"
+)
+
 // AnnotationMeta は注釈に付与するメタデータ。
 //
 // 規則は TypeScript 側（web/src/excalidraw/annotation.ts の AnnotationMeta）と
 // 揃える。**片方だけ足すと壊れる。** フロントだけが読める形で持つと、種別が
 // サーバーから見えず、解釈のプロンプトに載らない。
+//
+// **json のタグを持たない。** customData.etoki からは annotationMeta が
+// キーごとに読む（metaKeyGranularity / metaKeyKind）。この構造体へ直に
+// json.Unmarshal しないこと。理由は annotationMeta。
 type AnnotationMeta struct {
-	Granularity Granularity `json:"granularity"`
+	Granularity Granularity
 
 	// Kind は開発者が選んだ図の種別。
 	//
@@ -106,7 +119,7 @@ type AnnotationMeta struct {
 	// 種別は開発者が明示的に選んだメタデータなので LLM に渡してよいが、
 	// 「シーケンス図だからこの矢印は呼び出しだ」と読み始めた時点で、座標から
 	// 構造を推測しているのと変わらなくなる。
-	Kind DiagramKind `json:"kind"`
+	Kind DiagramKind
 }
 
 // Annotation は issue 化の対象として囲まれた範囲。
@@ -190,11 +203,20 @@ func (e Element) isAnnotation() bool {
 
 // annotationMeta は要素から注釈のメタデータを読む。注釈でなければ nil。
 //
-// **「メタデータとして読めるか」までを見る。** キーの有無だけを見ると、
-// 他のツールが置いた値まで注釈として拾う。null もオブジェクト以外もここで nil に
-// 落ちる（*AnnotationMeta へ読むので、null は成功して nil、それ以外の非オブジェクトは
-// 失敗する）。**どちらも「メタデータが無い」と同じ扱いにする。** 落とす先を分けると、
-// null だけが黙って無視され、他は読めないという不揃いが残る。
+// **「メタデータとして読めるか」までを見る。** 読めるのは、customData.etoki が
+// オブジェクトで、etoki が使うキー（granularity / kind）がどれも、無いか null か
+// 文字列のときだけ。null・オブジェクト以外・キーの型が違う値（{"granularity":5}）は
+// **どれも「メタデータが無い」と同じ扱いにする。** キーの有無だけを見ると、
+// 他のツールが置いた値まで注釈として拾う。
+//
+// 型が違う値を、注釈として拾ったうえで保存の CheckMeta に弾かせる形は採らない。
+// 弾く先がボード全体の保存になり、他のツールが書いた値 1 つでボードを保存できなく
+// なる。指定なしに丸める形も採らない。知らない値を丸めないのと同じ理由（CheckMeta）。
+//
+// **キーは大文字小文字まで一致させる。** だから構造体ではなく map で受け、キーごとに
+// 読む。構造体へ json.Unmarshal すると encoding/json はキーの大文字小文字を
+// 無視して照合するので、TypeScript が使わないキーとして無視する "Kind" を、Go だけが
+// kind として読む（#516）。etoki が使わないキーは型を問わず無視する。
 //
 // 規則は TypeScript 側（web/src/excalidraw/annotation.ts の isAnnotation）と
 // 一致させる。判定対象は testdata/annotation-rule.json に置いて両方から読ませている。
@@ -203,11 +225,38 @@ func (e Element) annotationMeta() *AnnotationMeta {
 		return nil
 	}
 
-	var meta *AnnotationMeta
-	if err := json.Unmarshal(e.CustomData.Etoki, &meta); err != nil {
+	// null は成功して nil の map になる。オブジェクト以外は失敗する。
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(e.CustomData.Etoki, &fields); err != nil || fields == nil {
 		return nil
 	}
-	return meta
+
+	granularity, ok := metaString(fields, metaKeyGranularity)
+	if !ok {
+		return nil
+	}
+	kind, ok := metaString(fields, metaKeyKind)
+	if !ok {
+		return nil
+	}
+	return &AnnotationMeta{Granularity: Granularity(granularity), Kind: DiagramKind(kind)}
+}
+
+// metaString は customData.etoki のキー 1 つを文字列として読む。キーが無いか
+// null なら空文字（指定なし）。文字列でなければ ok が false。
+func metaString(fields map[string]json.RawMessage, key string) (value string, ok bool) {
+	raw, found := fields[key]
+	if !found {
+		return "", true
+	}
+	var s *string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", false
+	}
+	if s == nil {
+		return "", true
+	}
+	return *s, true
 }
 
 // Annotations はシーンに含まれる注釈を要素の並び順で返す。

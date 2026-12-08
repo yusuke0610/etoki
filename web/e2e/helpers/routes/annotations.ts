@@ -164,6 +164,15 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
       }
 
       mock.createRequests.push((route.request().postDataJSON() ?? {}) as Interpretation);
+
+      // **201 を返したら、そのボードの作成先を固定する**（ADR 0014）。実物は
+      // run を記録したときにだけ 201 を返し、固定は run の有無で決まる。立てない
+      // モックにすると、作ったあとに開き直したボードが実 API と違って選び直せる。
+      const id = boardIdOf(route);
+      const detail = mock.details[id];
+      if (mock.createItems.status === 201 && detail) {
+        mock.details[id] = { ...detail, targetLocked: true };
+      }
       await json(route, mock.createItems.status, mock.createItems.body);
     },
   );
