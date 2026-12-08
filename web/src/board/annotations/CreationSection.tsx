@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 import { partialCreationFailure } from "../../api/errorMessage";
 import type { ProjectAccess } from "../../api/types";
 import { ErrorNotice } from "../../app/ErrorNotice";
@@ -77,8 +79,20 @@ export function createControlOf({
 }
 
 /**
- * 作成の結果。帯ではなく本文に出す（`DraftEditor`）。作ったものの一覧は長く
- * なりうるので、下端に固定した帯には入れない。
+ * 作成の結果。帯ではなく本文に出す。作ったものの一覧は長くなりうるので、下端に
+ * 固定した帯には入れない。
+ *
+ * **本文のいちばん上に置く**（`InterpretationSection`、#513）。作成も更新も取り消せ
+ * ない（ADR 0009）ので、押した直後に何が起きたかが最初に目に入る必要がある。下書きの
+ * 後ろに置くと、件数も GitHub へのリンクも下までスクロールしないと見えない。
+ *
+ * **結果が変わったときは、結果まで寄せる。** 帯は下端に固定してあり、押すときは
+ * 下書きを読み進めた位置にいることが多い。上に置いても、そこからは見える範囲の外に
+ * ある。**寄せるのは結果が変わったときだけ。** 描き直すたびに寄せると、結果を
+ * 読み終えて下書きを見に行った人を引き戻す。**寄せる先は結果の上端**（`block:
+ * "start"`）。作ったものが多いと結果は見える範囲より長くなり、いちばん近い端に
+ * 寄せると下端が合って、件数と先頭の項目が外に残る。焦点は動かさない（帯のボタンが
+ * 押せなくなったときの焦点は `AnnotationFace` が面へ戻す）。
  */
 export function CreationResult({
   state,
@@ -88,11 +102,23 @@ export function CreationResult({
   /** 作成したものを確かめにいく先。組めなければ null（ADR 0025）。 */
   projectLink: ProjectLink | null;
 }) {
-  return (
-    <>
-      {state?.status === "error" && <ErrorNotice failure={state.failure} />}
+  const outcome = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // 応答のたびに新しい状態が届く（`useCreation`）ので、同じ結果のままの描き直し
+    // では走らない。隠した面（`AnnotationFace` の `hidden`）では箱が無いので、
+    // 寄せても何も動かない。
+    if (state?.status === "done" || state?.status === "error") {
+      outcome.current?.scrollIntoView({ block: "start" });
+    }
+  }, [state]);
 
-      {state?.status === "done" && (
+  if (state?.status !== "done" && state?.status !== "error") return null;
+
+  return (
+    <div ref={outcome} className="creation-outcome">
+      {state.status === "error" && <ErrorNotice failure={state.failure} />}
+
+      {state.status === "done" && (
         <div className="creation-result">
           {/* 途中で失敗しても作れたぶんは残る。何も作られていないと
               誤解して再実行すると、GitHub 側に重複が増える。 */}
@@ -138,6 +164,6 @@ export function CreationResult({
           />
         </div>
       )}
-    </>
+    </div>
   );
 }

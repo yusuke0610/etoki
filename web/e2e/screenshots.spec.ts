@@ -95,9 +95,8 @@ test.describe("スクリーンショット", () => {
     ];
     await detail.getByRole("button", { name: "GitHub に作成する" }).click();
     await detail.getByText("3 件を作成しました。").waitFor();
-    // 結果はパネルの下端に出る。寄せずに撮ると、この画面の要点である作成結果と
-    // GitHub へ辿るリンク（ADR 0025）が画面の外に残る。
-    await detail.locator(".creation-result").scrollIntoViewIfNeeded();
+    // 結果は本文のいちばん上に出て、出たら寄せる（#513）。**ここで寄せない。**
+    // 寄せると、押した直後に何が見えるかを撮れない。
     await shot(page, "04-created");
 
     // 作れた項目は選択が外れ、同じ解釈からは新規に作れない（ADR 0052）。
@@ -105,6 +104,32 @@ test.describe("スクリーンショット", () => {
     await detail.getByLabel("1 件目を作成する").check();
     await detail.getByLabel("1 件目を作成する").scrollIntoViewIfNeeded();
     await shot(page, "04-created-draft");
+
+    // 選び直した epic を送ると書き換えになる。書き換えた直後の結果と、下書きの
+    // 印が「更新した」になった画面を撮る（#513）。
+    mock.createItems = {
+      status: 201,
+      body: {
+        runId: 8,
+        createdAt: "2026-08-05T10:05:00Z",
+        items: [
+          {
+            itemId: "PVTI_1",
+            itemDatabaseId: 201,
+            kind: "epic",
+            title: "ログイン基盤",
+            body: "入口をまとめる",
+            localId: "e1",
+            action: "updated",
+            confirmed: true,
+          },
+        ],
+      },
+    };
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await detail.getByText("1 件を更新しました。").waitFor();
+    await detail.locator(".badge-created", { hasText: "更新した" }).waitFor();
+    await shot(page, "04-updated");
   });
 
   // changed の注釈に更新の出口ができた（ADR 0026）。何が書き換わり、何が
