@@ -338,8 +338,8 @@ export function BoardPage({
     enabled: capabilities?.diagramDraft === true,
   });
 
-  // 表を置く・フレームへ寄せる（`useCanvasCommands`）。
-  const { addTable, focusFrame } = useCanvasCommands({
+  // 表を置く・検索の面を開く・フレームへ寄せる（`useCanvasCommands`）。
+  const { addTable, openSearch, focusFrame } = useCanvasCommands({
     api,
     currentElements,
     updateElements,
@@ -651,6 +651,7 @@ export function BoardPage({
         importBlocked={importBlocked}
         importing={importing}
         onAddTable={addTable}
+        onSearch={openSearch}
         deletion={deletion}
         onAskDelete={() => void askDelete()}
       />
@@ -674,6 +675,7 @@ export function BoardPage({
       importBlocked,
       importing,
       addTable,
+      openSearch,
       askDelete,
       deletion,
     ],
