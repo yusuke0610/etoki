@@ -20,7 +20,13 @@ describe("itemKinds", () => {
 });
 
 function status(id: string, name: string): AnnotationStatus {
-  return { id, name, granularity: "", state: "uncreated" };
+  return {
+    id,
+    name,
+    granularity: "",
+    interpretationInput: `input-${id}`,
+    state: "uncreated",
+  };
 }
 
 describe("annotationLabel", () => {
@@ -76,6 +82,7 @@ describe("annotationSummary", () => {
     id: "a1",
     name: "ログイン",
     granularity: "",
+    interpretationInput: "input-a1",
     state: "uncreated",
   };
 

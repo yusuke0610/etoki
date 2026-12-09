@@ -19,7 +19,14 @@ import {
   openPanelTab,
 } from "./helpers/board";
 import { annotationsOfScene } from "./helpers/boardData";
-import { BOARD_ID, BOARD_NAME, annotations, baseMock } from "./helpers/fixtures";
+import {
+  ANNOTATION_IDS,
+  BOARD_ID,
+  BOARD_NAME,
+  annotations,
+  baseMock,
+  changeInterpretationInput,
+} from "./helpers/fixtures";
 
 /**
  * 注釈の詳細（`AnnotationDetail`）。カードを押すと開き、粒度と種別、GitHub に
@@ -434,10 +441,10 @@ test.describe("注釈の詳細", () => {
     await expect(detail).toBeFocused();
   });
 
-  // 開いたまま保存すると解釈は捨てられる。カードは解釈の有無に関わらず残るので、
-  // 閉じたらそこへ戻る（#198 のころは戻り先のボタンごと消えた）。
+  // 開いたまま保存し、入力が変わっていれば解釈は捨てられる。カードは解釈の有無に
+  // 関わらず残るので、閉じたらそこへ戻る（#198 のころは戻り先のボタンごと消えた）。
   test("保存で解釈が捨てられても、閉じるとカードへ焦点が戻る", async ({ page }) => {
-    await openBoardWithMock(page, baseMock());
+    const mock = await openBoardWithMock(page, baseMock());
 
     const card = annotationCard(page, "ログイン");
     const detail = annotationDetail(page, "ログイン");
@@ -445,7 +452,8 @@ test.describe("注釈の詳細", () => {
     await expect(detail.getByLabel("1 件目のタイトル")).toHaveValue("ログイン基盤");
 
     // 詳細はキャンバスの上に開いているので、開いたまま描き足せない。保存は未保存
-    // でなくても押せ、どの保存でも解釈は捨てられる。
+    // でなくても押せる。描き変えたことは、保存が返す入力で表す（ADR 0123）。
+    changeInterpretationInput(mock, ANNOTATION_IDS.uncreated);
     await saveScene(page);
     await expect(
       detail.getByText("まだ絵解きしていません", { exact: false }),

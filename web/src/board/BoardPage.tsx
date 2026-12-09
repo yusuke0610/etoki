@@ -60,11 +60,14 @@ import { SAVE_FAILED, useSceneSave } from "./useSceneSave";
 import { useSceneSize } from "./useSceneSize";
 
 /**
- * 手直しした下書きがあるときに、保存の前に訊く文（#432）。保存は引いた解釈を
- * 捨てる（`discardAfterSave`）ので、失うものを言う。
+ * 手直しした下書きがあるときに、保存の前に訊く文（#432）。保存は入力が変わった
+ * 絵の解釈を捨てる（`discardAfterSave`、ADR 0123）ので、失うものを言う。
+ *
+ * **どの絵が変わったかは保存してみるまで分からない**（文字側はサーバーが決める）。
+ * 手直しがあれば訊き、変えていない絵のものは残ると添える。
  */
 const DRAFTS_LOST_BY_SAVE =
-  "保存すると、絵解いた結果は捨てられ、手直しした下書きも消えます。保存しますか？";
+  "保存すると、変えた絵の絵解いた結果は、手直しした下書きごと捨てられます。変えていない絵のものは残ります。保存しますか？";
 
 type Props = {
   /**
@@ -213,7 +216,8 @@ export function BoardPage({
     select: showInterpretation,
     cancel: cancelInterpretation,
     recordCreated,
-    discardAll: discardInterpretations,
+    captureImages,
+    keepUnchanged: keepInterpretations,
   } = useInterpretations({
     api,
     boardId: board.id,
@@ -361,7 +365,7 @@ export function BoardPage({
   const {
     states: creations,
     create,
-    discardAll: discardCreations,
+    keepOnly: keepCreations,
   } = useCreation({
     boardId: board.id,
     exclusive,
@@ -374,28 +378,42 @@ export function BoardPage({
   /**
    * 保存が済んだら捨てるもの。**一覧はここ 1 箇所にある**（#146）。
    *
-   * - **引いた解釈。** 保存済みシーンに対する結果なので、対象が変わった。
-   * - **作成の結果。** どの解釈に対して作ったのかが読めなくなる。
+   * - **入力が変わった絵の引いた解釈と、走っている解釈**（ADR 0123）。保存前の
+   *   シーンに対する結果を、いまの内容の解釈として読ませない（#39）。**変えて
+   *   いない絵のものは残す。** 捨てると絵解き直して払い直すことになる（#510）。
+   *   比べるのは、解釈が読んだ入力と、保存のあとの入力。文字側は取り直した
+   *   注釈の状態、画像はいまのキャンバスから書き出したもの。
+   * - **解釈を捨てた絵の作成の結果。** どの解釈に対して作ったのかが読めなくなる。
    * - **それぞれの世代。** 実行中のものが後から返って復活すると、いまの内容を
    *   解釈したものだと誤読される。
+   *
+   * **画像は、キャンバスが保存したものと同じうちに書き出し始める。** 保存を
+   * 待つあいだに描き足していたら、いまのキャンバスは保存したものではないので、
+   * 比べられない。途中の回で止まった保存（`complete` が false）も、保存済み
+   * シーンがキャンバスと食い違うので比べられない。どちらも全部捨てる。
    *
    * **図のドラフトの会話は捨てない。** 生成は保存済みシーンを読まないので、
    * 保存しても前提が変わらない（解釈との非対称、ADR 0041）。
    *
-   * 最後に注釈の状態を取り直す。**これは etoki 自身の状態の読み直しであって
-   * GitHub への同期ではない**（`.claude/rules/async-ui.md`）。
+   * 注釈の状態の取り直しは**etoki 自身の状態の読み直しであって GitHub への
+   * 同期ではない**（`.claude/rules/async-ui.md`）。保存の排他の中で待つので、
+   * 比べ終わるまで作成は押せない（`useSceneSave`）。
    */
-  const discardAfterSave = useCallback(async () => {
-    discardInterpretations();
-    discardCreations();
-    await refreshAnnotations();
-  }, [discardCreations, discardInterpretations, refreshAnnotations]);
+  const discardAfterSave = useCallback(
+    async (complete: boolean) => {
+      const images = complete && !isDirty() ? captureImages() : null;
+      const listed = await refreshAnnotations();
+      keepCreations(keepInterpretations(listed, images ? await images : null));
+    },
+    [captureImages, isDirty, keepCreations, keepInterpretations, refreshAnnotations],
+  );
 
   /**
    * 保存の前に訊くこと。保存の入口（`useSceneSave` の `save`）が、押した保存
    * （「保存」・⌘/Ctrl+S・絵解く前の保存）でも通知の「再試行」でも呼ぶ。
    *
-   * **保存は引いた解釈を捨てるので、手直しした下書きも消える**（`discardAfterSave`）。
+   * **保存は変えた絵の引いた解釈を捨てるので、手直しした下書きも消えうる**
+   * （`discardAfterSave`）。
    * 手直しがあれば、失うものを言って訊いてから保存する（#432、ADR 0021 の追記）。
    * 断られたら保存しない。絵解きの流れは「保存できなかったら進まない」（ADR 0077）
    * ので、そこで止まる。

@@ -7,7 +7,13 @@ import { AnnotationPanel } from "./AnnotationPanel";
 function props(): ComponentProps<typeof AnnotationPanel> {
   return {
     annotations: [
-      { id: "frame-1", name: "ログイン", granularity: "epic", state: "changed" },
+      {
+        id: "frame-1",
+        name: "ログイン",
+        granularity: "epic",
+        interpretationInput: "input-frame-1",
+        state: "changed",
+      },
     ],
     detached: [],
     frames: {

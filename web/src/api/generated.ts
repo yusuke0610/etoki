@@ -1683,6 +1683,16 @@ export interface components {
              *     差し替えれば `changed` になる（粒度と同じ）。
              */
             kind?: components["schemas"]["DiagramKind"];
+            /**
+             * @description いまの保存済みシーンで、この注釈の解釈が読む入力の要約（ADR 0123）。
+             *     frame の名前と中の文字・粒度・種別・人がつないだ矢印の結び先から
+             *     作る。ボードの背景と画像は入らない。
+             *
+             *     **値に意味は無い。等しいかだけを比べる。** 画面は保存のあと、引いた
+             *     解釈が読んだ値（`InterpretationJob.interpretationInput`）と比べ、
+             *     変わっていない注釈の解釈を残す。
+             */
+            interpretationInput: string;
             state: components["schemas"]["SyncState"];
             /**
              * Format: date-time
@@ -1861,6 +1871,11 @@ export interface components {
         InterpretationJob: {
             id: string;
             annotationId: string;
+            /**
+             * @description このジョブが読んだ入力の要約。`AnnotationStatus.interpretationInput`
+             *     と同じ作り方で、保存のあとにそちらと比べる（ADR 0123）。
+             */
+            interpretationInput: string;
             /** @enum {string} */
             status: "running" | "succeeded" | "failed";
             /** Format: date-time */

@@ -94,6 +94,8 @@ export function annotationsOfScene(scene: string): AnnotationStatus[] {
       type: string;
       name?: string | null;
       isDeleted?: boolean;
+      frameId?: string | null;
+      text?: string;
       customData?: { etoki?: unknown };
     }[];
   };
@@ -117,6 +119,16 @@ export function annotationsOfScene(scene: string): AnnotationStatus[] {
         granularity: (meta.granularity ?? "") as AnnotationStatus["granularity"],
         // 種別はひな形から始めたときだけ載る。無ければキーごと省く。
         ...(meta.kind ? { kind: meta.kind as AnnotationStatus["kind"] } : {}),
+        // サーバーは解釈の入力の要約を返す（ADR 0123）。値に意味は無く、等しいかだけが
+        // 見られる。モックは中身（名前・粒度・種別と、中の文字）をそのまま並べる。
+        interpretationInput: JSON.stringify([
+          el.name ?? "",
+          meta.granularity ?? "",
+          meta.kind ?? "",
+          (parsed.elements ?? [])
+            .filter((child) => child.frameId === el.id && !child.isDeleted)
+            .map((child) => child.text ?? ""),
+        ]),
         state: "uncreated" as const,
       };
     });

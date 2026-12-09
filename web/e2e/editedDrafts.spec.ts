@@ -8,12 +8,20 @@ import {
   drawRectangle,
   ekidokiButton,
   interpret,
+  openAnnotationDetail,
   openBoardWithMock,
   saveButton,
   saveScene,
 } from "./helpers/board";
 import { annotationsOfScene } from "./helpers/boardData";
-import { BOARD_ID, annotatedScene, baseMock, board } from "./helpers/fixtures";
+import {
+  ANNOTATION_IDS,
+  BOARD_ID,
+  annotatedScene,
+  baseMock,
+  board,
+  changeInterpretationInput,
+} from "./helpers/fixtures";
 
 /**
  * 手直しした下書きを、確認なしに失わない（#432、ADR 0021 の追記）。
@@ -105,19 +113,21 @@ test.describe("手直しした下書き", () => {
     await expect.poll(() => types).toContain("beforeunload");
   });
 
-  // 保存は引いた解釈を捨てるので、手直しも消える。訊いてから保存する。
-  test("保存の前に訊き、断れば保存しない。承諾すれば保存して下書きは消える", async ({
+  // 保存は入力が変わった絵の引いた解釈を捨てるので、手直しも消える。どの絵の入力が
+  // 変わるかは保存してみるまで分からないので、手直しがあれば訊いてから保存する。
+  test("保存の前に訊き、断れば保存しない。承諾すれば保存して、変えた絵の下書きは消える", async ({
     page,
   }) => {
     const mock = await openBoardWithMock(page, baseMock());
     const detail = await editDraft(page);
+    changeInterpretationInput(mock, ANNOTATION_IDS.uncreated);
 
     const declined = answerDialogs(page, "dismiss");
     await saveScene(page);
     await expect
       .poll(() => declined)
       .toEqual([
-        "保存すると、絵解いた結果は捨てられ、手直しした下書きも消えます。保存しますか？",
+        "保存すると、変えた絵の絵解いた結果は、手直しした下書きごと捨てられます。変えていない絵のものは残ります。保存しますか？",
       ]);
     expect(mock.saveRequests).toHaveLength(0);
     await expect(detail.getByLabel("1 件目のタイトル")).toHaveValue("手直ししたタイトル");
@@ -137,6 +147,45 @@ test.describe("手直しした下書き", () => {
     await chooseFromMenu(page, "ボード一覧へ戻る");
     await expect(boardListHeading(page)).toBeVisible();
     expect(accepted).toHaveLength(1);
+  });
+
+  // 変えていない絵の解釈は保存で捨てない（ADR 0123、#510）。下書きは選んだ解釈ごとに
+  // 持っているので、手直しもそのまま残る。訊くのは、どの絵が変わるかが保存の前には
+  // 分からないから。
+  test("変えていない絵の手直しは、保存しても残る", async ({ page }) => {
+    const mock = await openBoardWithMock(page, baseMock());
+    // 目印に、入力が変わるほうの絵も絵解いておく。
+    await interpret(annotationCard(page, "セッション管理"));
+    const other = annotationDetail(page, "セッション管理");
+    await expect(other.getByLabel("1 件目のタイトル")).toBeVisible();
+    await other.getByRole("button", { name: "閉じる" }).click();
+    const detail = await editDraft(page);
+    changeInterpretationInput(mock, ANNOTATION_IDS.changed);
+
+    const accepted = answerDialogs(page, "accept");
+    await saveScene(page);
+    await expect
+      .poll(() => accepted)
+      .toEqual([
+        "保存すると、変えた絵の絵解いた結果は、手直しした下書きごと捨てられます。変えていない絵のものは残ります。保存しますか？",
+      ]);
+
+    // 入力が変わった絵の結果が消えるのを先に待つ。どちらの絵も同じ保存のあとに
+    // 1 度に決まるので、消えたのが見えたら、残す側も決まっている。
+    await detail.getByRole("button", { name: "閉じる" }).click();
+    const reopenedOther = await openAnnotationDetail(page, "セッション管理");
+    // 結果が無ければ帯の口は「絵解き直す」ではなく「絵解く」に戻る。結果が無いときの
+    // 本文は状態で変わる（「変更あり」には「まだ」と言わない）ので、口で見る。
+    await expect(
+      reopenedOther.getByRole("button", { name: "絵解く", exact: true }),
+    ).toBeVisible();
+    await reopenedOther.getByRole("button", { name: "閉じる" }).click();
+
+    const reopened = await openAnnotationDetail(page, "ログイン");
+    await expect(reopened.getByLabel("1 件目のタイトル")).toHaveValue(
+      "手直ししたタイトル",
+    );
+    expect(mock.saveRequests).toHaveLength(1);
   });
 
   // 保存を呼ぶ口はほかにもある。どれも同じ確認を通す（保存の入口、`useSceneSave` の `save`）。
@@ -162,8 +211,8 @@ test.describe("手直しした下書き", () => {
     await expect.poll(() => declined).toHaveLength(2);
 
     expect(declined).toEqual([
-      "保存すると、絵解いた結果は捨てられ、手直しした下書きも消えます。保存しますか？",
-      "保存すると、絵解いた結果は捨てられ、手直しした下書きも消えます。保存しますか？",
+      "保存すると、変えた絵の絵解いた結果は、手直しした下書きごと捨てられます。変えていない絵のものは残ります。保存しますか？",
+      "保存すると、変えた絵の絵解いた結果は、手直しした下書きごと捨てられます。変えていない絵のものは残ります。保存しますか？",
     ]);
     expect(mock.saveRequests).toHaveLength(0);
     // 断ったので、絵解きの面も開かない（保存できなかったら進まない、ADR 0077）。
@@ -201,7 +250,7 @@ test.describe("手直しした下書き", () => {
     await expect
       .poll(() => declined)
       .toEqual([
-        "保存すると、絵解いた結果は捨てられ、手直しした下書きも消えます。保存しますか？",
+        "保存すると、変えた絵の絵解いた結果は、手直しした下書きごと捨てられます。変えていない絵のものは残ります。保存しますか？",
       ]);
     expect(mock.saveRequests).toHaveLength(1);
     await expect(detail.getByLabel("1 件目のタイトル")).toHaveValue("手直ししたタイトル");

@@ -190,9 +190,16 @@ function multiFrameAnnotations(): AnnotationStatus[] {
       id: ANNOTATION_IDS.uncreated,
       name: "ログイン",
       granularity: "",
+      interpretationInput: `input-${ANNOTATION_IDS.uncreated}`,
       state: "uncreated",
     },
-    { id: ANNOTATION_IDS.unnamed, name: "", granularity: "", state: "uncreated" },
+    {
+      id: ANNOTATION_IDS.unnamed,
+      name: "",
+      granularity: "",
+      interpretationInput: `input-${ANNOTATION_IDS.unnamed}`,
+      state: "uncreated",
+    },
   ];
 }
 
@@ -318,12 +325,14 @@ export function annotations(): AnnotationStatus[] {
       id: ANNOTATION_IDS.uncreated,
       name: "ログイン",
       granularity: "",
+      interpretationInput: `input-${ANNOTATION_IDS.uncreated}`,
       state: "uncreated",
     },
     {
       id: ANNOTATION_IDS.created,
       name: "パスワード再設定",
       granularity: "epic",
+      interpretationInput: `input-${ANNOTATION_IDS.created}`,
       state: "created",
       lastSyncedAt: "2026-08-04T12:00:00Z",
       // 識別子を控えた item と、控えていなかった頃の item を混ぜておく
@@ -358,6 +367,7 @@ export function annotations(): AnnotationStatus[] {
       // シーン側の customData と揃える。片方だけ持たせると、画面が読む値と
       // 保存されている値が食い違ったモックになる。
       kind: "sequence",
+      interpretationInput: `input-${ANNOTATION_IDS.changed}`,
       state: "changed",
       lastSyncedAt: "2026-08-03T12:00:00Z",
       items: [
@@ -552,6 +562,24 @@ export function baseMock(): ApiMock {
  * **spec ごとに組まない。** 未ログインを作るのは `session` を 1 つ差し替える
  * だけだが、何箇所にも書くと `SessionStatus` が変わった日に一部だけ古くなる。
  */
+/**
+ * 保存のあとに、その注釈の解釈の入力（文字側）が変わったことにする（ADR 0123）。
+ *
+ * 実物は保存したシーンから入力の要約を作り直す。モックは spec が決めた一覧を
+ * 持ち回る（`annotationsFollowSave` の説明）ので、描き変えたことを表すには
+ * 保存の前にここで書き換える。書き換えなければ、保存しても入力は変わらない。
+ */
+export function changeInterpretationInput(mock: ApiMock, annotationId: string): void {
+  const list = mock.annotations[BOARD_ID] ?? [];
+  const target = list.find((a) => a.id === annotationId);
+  if (!target) throw new Error(`注釈 ${annotationId} がモックの一覧に無い`);
+  mock.annotations[BOARD_ID] = list.map((a) =>
+    a.id === annotationId
+      ? { ...a, interpretationInput: `${a.interpretationInput}-changed` }
+      : a,
+  );
+}
+
 export function authRequiredMock(): ApiMock {
   const mock = baseMock();
   mock.session = { status: 200, body: signedOut() };

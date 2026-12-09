@@ -12,7 +12,13 @@ function props(): ComponentProps<typeof AnnotationDetail> {
     openRequest: 1,
     onClose: vi.fn(),
     annotations: [
-      { id: "frame-1", name: "ログイン", granularity: "", state: "uncreated" },
+      {
+        id: "frame-1",
+        name: "ログイン",
+        granularity: "",
+        interpretationInput: "input-frame-1",
+        state: "uncreated",
+      },
     ],
     frames: {
       canvasIds: ["frame-1"],
@@ -275,7 +281,13 @@ describe("AnnotationDetail", () => {
       <AnnotationDetail
         {...props()}
         annotations={[
-          { id: "frame-1", name: "ログイン", granularity: "", state: "created" },
+          {
+            id: "frame-1",
+            name: "ログイン",
+            granularity: "",
+            interpretationInput: "input-frame-1",
+            state: "created",
+          },
         ]}
       />,
     );
@@ -300,6 +312,7 @@ describe("AnnotationDetail", () => {
             id: "frame-1",
             name: "ログイン",
             granularity: "epic",
+            interpretationInput: "input-frame-1",
             state: "uncreated",
             kind: "er",
           },
@@ -327,6 +340,7 @@ describe("AnnotationDetail", () => {
             id: "frame-1",
             name: "ログイン",
             granularity: "",
+            interpretationInput: "input-frame-1",
             state: "uncreated",
             kind: "er",
           },
@@ -346,6 +360,7 @@ describe("AnnotationDetail", () => {
         id: "frame-1",
         name: "ログイン",
         granularity: "epic" as const,
+        interpretationInput: "input-frame-1",
         state: "uncreated" as const,
         kind: "er" as const,
       },
@@ -448,7 +463,13 @@ describe("AnnotationDetail", () => {
       return {
         ...props(),
         annotations: [
-          { id: "frame-1", name: "ログイン", granularity: "" as const, state },
+          {
+            id: "frame-1",
+            name: "ログイン",
+            granularity: "" as const,
+            interpretationInput: "input-frame-1",
+            state,
+          },
         ],
       };
     }
@@ -468,7 +489,7 @@ describe("AnnotationDetail", () => {
       // 開き直すと結果が消えることも言う。言わないと、出ていないのを作っていない印と読む。
       expect(hint).toHaveTextContent(/画面を開いているあいだしか持たない/);
       expect(hint).toHaveTextContent(
-        /開き直したり保存したりすると、ここには出なくなります/,
+        /開き直したり、絵を変えて保存したりすると、ここには出なくなります/,
       );
       expect(hint).toHaveTextContent(/前回作ったものの更新を候補にした下書き/);
       expect(hint).toHaveTextContent(/押しただけでは何も作りません/);
@@ -516,6 +537,7 @@ describe("AnnotationDetail", () => {
                   {
                     id: 1,
                     at: "2026-01-01T00:00:00Z",
+                    basis: { input: "input-frame-1" },
                     granularity: "issue",
                     result: interpretation,
                   },
@@ -623,12 +645,14 @@ describe("AnnotationDetail", () => {
             id: "frame-1",
             name: "ログイン",
             granularity: "" as const,
+            interpretationInput: "input-frame-1",
             state: "uncreated" as const,
           },
           {
             id: "frame-2",
             name: "決済",
             granularity: "" as const,
+            interpretationInput: "input-frame-2",
             state: "uncreated" as const,
           },
         ],
@@ -770,6 +794,7 @@ describe("AnnotationDetail", () => {
                 {
                   id: 1,
                   at: "2026-01-01T00:00:00Z",
+                  basis: { input: "input-frame-1" },
                   granularity: "issue" as const,
                   result,
                 },
@@ -885,6 +910,7 @@ describe("AnnotationDetail", () => {
                 {
                   id: 1,
                   at: "2026-01-01T00:00:00Z",
+                  basis: { input: "input-frame-1" },
                   granularity: "epic" as const,
                   result,
                 },
@@ -976,6 +1002,7 @@ describe("AnnotationDetail", () => {
             id: "frame-1",
             name: "ログイン",
             granularity: "" as const,
+            interpretationInput: "input-frame-1",
             state: "created" as const,
           },
         ],
@@ -988,6 +1015,7 @@ describe("AnnotationDetail", () => {
                 {
                   id: 1,
                   at: "2026-01-01T00:00:00Z",
+                  basis: { input: "input-frame-1" },
                   granularity: "" as const,
                   result,
                   created: creation?.status === "done" ? [items] : undefined,
@@ -1158,6 +1186,7 @@ describe("AnnotationDetail", () => {
                 {
                   id: 1,
                   at: "2026-01-01T00:00:00Z",
+                  basis: { input: "input-frame-1" },
                   granularity: "issue" as const,
                   result,
                 },
