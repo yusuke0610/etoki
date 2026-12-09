@@ -1,4 +1,5 @@
 import type { AnnotationStatus, Granularity, ItemKind, SyncState } from "../../api/types";
+import type { AnnotationMeta } from "../../excalidraw/annotation";
 import { DIAGRAM_KIND_LABELS } from "../diagram/diagramLabels";
 
 /**
@@ -98,11 +99,45 @@ export function numberedLabel(index: number): string {
 /**
  * 注釈 ID から見出しを引ける対応。
  *
- * 「選択中のフレーム」欄と「状態」欄で同じ注釈に同じ見出しを出すために作る。
- * 片方だけ名前、もう片方だけ番号になると、同じものが 2 つに見える。
+ * 「選択中のフレーム」欄と「状態」欄、キャンバスの印の札で同じ注釈に同じ見出しを
+ * 出すために作る。片方だけ名前、もう片方だけ番号になると、同じものが 2 つに見える。
+ *
+ * **名前はキャンバスの値を優先する**（`names`、#517）。詳細の名前欄が書くのは
+ * キャンバスなので、保存済みの名前を出すと、付けた名前が保存するまでカードに
+ * 出ない。キャンバスに無い注釈は保存済みの名前を使う。**番号は保存済みの一覧の
+ * 位置のまま**（ADR 0022）。
  */
-export function annotationLabels(annotations: AnnotationStatus[]): Map<string, string> {
-  return new Map(annotations.map((a, i) => [a.id, annotationLabel(a.name, i)]));
+export function annotationLabels(
+  annotations: AnnotationStatus[],
+  names: Record<string, string> | null = null,
+): Map<string, string> {
+  return new Map(
+    annotations.map((a, i) => [a.id, annotationLabel(names?.[a.id] ?? a.name, i)]),
+  );
+}
+
+/**
+ * キャンバスの印の札に出す見出し（#517）。規則は `annotationLabels` と同じ。
+ *
+ * **注釈の一覧が壊れていても投げない。** 札の見出しは `BoardPage` の描画の中で
+ * 引く（印は右のパネルの境界の外にある）。投げると画面ごと落ち、保存していない
+ * ブレストが消える（ADR 0027、`railBadgesOf` と同じ）。壊れた要素は飛ばすが、
+ * 番号は一覧の位置のまま振る。壊れていること自体は、注釈のパネルが自分の境界の
+ * 中で出す。
+ */
+export function markLabels(
+  annotations: readonly AnnotationStatus[],
+  names: Record<string, string> | null,
+): Map<string, string> {
+  const labels = new Map<string, string>();
+  if (!Array.isArray(annotations)) return labels;
+  // 契約の外の値（null など）も来うるものとして読む。
+  (annotations as readonly (Partial<AnnotationStatus> | null)[]).forEach((a, i) => {
+    if (typeof a?.id !== "string") return;
+    const saved = typeof a.name === "string" ? a.name : "";
+    labels.set(a.id, annotationLabel(names?.[a.id] ?? saved, i));
+  });
+  return labels;
 }
 
 /**
@@ -122,10 +157,16 @@ export function frameLabel(name: string): string {
  * 「指定なし」と語を変えるのは、ここが選ぶ場所ではなく、まだ選んでいないことを
  * 知らせる場所だから。**GitHub の件数は 1 件以上のときだけ添える。** 0 件を
  * 並べると、未作成のカードがどれも同じ長さの行で埋まる。
+ *
+ * **粒度と種別はキャンバスの値を優先する**（`meta`、#517）。詳細で選び直した値は
+ * キャンバスに書かれ、印の札もそれを読む。保存済みの値を出すと、保存するまで
+ * カードだけが前の値のまま残る。件数は保存済みの判定のまま。
  */
-export function annotationSummary(a: AnnotationStatus): string {
-  const granularity = a.granularity === "" ? "未指定" : GRANULARITY_LABEL[a.granularity];
-  const kind = a.kind === undefined ? "未指定" : DIAGRAM_KIND_LABELS[a.kind];
+export function annotationSummary(a: AnnotationStatus, meta?: AnnotationMeta): string {
+  const g = meta?.granularity ?? a.granularity;
+  const k = meta === undefined ? a.kind : meta.kind;
+  const granularity = g === "" ? "未指定" : GRANULARITY_LABEL[g];
+  const kind = k === undefined ? "未指定" : DIAGRAM_KIND_LABELS[k];
   const parts = [`粒度 ${granularity}`, `種別 ${kind}`];
   const created = a.items?.length ?? 0;
   if (created > 0) parts.push(`GitHub に ${created} 件`);

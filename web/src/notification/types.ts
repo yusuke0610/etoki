@@ -41,6 +41,12 @@ export type NotifyOptions = {
   duration?: number | null;
   /** 同じ key の通知は積まずに置き換える。同じ失敗の繰り返しで埋めない。 */
   key?: string;
+  /**
+   * どの画面の通知か。画面を離れるときに、その画面の通知をまとめて下げる
+   * （`dismissScope`）。**key とは別に持つ。** key は「同じ失敗を積まない」ための
+   * もので、key の無い通知（1 回きりの操作の失敗）も画面とともに下げたい（#517）。
+   */
+  scope?: string;
 };
 
 /** 画面に出ている通知 1 件。 */
@@ -53,4 +59,5 @@ export type Notification = {
   /** 自動で消えるまでのミリ秒。`null` は消さない。 */
   duration: number | null;
   key?: string;
+  scope?: string;
 };

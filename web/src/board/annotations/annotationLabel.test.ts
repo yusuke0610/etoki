@@ -6,6 +6,7 @@ import {
   annotationLabels,
   annotationSummary,
   frameLabel,
+  markLabels,
   ITEM_KIND_LABEL,
   itemKinds,
 } from "./annotationLabel";
@@ -56,6 +57,31 @@ describe("annotationLabels", () => {
 
   it("空の一覧では何も引けない", () => {
     expect(annotationLabels([]).size).toBe(0);
+  });
+});
+
+describe("markLabels", () => {
+  // カードと同じ見出しを、キャンバスの名前を優先して引く。
+  it("カードと同じ規則で、キャンバスの名前を優先する", () => {
+    const got = markLabels(
+      [status("a", "ログイン"), status("b", ""), status("c", "旧名")],
+      {
+        a: "",
+        c: "新名",
+      },
+    );
+
+    expect(got.get("a")).toBe("絵1");
+    expect(got.get("b")).toBe("絵2");
+    expect(got.get("c")).toBe("新名");
+  });
+
+  // パネルの境界の外で引くので、壊れた一覧で投げると画面ごと落ちる（ADR 0027）。
+  // 壊れた要素を飛ばしても、番号は一覧の位置のまま。
+  it("壊れた一覧でも投げず、番号は一覧の位置で振る", () => {
+    const broken = [null, status("b", "")] as unknown as AnnotationStatus[];
+    expect(markLabels(broken, null).get("b")).toBe("絵2");
+    expect(markLabels(null as unknown as AnnotationStatus[], null).size).toBe(0);
   });
 });
 

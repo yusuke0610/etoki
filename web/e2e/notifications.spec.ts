@@ -262,6 +262,31 @@ test.describe("通知", () => {
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
 
+  // #517: key を持たない通知（改名・取り込み・削除などの 1 回きりの失敗）も、
+  // 離れたボードについての文なので、一覧にも別のボードにも残さない。
+  // 切れると: 一覧と別のボードの画面に「名前を変更できませんでした」が残る。
+  test("ボードを変えたら key の無い通知も消える", async ({ page }) => {
+    const mock = twoBoards();
+    mock.renameError = {
+      status: 500,
+      body: { code: "internal", error: "internal error" },
+    };
+    await openBoardWithMock(page, mock);
+
+    await chooseFromMenu(page, "名前を変更");
+    await page.getByLabel("ボードの名前").fill("改名できない");
+    await page.getByRole("button", { name: "名前を保存" }).click();
+    await expect(page.getByRole("alert")).toContainText("名前を変更できませんでした");
+
+    // 書きかけの名前は離れると捨てるので、確認が出うる。
+    page.on("dialog", (dialog) => void dialog.accept());
+    await backToList(page);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+
+    await openBoard(page, OTHER_NAME);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+
   // 切れると: 読めたボードの画面に「シーンを読み込めませんでした。空のボードと
   // して開きます。」が残り、いま開いているボードが空で開いたように読める。
   // この通知を下げる経路は離れるときしか無い。
