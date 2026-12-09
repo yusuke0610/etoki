@@ -46,11 +46,9 @@ type errorMapping struct {
 var errorMappings = []errorMapping{
 	{usecase.ErrInvalidInput, http.StatusBadRequest, apitypes.ErrorCodeInvalidInput},
 
-	// メンバーでないボードもここに来る。区別すると、ID を総当たりして他人の
-	// ボードの存在を確かめられる（ADR 0016）。
 	{usecase.ErrBoardNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 	{usecase.ErrAnnotationNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
-	// 他人のジョブも別のボードのジョブもここに来る（ADR 0085）。
+	// 別のボードのジョブもここに来る（ADR 0085）。
 	{usecase.ErrJobNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 	{port.ErrNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 
@@ -144,8 +142,10 @@ func respondMapped(c *gin.Context, err error) bool {
 
 // hintFor は本文に載せる手掛かりを返す。
 //
-// **404 だけは err の文言を載せない。** 非メンバーのボードもここに来るので、
-// 本文の違いから存在を読み取れるようにしない（ADR 0016 / 0017）。
+// **404 だけは err の文言を載せない。** 決めたときは非メンバーのボードも
+// ここに来たので、本文の違いから存在を読み取れないようにした（ADR 0016 /
+// 0017）。所有者で絞るのをやめたあと（ADR 0124）も、載せて助かるものが無い
+// ので揃えたままにしてある。
 func hintFor(m errorMapping, err error) string {
 	if m.code == apitypes.ErrorCodeNotFound {
 		return "not found"

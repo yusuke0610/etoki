@@ -19,7 +19,7 @@
 | [0013](0013-reject-cross-site-browser-requests.md)               | ブラウザ由来の cross-site リクエストを Host と Origin で弾く                 | 採用                 |
 | [0014](0014-board-scoped-github-target.md)                       | 作成先の Projects v2 はボードごとに持ち、最初の作成で固定する                | 採用                 |
 | [0015](0015-pluggable-auth-seams.md)                             | 認証は 3 つの継ぎ目で受け、GitHub App を既定実装にする                       | 一部置き換え（0106） |
-| [0016](0016-boards-have-owners.md)                               | 単一ユーザー前提を捨て、ボードに所有者を持たせる                             | 採用                 |
+| [0016](0016-boards-have-owners.md)                               | 単一ユーザー前提を捨て、ボードに所有者を持たせる                             | 一部置き換え（0124） |
 | [0017](0017-board-sharing-and-permissions.md)                    | ボードを共有し、etoki の権限と GitHub の権限を別々に持つ                     | 一部置き換え（0107） |
 | [0018](0018-annotation-image-for-interpretation.md)              | 注釈範囲の画像はフロントで書き出し、保存済みシーンと揃ってからだけ渡す       | 採用                 |
 | [0019](0019-group-boards-by-target.md)                           | ボードは作成先でまとめて見せ、Project の表示名はスナップショットで持つ       | 採用                 |
@@ -47,7 +47,7 @@
 | [0041](0041-diagram-chat-changes-no-server-state.md)             | 図のドラフト生成はサーバーの状態を変えない（会話も持たない）                 | 採用                 |
 | [0042](0042-delete-boards-after-showing-what-remains.md)         | ボードの削除は GitHub 側に残るものを見せてから通す                           | 採用                 |
 | [0043](0043-record-run-outcome.md)                               | 途中で失敗した run は記録に残す（埋めずに「不明」を残す）                    | 採用                 |
-| [0044](0044-limit-llm-calls.md)                                  | LLM を叩く実行に上限を置く（利用者単位・プロセス内）                         | 採用                 |
+| [0044](0044-limit-llm-calls.md)                                  | LLM を叩く実行に上限を置く（利用者単位・プロセス内）                         | 一部置き換え（0124） |
 | [0045](0045-export-and-import-boards.md)                         | ボードの持ち出しと取り込みは etoki の口 1 つに寄せる                         | 採用                 |
 | [0046](0046-show-annotations-that-left-the-scene.md)             | シーンから消えた注釈は別のリストとして見せるだけにする                       | 採用                 |
 | [0047](0047-diagram-kind-as-annotation-metadata.md)              | 図の種別は注釈のメタデータに持ち、読み方の規則は実装に書かない               | 採用                 |
@@ -87,7 +87,7 @@
 | [0082](0082-logo-as-outlined-svg.md)                             | ロゴは字を輪郭にした SVG で持ち、色は絵の側に固定する                        | 置き換え済み（0084） |
 | [0083](0083-setup-hints-from-the-wiring.md)                      | 設定の案内に載せる環境変数の名前は、配線だけが持つ                           | 採用                 |
 | [0084](0084-logo-wordmark-in-ui-typeface.md)                     | ロゴは UI の書体で書いた名前の文字にし、字の色はテーマから引く               | 採用                 |
-| [0085](0085-interpretation-as-server-side-job.md)                | 解釈をリクエストから切り離し、サーバー側のジョブとして走らせる               | 採用                 |
+| [0085](0085-interpretation-as-server-side-job.md)                | 解釈をリクエストから切り離し、サーバー側のジョブとして走らせる               | 一部置き換え（0124） |
 | [0086](0086-screen-vocabulary-e-and-ekidoki.md)                  | 画面の語彙を「絵」「絵解き」に揃え、「フレーム」は Excalidraw の枠だけを指す | 採用                 |
 | [0087](0087-split-llm-call-failures-by-remedy.md)                | LLM の呼び出しの失敗は、打ち手ごとに code を分ける                           | 採用                 |
 | [0088](0088-check-project-fields-when-choosing.md)               | 作成先を選んだときに、作成に要るフィールドが揃っているかを見せる             | 採用                 |
@@ -109,3 +109,4 @@
 | [0109](0109-container-image-on-main.md)                          | イメージは linux/amd64 だけを main に入るたびに作り、GHCR に公開する         | 採用                 |
 | [0110](0110-check-public-url-and-origins-at-startup.md)          | 公開 URL と許すオリジンを起動時に検査し、外では https の公開 URL を求める    | 採用                 |
 | [0120](0120-split-images-across-save-requests.md)                | 保存で送る画像は何回かに分け、基盤の JSON でない 413 も「大きすぎる」と読む  | 採用                 |
+| [0124](0124-no-board-owners.md)                                  | ボードを所有者で絞らず、利用者ごとに分けていたものを 1 つにする              | 採用                 |

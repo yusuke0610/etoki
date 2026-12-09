@@ -259,9 +259,8 @@ export function useBoardNavigation({
    * URL に残すと、読み込み直すたびに同じ失敗を繰り返す。一覧から開こうとして
    * 失敗したときは、一覧の URL のまま残る。
    *
-   * 非メンバーにも消えたボードにも同じ `not_found` が返る（ADR 0016 / 0017）。
-   * **URL から開いたときも見せ方を変えない。** 変えると、返ってきた画面の違いから
-   * ボードの存在を確かめられる。
+   * 消えたボードには `not_found` が返る。**URL から開いたときも見せ方を
+   * 変えない。** 一覧から開いて消えていたときと、同じことが起きている。
    */
   const loadBoard = useCallback(
     async (id: string): Promise<BoardWithFiles | null> => {

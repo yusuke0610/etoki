@@ -101,19 +101,19 @@ type racingBoards struct {
 	updated chan struct{}
 }
 
-// Find は所有者も突き合わせる。実装と同じ形にしておかないと、絞り忘れを
-// フェイクが吸収してしまう（ADR 0016）。
-func (r *racingBoards) Find(_ context.Context, actor, id string) (*port.BoardAccess, error) {
+// Find は ID を突き合わせる。
+func (r *racingBoards) Find(_ context.Context, id string) (*port.Board, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.board.ID != id || actor != "" {
+	if r.board.ID != id {
 		return nil, nil
 	}
-	return &port.BoardAccess{Board: r.board}, nil
+	b := r.board
+	return &b, nil
 }
 
-func (r *racingBoards) UpdateTarget(_ context.Context, _, _ string, t port.BoardTarget) error {
+func (r *racingBoards) UpdateTarget(_ context.Context, _ string, t port.BoardTarget) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -123,7 +123,7 @@ func (r *racingBoards) UpdateTarget(_ context.Context, _, _ string, t port.Board
 }
 
 func (r *racingBoards) UpdateTargetDisplay(
-	_ context.Context, _, _ string, d port.BoardTargetDisplay,
+	_ context.Context, _ string, d port.BoardTargetDisplay,
 ) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -134,25 +134,25 @@ func (r *racingBoards) UpdateTargetDisplay(
 	return nil
 }
 
-func (r *racingBoards) Create(context.Context, port.Board, string) error { return nil }
+func (r *racingBoards) Create(context.Context, port.Board) error { return nil }
 
-func (r *racingBoards) UpdateName(context.Context, string, string, string) error { return nil }
+func (r *racingBoards) UpdateName(context.Context, string, string) error { return nil }
 
-func (r *racingBoards) UpdatePremise(context.Context, string, string, string, string) error {
+func (r *racingBoards) UpdatePremise(context.Context, string, string, string) error {
 	return nil
 }
 
-func (r *racingBoards) Delete(context.Context, string, string) error { return nil }
+func (r *racingBoards) Delete(context.Context, string) error { return nil }
 
 func (r *racingBoards) UpdateScene(
-	context.Context, string, string, port.SceneWrite, time.Time, time.Time,
+	context.Context, string, port.SceneWrite, time.Time, time.Time,
 ) ([]string, error) {
 	return nil, nil
 }
 
 func (r *racingBoards) FindWithFiles(
-	context.Context, string, string,
-) (*port.BoardAccess, []port.BoardFile, error) {
+	context.Context, string,
+) (*port.Board, []port.BoardFile, error) {
 	return nil, nil, nil
 }
 
@@ -160,11 +160,7 @@ func (r *racingBoards) FileSizes(context.Context, string) (map[string]int64, err
 	return nil, nil
 }
 
-func (r *racingBoards) List(context.Context, string) ([]port.BoardAccess, error) { return nil, nil }
-
-func (r *racingBoards) CountUnowned(context.Context) (int, error) { return 0, nil }
-
-func (r *racingBoards) ClaimUnowned(context.Context, string) (int64, error) { return 0, nil }
+func (r *racingBoards) List(context.Context) ([]port.Board, error) { return nil, nil }
 
 // racingMappings は複数の goroutine から触れる MappingRepository。
 type racingMappings struct {

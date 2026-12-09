@@ -42,14 +42,12 @@ const validLLMOutput = `{"summary":"決済まわりの課題出し。SDK 更新�
 	{"localId":"e1","kind":"epic","title":"決済まわりの整備","body":"","parentLocalId":null},
 	{"localId":"i1","kind":"issue","title":"Stripe SDK の更新","body":"","parentLocalId":"e1"}]}`
 
-// fakeBoards はメンバーの絞り方と版の照合まで真似るボードリポジトリ。
+// fakeBoards は ID での引き当てと版の照合まで真似るボードリポジトリ。
 //
 // 書き込み系が呼ばれたら数える。解釈は読むだけで何も残さない、という約束を
 // テストから確かめるため。
 type fakeBoards struct {
-	board *port.Board
-	// owner はこのボードのメンバーである操作者。既定は空文字（認証なし）。
-	owner  string
+	board  *port.Board
 	writes int
 	// display は最後に書かれた表示用スナップショット。
 	display port.BoardTargetDisplay
@@ -59,16 +57,16 @@ type fakeBoards struct {
 	saved *port.SceneWrite
 }
 
-// Find は操作者も突き合わせる。実装と同じ形にしておかないと、絞り忘れを
-// フェイクが吸収してしまう（ADR 0016）。
-func (f *fakeBoards) Find(_ context.Context, actor, id string) (*port.BoardAccess, error) {
-	if f.board == nil || f.board.ID != id || f.owner != actor {
+// Find は ID を突き合わせる。操作者では絞らない（ADR 0124）。
+func (f *fakeBoards) Find(_ context.Context, id string) (*port.Board, error) {
+	if f.board == nil || f.board.ID != id {
 		return nil, nil
 	}
-	return &port.BoardAccess{Board: *f.board}, nil
+	b := *f.board
+	return &b, nil
 }
 
-func (f *fakeBoards) Create(context.Context, port.Board, string) error {
+func (f *fakeBoards) Create(context.Context, port.Board) error {
 	f.writes++
 	return nil
 }
@@ -79,7 +77,7 @@ func (f *fakeBoards) Create(context.Context, port.Board, string) error {
 // 画像も実装と同じく、照合に通ったときだけ足して、参照から外れたものを消す
 // （ADR 0074）。返す ID は昇順。
 func (f *fakeBoards) UpdateScene(
-	_ context.Context, _, _ string, w port.SceneWrite, base, updatedAt time.Time,
+	_ context.Context, _ string, w port.SceneWrite, base, updatedAt time.Time,
 ) ([]string, error) {
 	if f.board != nil && !base.Equal(f.board.UpdatedAt) {
 		return nil, port.ErrConflict
@@ -105,11 +103,11 @@ func (f *fakeBoards) UpdateScene(
 	return slices.Sorted(maps.Keys(f.files)), nil
 }
 
-// FindWithFiles は Find と同じ絞り方で、画像も返す。
+// FindWithFiles は Find と同じ引き当て方で、画像も返す。
 func (f *fakeBoards) FindWithFiles(
-	ctx context.Context, actor, id string,
-) (*port.BoardAccess, []port.BoardFile, error) {
-	a, err := f.Find(ctx, actor, id)
+	ctx context.Context, id string,
+) (*port.Board, []port.BoardFile, error) {
+	a, err := f.Find(ctx, id)
 	if a == nil || err != nil {
 		return nil, nil, err
 	}
@@ -136,7 +134,7 @@ func (f *fakeBoards) FileSizes(_ context.Context, boardID string) (map[string]in
 
 // UpdateName は名前だけを書く。**更新時刻は動かさない。** 実装と揃えて
 // おかないと、版を進める実装に変わってもテストが素通しする（ADR 0020）。
-func (f *fakeBoards) UpdateName(_ context.Context, _, _, name string) error {
+func (f *fakeBoards) UpdateName(_ context.Context, _, name string) error {
 	f.writes++
 	if f.board != nil {
 		f.board.Name = name
@@ -144,7 +142,7 @@ func (f *fakeBoards) UpdateName(_ context.Context, _, _, name string) error {
 	return nil
 }
 
-func (f *fakeBoards) UpdateTarget(context.Context, string, string, port.BoardTarget) error {
+func (f *fakeBoards) UpdateTarget(context.Context, string, port.BoardTarget) error {
 	f.writes++
 	return nil
 }
@@ -152,7 +150,7 @@ func (f *fakeBoards) UpdateTarget(context.Context, string, string, port.BoardTar
 // UpdateTargetDisplay は表示用の 3 つだけを書く。作成先にも版にも触らない
 // （ADR 0037 / 0092）。実装と同じ形にしておかないと、触ったことをフェイクが吸収する。
 func (f *fakeBoards) UpdateTargetDisplay(
-	_ context.Context, _, _ string, d port.BoardTargetDisplay,
+	_ context.Context, _ string, d port.BoardTargetDisplay,
 ) error {
 	f.writes++
 	f.display = d
@@ -167,8 +165,8 @@ func (f *fakeBoards) UpdateTargetDisplay(
 // UpdatePremise は実装と同じく、いまの背景が base と一致するときだけ書く
 // （ADR 0093）。**更新時刻は動かさない**（ADR 0092）。素通しにすると、
 // ユースケースが基準を渡し忘れても緑のままになる。
-func (f *fakeBoards) UpdatePremise(_ context.Context, actor, id, base, premise string) error {
-	if f.board == nil || f.board.ID != id || f.owner != actor {
+func (f *fakeBoards) UpdatePremise(_ context.Context, id, base, premise string) error {
+	if f.board == nil || f.board.ID != id {
 		return port.ErrNotFound
 	}
 	if f.board.Premise != base {
@@ -179,10 +177,10 @@ func (f *fakeBoards) UpdatePremise(_ context.Context, actor, id, base, premise s
 	return nil
 }
 
-// Delete は実装と同じく操作者も突き合わせる。素通しにすると、絞り忘れを
-// フェイクが吸収する（ADR 0016）。消えたことは board を nil にして表す。
-func (f *fakeBoards) Delete(_ context.Context, actor, id string) error {
-	if f.board == nil || f.board.ID != id || f.owner != actor {
+// Delete は実装と同じく ID を突き合わせる。消えたことは board を nil に
+// して表す。
+func (f *fakeBoards) Delete(_ context.Context, id string) error {
+	if f.board == nil || f.board.ID != id {
 		return port.ErrNotFound
 	}
 	f.writes++
@@ -190,14 +188,7 @@ func (f *fakeBoards) Delete(_ context.Context, actor, id string) error {
 	return nil
 }
 
-func (f *fakeBoards) List(context.Context, string) ([]port.BoardAccess, error) { return nil, nil }
-
-func (f *fakeBoards) CountUnowned(context.Context) (int, error) { return 0, nil }
-
-func (f *fakeBoards) ClaimUnowned(context.Context, string) (int64, error) {
-	f.writes++
-	return 0, nil
-}
+func (f *fakeBoards) List(context.Context) ([]port.Board, error) { return nil, nil }
 
 // fakeLLM は決められた応答を順に返す LLMClient。
 //

@@ -93,8 +93,8 @@ paths:
 - **Host の検証は originGuard だけ。** SDK の `DisableLocalhostProtection` を
   戻さない。戻すと `ETOKI_ALLOWED_ORIGINS` で許したホストが `/mcp` だけで落ちる。
 - **認証ありの構成では Bearer で通す**（`requireBearer`、ADR 0076）。**画面の cookie
-  では通さない。** `resolveSession` が cookie から利用者を載せていても、トークンの
-  利用者で上書きする。**`/api` に Bearer を受けさせない。** 口ごとに「どちらで来たか」
+  では通さない。** `resolveSession` が cookie から利用者を載せていても、リクエストの
+  ログに載せる利用者はトークンの持ち主で上書きする。**`/api` に Bearer を受けさせない。** 口ごとに「どちらで来たか」
   の分岐が入る。
 - **OAuth の口（`/oauth/*`・`/.well-known/*`）は RFC の形で返す。** 誤りは
   `ErrorResponse` ではなく `{error, error_description}` で、`errors.go` の表も引かない

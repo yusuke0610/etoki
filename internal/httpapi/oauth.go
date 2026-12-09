@@ -459,8 +459,10 @@ func (h *handlers) requireBearer(next http.Handler) gin.HandlerFunc {
 			return
 		}
 
-		ctx := port.ContextWithUserID(c.Request.Context(), verified.UserID)
-		next.ServeHTTP(c.Writer, c.Request.WithContext(ctx))
+		// リクエストのログに載せる利用者を、トークンの持ち主で上書きする。
+		// cookie から解決した利用者が載っていても、`/mcp` を通したのはトークン。
+		c.Set(userContextKey, *owner)
+		next.ServeHTTP(c.Writer, c.Request)
 	}
 }
 

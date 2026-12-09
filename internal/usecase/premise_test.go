@@ -438,7 +438,7 @@ func newPremiseJobs(
 ) (*usecase.InterpretationJobs, *fakeBoards) {
 	t.Helper()
 
-	boards := &fakeBoards{board: newBoard(interpretScene), owner: "u1"}
+	boards := &fakeBoards{board: newBoard(interpretScene)}
 	svc := usecase.NewInterpretationService(boards, m, llm, newLimiter(), usecase.WithMaxAttempts(1))
 	return usecase.NewInterpretationJobs(svc), boards
 }
@@ -484,7 +484,7 @@ func TestJobs_PremiseIsPartOfTheKey(t *testing.T) {
 			m := &fakeMappings{}
 			jobs, boards := newPremiseJobs(t, llm, m)
 			boards.board.Premise = "最初の背景"
-			ctx := asUser(t.Context(), "u1")
+			ctx := t.Context()
 
 			first, err := jobs.Start(ctx, "board-1", "annot-1", nil)
 			if err != nil {
@@ -518,7 +518,7 @@ func TestJobs_ReadsPremiseAsOfStart(t *testing.T) {
 	llm := newGatedLLM(validLLMOutput)
 	jobs, boards := newPremiseJobs(t, llm, &fakeMappings{})
 	boards.board.Premise = "始めたときの背景"
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, err := jobs.Start(ctx, "board-1", "annot-1", nil)
 	if err != nil {
@@ -527,7 +527,7 @@ func TestJobs_ReadsPremiseAsOfStart(t *testing.T) {
 	<-llm.started
 
 	if err := usecase.NewBoardService(boards, &fakeMappings{}, usecase.NewBoardLocks()).
-		SetPremise(asUser(t.Context(), "u1"), "board-1", "始めたときの背景", "途中で書き換えた背景"); err != nil {
+		SetPremise(t.Context(), "board-1", "始めたときの背景", "途中で書き換えた背景"); err != nil {
 		t.Fatalf("SetPremise() = %v", err)
 	}
 

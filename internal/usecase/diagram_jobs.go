@@ -42,7 +42,7 @@ func NewDiagramJobs(svc *DiagramService, opts ...JobsOption) *DiagramJobs {
 // 認可と入力の検証、枠の確保までは呼び出しの中で行う。404 / 400 / 413 / 429 は
 // 始める時点で返り、ジョブにならない（ADR 0044）。
 //
-// **同じ操作者が同じ入力（種類・指示・往復・印のすべて）で生成している最中なら、
+// **同じボードで同じ入力（種類・指示・往復・印のすべて）を生成している最中なら、
 // 新しく始めず、そのジョブを返す。** どこか 1 つでも違えば別の入力で、枠に弾かれる
 // （429）。
 func (j *DiagramJobs) Start(
@@ -80,15 +80,15 @@ func (j *DiagramJobs) Get(ctx context.Context, boardID, jobID string) (DiagramJo
 	if _, err := j.svc.access(ctx, boardID); err != nil {
 		return DiagramJob{}, err
 	}
-	return j.table.get(ctx, boardID, jobID)
+	return j.table.get(boardID, jobID)
 }
 
-// List は操作者の、そのボードのジョブを始めた順に返す。結果は含めず、入力は含める。
+// List はそのボードのジョブを始めた順に返す。結果は含めず、入力は含める。
 func (j *DiagramJobs) List(ctx context.Context, boardID string) ([]DiagramJob, error) {
 	if _, err := j.svc.access(ctx, boardID); err != nil {
 		return nil, err
 	}
-	return j.table.list(ctx, boardID), nil
+	return j.table.list(boardID), nil
 }
 
 // Discard はジョブを要らないものとして捨てる。走っていれば止める。
@@ -96,5 +96,5 @@ func (j *DiagramJobs) Discard(ctx context.Context, boardID, jobID string) error 
 	if _, err := j.svc.access(ctx, boardID); err != nil {
 		return err
 	}
-	return j.table.discard(ctx, boardID, jobID)
+	return j.table.discard(boardID, jobID)
 }

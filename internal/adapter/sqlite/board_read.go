@@ -9,17 +9,13 @@ import (
 	"github.com/yusuke0610/etoki/port"
 )
 
-// Find は ID でボードを、操作者がメンバーなら引く。
-func (r *BoardRepository) Find(
-	ctx context.Context, actor, id string,
-) (*port.BoardAccess, error) {
+// Find は ID でボードを引く。
+func (r *BoardRepository) Find(ctx context.Context, id string) (*port.Board, error) {
 	row := r.db.QueryRowContext(ctx,
-		`SELECT `+boardColumns+` `+memberJoin+` WHERE b.id = ?`, actor, id)
+		`SELECT `+boardColumns+` FROM boards b WHERE b.id = ?`, id)
 
 	a, err := scanBoard(row)
 	if errors.Is(err, sql.ErrNoRows) {
-		// 「無い」と「メンバーでない」を区別しない。区別すると、ID を総当たり
-		// して他人のボードの存在を確かめられる（ADR 0016）。
 		return nil, nil
 	}
 	if err != nil {
@@ -35,8 +31,8 @@ func (r *BoardRepository) Find(
 // トランザクションの中の読み取りは同じ時点を見るので、間に保存が入っても
 // シーンが指す画像が欠けない。
 func (r *BoardRepository) FindWithFiles(
-	ctx context.Context, actor, id string,
-) (*port.BoardAccess, []port.BoardFile, error) {
+	ctx context.Context, id string,
+) (*port.Board, []port.BoardFile, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, nil, fmt.Errorf("begin find board %s: %w", id, err)
@@ -45,9 +41,8 @@ func (r *BoardRepository) FindWithFiles(
 	defer func() { _ = tx.Rollback() }()
 
 	a, err := scanBoard(tx.QueryRowContext(ctx,
-		`SELECT `+boardColumns+` `+memberJoin+` WHERE b.id = ?`, actor, id))
+		`SELECT `+boardColumns+` FROM boards b WHERE b.id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		// Find と同じく「無い」と「メンバーでない」を区別しない。
 		return nil, nil, nil
 	}
 	if err != nil {
@@ -107,16 +102,16 @@ func (r *BoardRepository) FileSizes(
 	return sizes, nil
 }
 
-// List は操作者がメンバーであるボードを更新時刻の降順で返す。
-func (r *BoardRepository) List(ctx context.Context, actor string) ([]port.BoardAccess, error) {
+// List はボードを更新時刻の降順で返す。
+func (r *BoardRepository) List(ctx context.Context) ([]port.Board, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT `+summaryColumns+` `+memberJoin+` ORDER BY b.updated_at DESC, b.id`, actor)
+		`SELECT `+summaryColumns+` FROM boards b ORDER BY b.updated_at DESC, b.id`)
 	if err != nil {
 		return nil, fmt.Errorf("list boards: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	var boards []port.BoardAccess
+	var boards []port.Board
 	for rows.Next() {
 		a, err := scanSummary(rows)
 		if err != nil {
@@ -136,44 +131,44 @@ func (r *BoardRepository) List(ctx context.Context, actor string) ([]port.BoardA
 // extra は summaryColumns の後ろに足した列の受け皿。呼び出し側が SELECT に
 // 足したぶんだけ渡す。列と受け皿の数が合わなければ Scan が落ちるので、
 // 片方だけ足したまま素通りすることはない。
-func scanSummary(s rowScanner, extra ...any) (port.BoardAccess, error) {
+func scanSummary(s rowScanner, extra ...any) (port.Board, error) {
 	var (
-		a                    port.BoardAccess
+		b                    port.Board
 		createdAt, updatedAt string
 	)
-	dest := append([]any{&a.Board.ID, &a.Board.Name,
-		&a.Board.Target.RepositoryOwner, &a.Board.Target.RepositoryName,
-		&a.Board.Target.ProjectID,
-		&a.Board.Target.ProjectNumber, &a.Board.Target.ProjectTitle,
-		&a.Board.Target.ProjectURL,
+	dest := append([]any{&b.ID, &b.Name,
+		&b.Target.RepositoryOwner, &b.Target.RepositoryName,
+		&b.Target.ProjectID,
+		&b.Target.ProjectNumber, &b.Target.ProjectTitle,
+		&b.Target.ProjectURL,
 		&createdAt, &updatedAt}, extra...)
 	if err := s.Scan(dest...); err != nil {
-		return port.BoardAccess{}, err
+		return port.Board{}, err
 	}
 
 	var err error
-	if a.Board.CreatedAt, err = parseTime(createdAt); err != nil {
-		return port.BoardAccess{}, err
+	if b.CreatedAt, err = parseTime(createdAt); err != nil {
+		return port.Board{}, err
 	}
-	if a.Board.UpdatedAt, err = parseTime(updatedAt); err != nil {
-		return port.BoardAccess{}, err
+	if b.UpdatedAt, err = parseTime(updatedAt); err != nil {
+		return port.Board{}, err
 	}
 
-	return a, nil
+	return b, nil
 }
 
 // scanBoard は boardColumns の並びを読む。シーンと背景を含む。
-func scanBoard(s rowScanner) (port.BoardAccess, error) {
-	// port.BoardAccess は scanSummary が作って返すので、その中の Scene を
+func scanBoard(s rowScanner) (port.Board, error) {
+	// port.Board は scanSummary が作って返すので、その中の Scene を
 	// 直接 Scan の受け皿にはできない。いったん受けてから詰める。
 	var scene, premise string
 
-	a, err := scanSummary(s, &scene, &premise)
+	b, err := scanSummary(s, &scene, &premise)
 	if err != nil {
-		return port.BoardAccess{}, err
+		return port.Board{}, err
 	}
-	a.Board.Scene = scene
-	a.Board.Premise = premise
+	b.Scene = scene
+	b.Premise = premise
 
-	return a, nil
+	return b, nil
 }

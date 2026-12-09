@@ -74,20 +74,16 @@ func (g *gatedLLM) callCount() int {
 	return g.calls
 }
 
-// newJobs はジョブを作る。ボードの持ち主は操作者 "u1"。
+// newJobs はジョブを作る。
 func newJobs(
 	t *testing.T, llm port.LLMClient, opts ...usecase.JobsOption,
 ) (*usecase.InterpretationJobs, *fakeBoards) {
 	t.Helper()
 
-	boards := &fakeBoards{board: newBoard(interpretScene), owner: "u1"}
+	boards := &fakeBoards{board: newBoard(interpretScene)}
 	svc := usecase.NewInterpretationService(
 		boards, &fakeMappings{}, llm, newLimiter(), usecase.WithMaxAttempts(1))
 	return usecase.NewInterpretationJobs(svc, opts...), boards
-}
-
-func asUser(ctx context.Context, id string) context.Context {
-	return port.ContextWithUserID(ctx, id)
 }
 
 // waitDone はジョブが走り終わるのを待って返す。get は Get を 1 回呼ぶ。
@@ -156,7 +152,7 @@ func TestJobs_StartReturnsWithoutWaitingForLLM(t *testing.T) {
 
 	llm := newGatedLLM(validLLMOutput)
 	jobs, _ := newJobs(t, llm)
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, err := jobs.Start(ctx, "board-1", "annot-1", nil)
 	if err != nil {
@@ -186,7 +182,7 @@ func TestJobs_KeepsRunningAfterRequestContextEnds(t *testing.T) {
 	llm := newGatedLLM(validLLMOutput)
 	jobs, _ := newJobs(t, llm)
 
-	reqCtx, cancelReq := context.WithCancel(asUser(t.Context(), "u1"))
+	reqCtx, cancelReq := context.WithCancel(t.Context())
 	job, err := jobs.Start(reqCtx, "board-1", "annot-1", nil)
 	if err != nil {
 		t.Fatalf("Start() = %v", err)
@@ -201,7 +197,7 @@ func TestJobs_KeepsRunningAfterRequestContextEnds(t *testing.T) {
 	}
 
 	close(llm.release)
-	done := waitJob(t, jobs, asUser(t.Context(), "u1"), job.ID)
+	done := waitJob(t, jobs, t.Context(), job.ID)
 	if done.Status != usecase.JobSucceeded {
 		t.Errorf("Status = %q, want succeeded", done.Status)
 	}
@@ -212,7 +208,7 @@ func TestJobs_StartAgainWhileRunningReturnsSameJob(t *testing.T) {
 
 	llm := newGatedLLM(validLLMOutput)
 	jobs, _ := newJobs(t, llm)
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	first, err := jobs.Start(ctx, "board-1", "annot-1", nil)
 	if err != nil {
@@ -238,7 +234,7 @@ func TestJobs_StartAfterFinishedMakesNewJob(t *testing.T) {
 
 	llm := &fakeLLM{responses: []string{validLLMOutput}}
 	jobs, _ := newJobs(t, llm)
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	first, err := jobs.Start(ctx, "board-1", "annot-1", nil)
 	if err != nil {
@@ -263,7 +259,7 @@ func TestJobs_OtherAnnotationHitsConcurrencyLimit(t *testing.T) {
 	boards.board.Scene = `{"type":"excalidraw","elements":[
 		{"id":"annot-1","type":"frame","customData":{"etoki":{"granularity":""}}},
 		{"id":"annot-2","type":"frame","customData":{"etoki":{"granularity":""}}}]}`
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	if _, err := jobs.Start(ctx, "board-1", "annot-1", nil); err != nil {
 		t.Fatalf("Start() = %v", err)
@@ -295,9 +291,9 @@ func TestJobs_RejectsBeforeCreatingJob(t *testing.T) {
 			// 最後の Start が通ってしまう。
 			llm := &fakeLLM{responses: []string{validLLMOutput}}
 			jobs := usecase.NewInterpretationJobs(usecase.NewInterpretationService(
-				&fakeBoards{board: newBoard(interpretScene), owner: "u1"}, &fakeMappings{}, llm,
+				&fakeBoards{board: newBoard(interpretScene)}, &fakeMappings{}, llm,
 				usecase.NewLLMLimiter(usecase.LLMLimits{RateLimit: 1}), usecase.WithMaxAttempts(1)))
-			ctx := asUser(t.Context(), "u1")
+			ctx := t.Context()
 
 			if _, err := jobs.Start(ctx, tt.boardID, tt.annotation, nil); !errors.Is(err, tt.want) {
 				t.Errorf("Start() = %v, want %v", err, tt.want)
@@ -333,7 +329,7 @@ func TestJobs_FailureKeepsReasonKind(t *testing.T) {
 			t.Parallel()
 
 			jobs, _ := newJobs(t, tt.llm)
-			ctx := asUser(t.Context(), "u1")
+			ctx := t.Context()
 
 			job, err := jobs.Start(ctx, "board-1", "annot-1", nil)
 			if err != nil {
@@ -371,11 +367,11 @@ func TestJobs_LogsEveryLLMCallFailure(t *testing.T) {
 
 			buf, logger := captureLogs()
 			svc := usecase.NewInterpretationService(
-				&fakeBoards{board: newBoard(interpretScene), owner: "u1"}, &fakeMappings{},
+				&fakeBoards{board: newBoard(interpretScene)}, &fakeMappings{},
 				&fakeLLM{err: tt.err}, newLimiter(),
 				usecase.WithMaxAttempts(1), usecase.WithLogger(logger))
 			jobs := usecase.NewInterpretationJobs(svc)
-			ctx := asUser(t.Context(), "u1")
+			ctx := t.Context()
 
 			job, err := jobs.Start(ctx, "board-1", "annot-1", nil)
 			if err != nil {
@@ -396,7 +392,7 @@ func TestJobs_GetDoesNotConsume(t *testing.T) {
 	t.Parallel()
 
 	jobs, _ := newJobs(t, &fakeLLM{responses: []string{validLLMOutput}})
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, _ := jobs.Start(ctx, "board-1", "annot-1", nil)
 	waitJob(t, jobs, ctx, job.ID)
@@ -421,7 +417,7 @@ func TestJobs_ExpiresFinishedJobsAfterRetention(t *testing.T) {
 	}
 	jobs, _ := newJobs(t, &fakeLLM{responses: []string{validLLMOutput}},
 		usecase.WithJobClock(clock), usecase.WithJobRetention(time.Hour))
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, _ := jobs.Start(ctx, "board-1", "annot-1", nil)
 	waitJob(t, jobs, ctx, job.ID)
@@ -450,7 +446,7 @@ func TestJobs_RunningJobIsNotExpired(t *testing.T) {
 	jobs, _ := newJobs(t, llm,
 		usecase.WithJobClock(func() time.Time { mu.Lock(); defer mu.Unlock(); return now }),
 		usecase.WithJobRetention(time.Hour))
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, _ := jobs.Start(ctx, "board-1", "annot-1", nil)
 	mu.Lock()
@@ -463,39 +459,12 @@ func TestJobs_RunningJobIsNotExpired(t *testing.T) {
 	close(llm.release)
 }
 
-func TestJobs_HidesJobsFromOthers(t *testing.T) {
+func TestJobs_ListIsScopedToBoard(t *testing.T) {
 	t.Parallel()
 
 	llm := newGatedLLM(validLLMOutput)
 	jobs, _ := newJobs(t, llm)
-	owner := asUser(t.Context(), "u1")
-
-	job, err := jobs.Start(owner, "board-1", "annot-1", nil)
-	if err != nil {
-		t.Fatalf("Start() = %v", err)
-	}
-
-	// u2 はボードのメンバーではない（fakeBoards は owner だけを通す）。ボード
-	// ごと見えないので、ジョブの存在も分からない。
-	other := asUser(t.Context(), "u2")
-	if _, err := jobs.Get(other, "board-1", job.ID); !errors.Is(err, usecase.ErrBoardNotFound) {
-		t.Errorf("他人の Get() = %v, want ErrBoardNotFound", err)
-	}
-	if _, err := jobs.List(other, "board-1"); !errors.Is(err, usecase.ErrBoardNotFound) {
-		t.Errorf("他人の List() = %v, want ErrBoardNotFound", err)
-	}
-	if err := jobs.Discard(other, "board-1", job.ID); !errors.Is(err, usecase.ErrBoardNotFound) {
-		t.Errorf("他人の Discard() = %v, want ErrBoardNotFound", err)
-	}
-	close(llm.release)
-}
-
-func TestJobs_ListIsScopedToBoardAndActor(t *testing.T) {
-	t.Parallel()
-
-	llm := newGatedLLM(validLLMOutput)
-	jobs, _ := newJobs(t, llm)
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, _ := jobs.Start(ctx, "board-1", "annot-1", nil)
 
@@ -514,11 +483,39 @@ func TestJobs_ListIsScopedToBoardAndActor(t *testing.T) {
 	close(llm.release)
 }
 
+// 開けるボードが 2 枚あっても、一覧に出るのはそのボードのジョブだけ。利用者で
+// 絞らなくなった（ADR 0124）ので、分けているのはボードだけになる。上の
+// テストの別ボードは引き当てられずに 404 で返るので、一覧の絞りまで届かない。
+func TestJobs_ListDoesNotMixBoards(t *testing.T) {
+	t.Parallel()
+
+	first, second := *newBoard(interpretScene), *newBoard(interpretScene)
+	second.ID = "board-2"
+	llm := newGatedLLM(validLLMOutput)
+	svc := usecase.NewInterpretationService(
+		shelf(first, second), &fakeMappings{}, llm, newLimiter(), usecase.WithMaxAttempts(1))
+	jobs := usecase.NewInterpretationJobs(svc)
+	ctx := t.Context()
+
+	if _, err := jobs.Start(ctx, "board-1", "annot-1", nil); err != nil {
+		t.Fatalf("Start() = %v", err)
+	}
+
+	list, err := jobs.List(ctx, "board-2")
+	if err != nil {
+		t.Fatalf("List(board-2) = %v", err)
+	}
+	if len(list) != 0 {
+		t.Errorf("List(board-2) = %+v, want 空（board-1 のジョブが混ざっている）", list)
+	}
+	close(llm.release)
+}
+
 func TestJobs_ListOmitsResult(t *testing.T) {
 	t.Parallel()
 
 	jobs, _ := newJobs(t, &fakeLLM{responses: []string{validLLMOutput}})
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, _ := jobs.Start(ctx, "board-1", "annot-1", nil)
 	waitJob(t, jobs, ctx, job.ID)
@@ -534,7 +531,7 @@ func TestJobs_DiscardRunningCancelsAndFreesSlot(t *testing.T) {
 
 	llm := newGatedLLM(validLLMOutput)
 	jobs, _ := newJobs(t, llm)
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, _ := jobs.Start(ctx, "board-1", "annot-1", nil)
 	<-llm.started
@@ -570,7 +567,7 @@ func TestJobs_DiscardFinishedDropsResult(t *testing.T) {
 	t.Parallel()
 
 	jobs, _ := newJobs(t, &fakeLLM{responses: []string{validLLMOutput}})
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, _ := jobs.Start(ctx, "board-1", "annot-1", nil)
 	waitJob(t, jobs, ctx, job.ID)
@@ -591,7 +588,7 @@ func TestJobs_TimeoutEndsStuckCall(t *testing.T) {
 
 	llm := newGatedLLM(validLLMOutput)
 	jobs, _ := newJobs(t, llm, usecase.WithJobTimeout(30*time.Millisecond))
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, _ := jobs.Start(ctx, "board-1", "annot-1", nil)
 	done := waitJob(t, jobs, ctx, job.ID)
@@ -608,7 +605,7 @@ func TestJobs_FreesSlotWhenFinished(t *testing.T) {
 
 	llm := &fakeLLM{responses: []string{validLLMOutput}}
 	jobs, _ := newJobs(t, llm)
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	first, _ := jobs.Start(ctx, "board-1", "annot-1", nil)
 	waitJob(t, jobs, ctx, first.ID)
@@ -638,7 +635,7 @@ func TestJobs_PanicInLLMFailsTheJobAndFreesSlot(t *testing.T) {
 	t.Parallel()
 
 	jobs, _ := newJobs(t, panicLLM{})
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, err := jobs.Start(ctx, "board-1", "annot-1", nil)
 	if err != nil {
@@ -696,7 +693,7 @@ func TestJobs_StartWhileRunningComparesSavedInput(t *testing.T) {
 
 			llm := newGatedLLM(validLLMOutput)
 			jobs, boards := newJobs(t, llm)
-			ctx := asUser(t.Context(), "u1")
+			ctx := t.Context()
 
 			first, err := jobs.Start(ctx, "board-1", "annot-1", nil)
 			if err != nil {

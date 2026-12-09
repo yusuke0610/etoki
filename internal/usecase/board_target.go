@@ -57,7 +57,7 @@ func (s *BoardService) SetTarget(ctx context.Context, id string, t port.BoardTar
 		return fmt.Errorf("%w: %s", ErrTargetLocked, id)
 	}
 
-	return s.boards.UpdateTarget(ctx, actorOf(ctx), id, t)
+	return s.boards.UpdateTarget(ctx, id, t)
 }
 
 // RefreshTargetDisplay は作成先の表示用スナップショットだけを更新する。
@@ -92,14 +92,14 @@ func (s *BoardService) RefreshTargetDisplay(
 	if err != nil {
 		return err
 	}
-	if !a.Board.Target.Selected() {
+	if !a.Target.Selected() {
 		return fmt.Errorf("%w: %s", ErrTargetNotSelected, id)
 	}
-	if a.Board.Target.ProjectID != projectID {
+	if a.Target.ProjectID != projectID {
 		return fmt.Errorf("%w: %s", ErrTargetMismatch, id)
 	}
 
-	return s.boards.UpdateTargetDisplay(ctx, actorOf(ctx), id, d)
+	return s.boards.UpdateTargetDisplay(ctx, id, d)
 }
 
 // TargetLocked はそのボードの作成先が固定済みかどうかを返す。
@@ -107,9 +107,9 @@ func (s *BoardService) RefreshTargetDisplay(
 // 判定は「run が 1 件でもあるか」。フロントは sync_runs を数えられないので、
 // 状態としてサーバーが返す必要がある。
 //
-// **所有者は見ない。呼ぶ前に Find で確かめること。** run は board_id でしか
-// 引けないので、ここで二重に絞ると、絞り忘れたときにどちらが効いているのか
-// 分からなくなる（ADR 0016）。
+// **ボードの有無は見ない。呼ぶ前に Find で確かめること。** run は board_id
+// でしか引けないので、ここで二重に引き当てると、片方を外したときにどちらが
+// 効いているのか分からなくなる。
 func (s *BoardService) TargetLocked(ctx context.Context, id string) (bool, error) {
 	runs, err := s.mappings.ListLatestRunsByBoard(ctx, id)
 	if err != nil {

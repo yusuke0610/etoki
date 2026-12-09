@@ -42,7 +42,7 @@ func (r *SessionRepository) UpsertUser(ctx context.Context, u port.User) (port.U
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// updated_at は触らない。「最後にログインした時刻」で、`etoki claim` の確認に
+	// updated_at は触らない。「最後にログインした時刻」で、`etoki revoke` の確認に
 	// 出す。
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE users SET login = ''
@@ -53,8 +53,8 @@ func (r *SessionRepository) UpsertUser(ctx context.Context, u port.User) (port.U
 	}
 
 	// login と display_name は変わりうるので毎回書く。id と created_at は
-	// 既存のものを保つ。ここで id を振り直すと、ボードの所有者（PR-C）を
-	// 見失う。
+	// 既存のものを保つ。ここで id を振り直すと、MCP の許可（ADR 0076）が
+	// 指す利用者を見失う。
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO users (id, provider, subject, login, display_name, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)
