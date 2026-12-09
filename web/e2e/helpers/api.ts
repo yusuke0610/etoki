@@ -374,6 +374,33 @@ export function breakBoards(page: Page): Promise<void> {
 }
 
 /**
+ * 保存を、etoki に届く前に断らせる（ADR 0120）。載せた先の基盤が、1 回の要求の
+ * 大きさの上限に当たったときに返す形（JSON でない 413）にする。
+ *
+ * **ここも本文を生成型で書かない**（`breakList` と同じ）。基盤の応答は契約の外に
+ * あり、`code` を持たないこと自体が入力。断るのは保存（PUT）だけで、モックの保存
+ * には届かないので `saveRequests` にも積まれない。
+ *
+ * `installApi` の**後**に呼ぶ。Playwright のルートは後勝ち。
+ */
+export async function rejectSaveBeforeEtoki(page: Page): Promise<void> {
+  await page.route(
+    (url) => /^\/api\/boards\/[^/]+\/scene$/.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== "PUT") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status: 413,
+        contentType: "text/html; charset=UTF-8",
+        body: "<html><head><title>413 Request Entity Too Large</title></head><body>Your client issued a request that was too large.</body></html>",
+      });
+    },
+  );
+}
+
+/**
  * 応答を、渡した Promise が解決するまで返さない。
  *
  * 「保存中」「作成中」は普通は一瞬で終わるので、その隙に画面を確かめられない。

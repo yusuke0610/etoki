@@ -262,3 +262,218 @@ func TestList_FailsWhenRunsCannotBeRead(t *testing.T) {
 		t.Errorf("List() = %v, want %v", err, boom)
 	}
 }
+
+// saveRunWith は結末と項目を持つ run を記録する。saveRun は結末を持たない
+// （記録していなかった頃の run と同じ）ので、途中で止まった run や届いたか
+// 分からない書き込みを置くときはこちらを使う。
+func saveRunWith(t *testing.T, mappings *fakeMappings, run port.SyncRun) {
+	t.Helper()
+
+	run.CreatedAt = baseTime
+	if _, err := mappings.SaveRun(t.Context(), run); err != nil {
+		t.Fatalf("SaveRun: %v", err)
+	}
+}
+
+// 届いたか分からない書き込みの件数を、ボードごとに一覧へ載せる（#442）。開かずに、
+// GitHub を確かめるべきボードがあると分かるようにする。
+//
+// **数え方は削除の確認と同じ**（ADR 0042 の追記）。同じボードについて、カードと
+// 削除の確認が違う数を出さないことまで見る。
+//
+//   - **キャンバスから消えた注釈のぶんも数える。** 確かめる手掛かりは消えた注釈の
+//     記録にも残っている（ADR 0046 / 0056）。シーンに残る注釈だけで数えると 1 件減る。
+//   - **あとで確定の記録が付いたものは数えない。** 解けた不確かさなので、数えると
+//     1 件増える。
+//   - **別のボードの書き込みは数えない。** board-2 にも同じ注釈 ID の書き込みを
+//     置いてある。ボードで絞らずに数えると board-1 が 1 件増える。
+func TestList_CountsUnconfirmedWritesPerBoard(t *testing.T) {
+	t.Parallel()
+
+	boards := shelf(
+		boardWithScene("board-1", threeStatesScene),
+		boardWithScene("board-2", emptyScene),
+	)
+	mappings := &fakeMappings{}
+	// シーンに残っている注釈。確定した作成と、応答を失った作成。
+	saveRunWith(t, mappings, port.SyncRun{
+		BoardID: "board-1", AnnotationID: "a-done1",
+		ContentHash: annotationHash(t, threeStatesScene, "a-done1"),
+		Outcome:     port.OutcomeIncomplete, Error: "Post ...: EOF",
+		Items: []port.SyncItem{
+			{ItemID: "PVTI_1", LocalID: "e1", Action: port.ActionCreated, Confirmed: true},
+			{LocalID: "i1", Action: port.ActionCreated},
+		},
+	})
+	// キャンバスから消えた注釈。応答を失った作成だけが残っている。
+	saveRunWith(t, mappings, port.SyncRun{
+		BoardID: "board-1", AnnotationID: "a-gone", ContentHash: "消えた注釈のハッシュ",
+		Outcome: port.OutcomeIncomplete, Error: "Post ...: EOF",
+		Items: []port.SyncItem{{LocalID: "e1", Action: port.ActionCreated}},
+	})
+	// 確定させられなかった更新のあとに、同じ item へ書けた。解けている。
+	saveRunWith(t, mappings, port.SyncRun{
+		BoardID: "board-1", AnnotationID: "a-done2", ContentHash: "前のハッシュ",
+		Outcome: port.OutcomeIncomplete, Error: "Post ...: EOF",
+		Items: []port.SyncItem{{ItemID: "PVTI_2", LocalID: "e1", Action: port.ActionUpdated}},
+	})
+	saveRunWith(t, mappings, port.SyncRun{
+		BoardID: "board-1", AnnotationID: "a-done2",
+		ContentHash: annotationHash(t, threeStatesScene, "a-done2"),
+		Outcome:     port.OutcomeComplete,
+		Items: []port.SyncItem{
+			{ItemID: "PVTI_2", LocalID: "e1", Action: port.ActionUpdated, Confirmed: true},
+		},
+	})
+	saveRunWith(t, mappings, port.SyncRun{
+		BoardID: "board-2", AnnotationID: "a-done1", ContentHash: "別のボード",
+		Outcome: port.OutcomeIncomplete, Error: "Post ...: EOF",
+		Items: []port.SyncItem{{LocalID: "e1", Action: port.ActionCreated}},
+	})
+
+	got := listBoards(t, boards, mappings)
+
+	if len(got) != 2 {
+		t.Fatalf("件数 = %d, want 2", len(got))
+	}
+	want := map[string]int{"board-1": 2, "board-2": 1}
+	svc := usecase.NewBoardService(boards, mappings, usecase.NewBoardLocks())
+	for _, e := range got {
+		id := e.Board.ID
+		if e.UnconfirmedWriteCount != want[id] {
+			t.Errorf("%s: UnconfirmedWriteCount = %d, want %d", id, e.UnconfirmedWriteCount, want[id])
+		}
+		d, err := svc.Deletion(t.Context(), id)
+		if err != nil {
+			t.Fatalf("Deletion(%s) = %v", id, err)
+		}
+		if d.UnconfirmedWriteCount != e.UnconfirmedWriteCount {
+			t.Errorf("%s: 一覧 = %d, 削除の確認 = %d。同じボードについて 2 つの数を出している",
+				id, e.UnconfirmedWriteCount, d.UnconfirmedWriteCount)
+		}
+	}
+}
+
+// **シーンが読めなくても、届いたか分からない書き込みは数える。** 出どころは
+// sync_items でシーンに依らない。3 状態の件数と一緒に諦めると、確かめるべき
+// 書き込みがあるボードで知らせが消える。
+func TestList_CountsUnconfirmedWritesEvenWhenSceneIsUnreadable(t *testing.T) {
+	t.Parallel()
+
+	boards := shelf(boardWithScene("board-broken", "{"))
+	mappings := &fakeMappings{}
+	saveRunWith(t, mappings, port.SyncRun{
+		BoardID: "board-broken", AnnotationID: "a-1", ContentHash: "ハッシュ",
+		Outcome: port.OutcomeIncomplete, Error: "Post ...: EOF",
+		Items: []port.SyncItem{
+			{LocalID: "e1", Action: port.ActionCreated},
+			{LocalID: "i1", Action: port.ActionCreated},
+		},
+	})
+
+	got := listBoards(t, boards, mappings)
+
+	if len(got) != 1 {
+		t.Fatalf("件数 = %d, want 1", len(got))
+	}
+	if got[0].Counts != nil {
+		t.Errorf("Counts = %+v, want nil（シーンは読めない）", *got[0].Counts)
+	}
+	if got[0].UnconfirmedWriteCount != 2 {
+		t.Errorf("UnconfirmedWriteCount = %d, want 2", got[0].UnconfirmedWriteCount)
+	}
+}
+
+// 前回の実行が途中で失敗した注釈を数える（#442）。届いたか分からない書き込みが
+// 0 件でも途中で止まった実行はある（draft issue は作れたが種別の設定で失敗した、
+// 項目のあいだで接続が切れた）ので、未確定の件数だけでは拾えない。
+//
+// **注釈の状態の一覧（`AnnotationStatus.lastRunOutcome`）と同じ判定にする。**
+// 見るのはシーンに残っている注釈の最新の run の結末だけ。
+//
+//   - **3 状態とは別の軸で、作成済み・変更ありの内数。** a-done1 は作成済み、
+//     a-edit1 は変更ありで、どちらも途中で止まっている。
+//   - **前の run が途中で止まっていても、最新の run が最後まで進んでいれば
+//     数えない**（a-done2）。最新を見ずに数えると 1 件増える。
+//   - **記録していなかった頃の run（結末が無い）は数えない**（a-edit2）。
+//     成功とも失敗とも言えない（ADR 0043）。
+//   - **キャンバスから消えた注釈は数えない**（a-gone）。3 状態の件数と同じ範囲。
+//   - **別のボードの run は数えない。** board-2 の a-new は途中で止まっている。
+func TestList_CountsIncompleteRuns(t *testing.T) {
+	t.Parallel()
+
+	boards := shelf(
+		boardWithScene("board-1", threeStatesScene),
+		boardWithScene("board-2", emptyScene),
+	)
+	mappings := &fakeMappings{}
+	incomplete := func(boardID, annotationID, hash string) {
+		saveRunWith(t, mappings, port.SyncRun{
+			BoardID: boardID, AnnotationID: annotationID, ContentHash: hash,
+			Outcome: port.OutcomeIncomplete, Error: "set kind: boom",
+			Items: []port.SyncItem{{
+				ItemID: "PVTI_" + annotationID, LocalID: "e1",
+				Action: port.ActionCreated, Confirmed: true,
+			}},
+		})
+	}
+	incomplete("board-1", "a-done1", annotationHash(t, threeStatesScene, "a-done1"))
+	incomplete("board-1", "a-edit1", "書き換える前のハッシュ")
+	incomplete("board-1", "a-done2", "前のハッシュ")
+	saveRunWith(t, mappings, port.SyncRun{
+		BoardID: "board-1", AnnotationID: "a-done2",
+		ContentHash: annotationHash(t, threeStatesScene, "a-done2"),
+		Outcome:     port.OutcomeComplete,
+	})
+	saveRun(t, mappings, "board-1", "a-edit2", "書き換える前のハッシュ")
+	saveRun(t, mappings, "board-1", "a-edit3", "書き換える前のハッシュ")
+	incomplete("board-1", "a-gone", "消えた注釈のハッシュ")
+	incomplete("board-2", "a-new", annotationHash(t, threeStatesScene, "a-new"))
+
+	got := listBoards(t, boards, mappings)
+
+	if len(got) != 2 {
+		t.Fatalf("件数 = %d, want 2", len(got))
+	}
+	want := map[string]usecase.AnnotationCounts{
+		"board-1": {Uncreated: 1, Created: 2, Changed: 3, Incomplete: 2},
+		// 注釈の無いボードでは、途中で止まった run があっても 0 件。
+		"board-2": {},
+	}
+	for _, e := range got {
+		if e.Counts == nil {
+			t.Errorf("%s: Counts = nil, want %+v", e.Board.ID, want[e.Board.ID])
+			continue
+		}
+		if *e.Counts != want[e.Board.ID] {
+			t.Errorf("%s: Counts = %+v, want %+v", e.Board.ID, *e.Counts, want[e.Board.ID])
+		}
+	}
+}
+
+// failingUnconfirmed は届いたか分からない書き込みを引くところで失敗する。
+type failingUnconfirmed struct {
+	fakeMappings
+	err error
+}
+
+func (f *failingUnconfirmed) ListUnconfirmedItemsByBoard(
+	context.Context, string,
+) (map[string][]port.SyncItem, error) {
+	return nil, f.err
+}
+
+// **届いたか分からない書き込みを引けないのも DB の失敗。** 一覧ごと失敗にする。
+// 0 件として続けると、確かめるべき書き込みがあるボードを「何も無い」と見せる。
+func TestList_FailsWhenUnconfirmedWritesCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	boards := shelf(boardWithScene("board-1", threeStatesScene))
+	boom := errors.New("database is locked")
+
+	_, err := usecase.NewBoardService(boards, &failingUnconfirmed{err: boom}, usecase.NewBoardLocks()).
+		List(t.Context())
+	if !errors.Is(err, boom) {
+		t.Errorf("List() = %v, want %v", err, boom)
+	}
+}

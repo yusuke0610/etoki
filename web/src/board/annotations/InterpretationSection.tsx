@@ -9,6 +9,7 @@ import type {
 import { ErrorNotice } from "../../app/ErrorNotice";
 import { GRANULARITY_LABEL, ITEM_KIND_LABEL } from "./annotationLabel";
 import { contextSummary } from "./interpretationContext";
+import { CreationResult } from "./CreationSection";
 import { DraftEditor } from "./DraftEditor";
 import {
   interpretationOrderLabel,
@@ -197,6 +198,13 @@ export function InterpretationSection({
   return (
     <div className="interpretation-result-area">
       {running && <p className="hint">絵解きしています…</p>}
+
+      {/*
+        作成と更新の結果はいちばん上（#513）。取り消せない操作の直後に読むのは
+        これで、下の案内と下書きは次に何をするかの材料。**選んでいる解釈にはよらず
+        出す。** 結果は注釈ごとに 1 つで、解釈を選び直しても起きたことは変わらない。
+      */}
+      <CreationResult state={creation} projectLink={projectLink} />
 
       {/*
         解釈の前でも詳細は開ける（粒度と種別を選ぶ場所がここなので）。何を押すと

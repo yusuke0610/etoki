@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 
+import { unconfirmedWritesNotice } from "./annotations/annotationLabel";
 import type { DeletionState } from "./useBoardManagement";
 
 type Props = {
@@ -62,7 +63,7 @@ export function DeleteConfirm({ name, deletion, onConfirm, onCancel }: Props) {
       */}
       {unconfirmed > 0 && (
         <p>
-          {`GitHub に届いたか分からない書き込みが ${unconfirmed} 件あります。`}
+          {unconfirmedWritesNotice(unconfirmed)}
           {"draft issue が作られているかもしれません。"}
           {"削除すると、それを確かめる手掛かりも消えます。"}
           {"手掛かりは注釈の詳細の記録にしかありません。"}

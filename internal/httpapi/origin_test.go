@@ -257,6 +257,127 @@ func TestOriginGuard_ConfiguredOriginDoesNotOpenOthers(t *testing.T) {
 	}
 }
 
+// 既定のポートを書いた設定も、ブラウザの Origin（既定のポートを付けない）と
+// 一致させる（#507）。揃えないと、設定したのに画面と API が全部 403 になる。
+func TestOriginGuard_ConfiguredOriginWithDefaultPortMatchesBrowser(t *testing.T) {
+	t.Parallel()
+
+	r := newGuardedRouter(t, "https://etoki.example:443")
+	rec := request(t, r, http.MethodGet, "/healthz", "etoki.example",
+		map[string]string{"Origin": "https://etoki.example"}, "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body)
+	}
+}
+
+// 既定のポートを付けた Host も、同じオリジンとして許す。オリジンは揃えて既定の
+// ポートを落とすが、Host ヘッダは :443 を付けて届くこともある。**設定がどちらの
+// 書き方でも同じに扱う。** 既定でないポートと、ほかのスキームの既定のポート
+// （https に対する :80）は別のオリジンなので通さない。
+func TestOriginGuard_AllowsHostWithDefaultPort(t *testing.T) {
+	t.Parallel()
+
+	for _, allowed := range []string{"https://etoki.example", "https://etoki.example:443"} {
+		r := newGuardedRouter(t, allowed)
+		for host, want := range map[string]int{
+			"etoki.example":      http.StatusOK,
+			"etoki.example:443":  http.StatusOK,
+			"etoki.example:8443": http.StatusForbidden,
+			"etoki.example:80":   http.StatusForbidden,
+		} {
+			if rec := request(t, r, http.MethodGet, "/healthz", host, nil, ""); rec.Code != want {
+				t.Errorf("許すオリジン %q、Host %q: status = %d, want %d", allowed, host, rec.Code, want)
+			}
+		}
+	}
+}
+
+// 設定に書かれたオリジンは、オリジンの形だけを通し、揃えて返す（#507）。
+//
+// **通す側は揃えた値まで見る。** 弾かないだけの実装（受け取ったまま返す）は
+// 揃えるはずの大文字・既定のポート・末尾の / で落ちる。**弾く側は理由の句まで
+// 見る。** 何でも弾く実装は通す側で落ちる。
+func TestParseOrigin(t *testing.T) {
+	t.Parallel()
+
+	valid := map[string]string{
+		"https://etoki.example":       "https://etoki.example",
+		"HTTPS://Etoki.Example":       "https://etoki.example",
+		"https://etoki.example/":      "https://etoki.example",
+		"https://etoki.example:443":   "https://etoki.example",
+		"http://127.0.0.1:80":         "http://127.0.0.1",
+		"http://127.0.0.1:5173":       "http://127.0.0.1:5173",
+		"https://etoki.example:8443":  "https://etoki.example:8443",
+		"https://etoki.example:65535": "https://etoki.example:65535",
+		// 既定でないポートは揃えない。https の :80 は既定ではない。
+		"https://etoki.example:80": "https://etoki.example:80",
+		"https://[::1]:443":        "https://[::1]",
+		"http://[::1]:8080":        "http://[::1]:8080",
+	}
+	for raw, want := range valid {
+		t.Run("通す/"+raw, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := httpapi.ParseOrigin(raw)
+			if err != nil {
+				t.Fatalf("ParseOrigin(%q) = %v, want %q", raw, err, want)
+			}
+			if got != want {
+				t.Errorf("ParseOrigin(%q) = %q, want %q", raw, got, want)
+			}
+		})
+	}
+
+	invalid := map[string]string{
+		"":                                  "empty",
+		" https://etoki.example":            "surrounding spaces",
+		"https://etoki.example ":            "surrounding spaces",
+		"etoki-abc.run.app":                 "must be written as scheme://host[:port]",
+		"ftp://etoki.example":               "scheme must be http or https",
+		"://etoki.example":                  "not a URL",
+		"https://":                          "must be written as scheme://host[:port]",
+		"https:etoki.example":               "must be written as scheme://host[:port]",
+		"https://etoki.example:":            "port is empty",
+		"https://etoki.example:65536":       "port is out of range",
+		"https://etoki.example:0":           "port is out of range",
+		"https://etoki.example/app":         "path is not allowed",
+		"https://etoki.example?x=1":         "query and fragment are not allowed",
+		"https://etoki.example?":            "query and fragment are not allowed",
+		"https://etoki.example#":            "query and fragment are not allowed",
+		"https://etoki.example#top":         "query and fragment are not allowed",
+		"https://user:secret@etoki.example": "credentials are not allowed",
+		// 読む前に弾く経路でも、値をそのまま載せて秘密を出さない。
+		" https://user:secret@etoki.example": "surrounding spaces",
+		// // が無いと資格情報が Opaque に入り、Redacted では伏せられない。
+		"https:user:secret@etoki.example": "must be written as scheme://host[:port]",
+		// Redacted はパスワードしか伏せない。ユーザー名に載せたトークンは出る。
+		"https://secret@etoki.example": "credentials are not allowed",
+		// スキームの検査も値を載せるので、資格情報はそれより先に弾く。
+		"ftp://secret@etoki.example": "credentials are not allowed",
+		// `/` が 1 つだと資格情報は Path に入る。User にも Opaque にも入らない。
+		"https:/secret@etoki.example": "must be written as scheme://host[:port]",
+		"ftp:/secret@etoki.example":   "must be written as scheme://host[:port]",
+	}
+	for raw, want := range invalid {
+		t.Run("弾く/"+raw, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := httpapi.ParseOrigin(raw)
+			if err == nil {
+				t.Fatalf("ParseOrigin(%q) = %q, want an error containing %q", raw, got, want)
+			}
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("ParseOrigin(%q) error = %q, want it to contain %q", raw, err, want)
+			}
+			// 設定の誤りを知らせるエラーに、秘密を載せない。
+			if strings.Contains(err.Error(), "secret") {
+				t.Errorf("ParseOrigin(%q) error = %q, leaks the credentials", raw, err)
+			}
+		})
+	}
+}
+
 // /healthz も同じ扱いにする。守る情報は無いが、経路ごとに規則が変わると
 // 「ここは素通し」が増えていく。
 func TestOriginGuard_AppliesToHealthz(t *testing.T) {

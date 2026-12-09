@@ -207,8 +207,13 @@ type fakeLLM struct {
 	responses []string
 	// usages は応答ごとに返すトークン数。空なら報告しない実装を真似る
 	// （port.Usage は埋めるかどうかが任意）。
-	usages   []port.Usage
-	err      error
+	usages []port.Usage
+	// err が非 nil なら、どの回もそれで失敗する。
+	err error
+	// errs は呼び出しごとのエラー。i 番目（0 始まり）が非 nil なら i 回目は
+	// それで失敗する。足りない回と nil の回は responses を返す。読めない出力の
+	// あとで呼び出しが落ちる、という並びを作るために使う。
+	errs     []error
 	requests []port.VisionRequest
 }
 
@@ -216,6 +221,9 @@ func (f *fakeLLM) Complete(_ context.Context, req port.VisionRequest) (port.Visi
 	f.requests = append(f.requests, req)
 	if f.err != nil {
 		return port.VisionResponse{}, f.err
+	}
+	if i := len(f.requests) - 1; i < len(f.errs) && f.errs[i] != nil {
+		return port.VisionResponse{}, f.errs[i]
 	}
 
 	i := min(len(f.requests)-1, len(f.responses)-1)

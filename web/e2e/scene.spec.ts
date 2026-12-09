@@ -2,7 +2,13 @@ import { readFile } from "node:fs/promises";
 
 import { expect, test } from "@playwright/test";
 
-import { holdCreate, holdSave, installApi, type ApiMock } from "./helpers/api";
+import {
+  holdCreate,
+  holdSave,
+  installApi,
+  rejectSaveBeforeEtoki,
+  type ApiMock,
+} from "./helpers/api";
 import { summarize } from "./helpers/boardData";
 import {
   annotationCard,
@@ -221,21 +227,21 @@ test.describe("シーンの保存", () => {
       await expect(page.getByText("未保存", { exact: true })).toBeHidden();
     }
 
-    await expect(page.getByText("他の人がこのボードを保存しました")).toBeHidden();
+    await expect(page.getByText("別のタブか端末で先に保存されました")).toBeHidden();
   });
 
   // 同じボードを 2 つのタブや端末で開いて描くのは普通に起きる。後勝ちで
   // 上書きすると、消えるのは相手の作業すべてになる（ADR 0020）。
-  test("他の人が先に保存していると、上書きせずに知らせる", async ({ page }) => {
+  test("別のタブで先に保存されていると、上書きせずに知らせる", async ({ page }) => {
     const mock = await openBoardWithMock(page, baseMock());
 
-    // こちらが開いた後に、他の人が保存した状況。版が進むので基準は古くなる。
+    // こちらが開いた後に、別のタブで保存した状況。版が進むので基準は古くなる。
     mock.details[BOARD_ID] = { ...board(), updatedAt: "2026-08-05T09:45:00Z" };
 
     await drawRectangle(page);
     await saveScene(page);
 
-    await expect(page.getByText("他の人がこのボードを保存しました")).toBeVisible();
+    await expect(page.getByText("別のタブか端末で先に保存されました")).toBeVisible();
     // 未保存のまま残す。ここが消えると、保存できたと誤解したまま閉じられる。
     await expect(page.getByText("未保存", { exact: true })).toBeVisible();
     // 相手のシーンはそのまま。上書きしていないことをモック側でも確かめる。
@@ -255,6 +261,15 @@ test.describe("シーンの保存", () => {
 
     await expect(page.locator(".conflict")).toContainText(
       "いまの内容をメニュー（≡）の「書き出し」で控えてから、開き直してください。",
+    );
+    // **控えを戻したときに何が起きるかまで言う**（#508）。戻す手段は取り込みしか
+    // 無く、取り込んだ絵は未作成から始まる。言わないと、勧めたとおりに進んで作り
+    // 直し、消せない draft issue が重複する。句ごとに見る。
+    await expect(page.locator(".conflict")).toContainText(
+      "控えを「取り込み」で戻すと、開き直した内容は置き換わり、作成済みの絵も未作成から始まります。",
+    );
+    await expect(page.locator(".conflict")).toContainText(
+      "作成し直すと GitHub の draft issue が重複します。",
     );
     // 「≡」は目で探す人のための添え書きで、読み上げには入れない。入口の名前は
     // 「メニュー」で、記号まで読むと名前と食い違う。
@@ -292,6 +307,35 @@ test.describe("シーンの保存", () => {
     ).toHaveCount(0);
     // 拒まれたのは保存だけ。描いたものはキャンバスに残り、続けて編集できる。
     await expect(page.getByText("未保存", { exact: true })).toBeVisible();
+  });
+
+  // 1 回の要求を断るのが etoki の手前（載せた先の基盤）のこともある（ADR 0120）。
+  // 基盤の 413 は JSON でなく code を持たないので、読み方を決めないと「内部
+  // エラー」と出て、何を減らせばよいかも、断ったのが etoki でないことも読めない。
+  test("etoki の手前が大きすぎるとして断ったときも、そう言って未保存のまま残す", async ({
+    page,
+  }) => {
+    const mock = await openBoardWithMock(page, baseMock());
+    await rejectSaveBeforeEtoki(page);
+    await drawRectangle(page);
+    await saveScene(page);
+
+    // 誰が断ったかと、打ち手の 2 つを句ごとに見る。通知の主文
+    // （`.notification-message`）で見る。畳んだ詳細には基盤の HTML が入っている。
+    const message = page.getByRole("alert").locator(".notification-message");
+    await expect(message).toContainText(
+      "etoki の手前（載せている基盤やプロキシ）が、1 回に送る量が大きすぎるとして断りました",
+    );
+    await expect(message).toContainText("大きな画像を小さいものに貼り替える");
+    await expect(message).toContainText("基盤の側で受けられる大きさを確かめてください");
+    await expect(message).not.toContainText("etoki の内部でエラーが起きました");
+    // 押し直しても同じ答えが返るので、再試行は出さない（ADR 0058）。
+    await expect(
+      page.getByRole("alert").getByRole("button", { name: "再試行" }),
+    ).toHaveCount(0);
+    await expect(page.getByText("未保存", { exact: true })).toBeVisible();
+    // 断ったのは手前で、モックの保存（etoki の代わり）には届いていない。
+    expect(mock.saveRequests).toHaveLength(0);
   });
 
   // 上限を導入する前に保存された(と想定する)大きいボードは、開いた時点で

@@ -115,9 +115,13 @@ export function UnconfirmedItems({
 
   return (
     <div className="unconfirmed-items">
+      {/*
+        文は文字列で持つ。JSX の地の文で折り返すと、改行が空白になって文の途中に
+        入る（#454、`web/eslint.config.js`）。
+      */}
       <p className="hint">
-        {items.length} 件は、GitHub に届いたか確認できていません。作られている
-        かもしれません。<strong>もう一度作る前に GitHub を見てください。</strong>
+        {`${items.length} 件は、GitHub に届いたか確認できていません。作られているかもしれません。`}
+        <strong>もう一度作る前に GitHub を見てください。</strong>
       </p>
       <ul className="plain-list">
         {items.map((it, i) => (
