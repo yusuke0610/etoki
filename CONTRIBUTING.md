@@ -4,7 +4,7 @@ etoki への変更は Pull Request で受ける。**ブランチを切る前に�
 
 このファイルはブランチ・コミット・PR・レビュー対応の**正本**。設計と実装の規約は
 別で、[`CLAUDE.md`](CLAUDE.md) と各ディレクトリの `CLAUDE.md`（`internal/` /
-`web/` / `api/`）にある。**書いていないことはそちらを見る。**
+`web/` / `api/` と、その下の階層）にある。**書いていないことはそちらを見る。**
 
 ## はじめに
 
@@ -173,7 +173,9 @@ UI を触ったならスクリーンショットを添える。`make test-e2e` �
 あとから辿れるのはここになる。書き方は `/pr-review` の「まとめを書く」。
 
 **PR を離れる前に、決着した指摘のうち一般化できるものを
-[`.claude/rules/`](.claude/rules/) へ還す**（[ADR 0033](docs/adr/0033-review-derived-rules.md)）。
+[`.claude/rules/`](.claude/rules/) か、1 つのディレクトリで閉じるならそのディレクトリの
+`CLAUDE.md` へ還す**（[ADR 0033](docs/adr/0033-review-derived-rules.md) /
+[0111](docs/adr/0111-split-claude-md-by-directory.md)）。
 PR ごとの指摘の件数（[`docs/review-findings.md`](docs/review-findings.md)）は、
 2026-11-25 に記録を止めた。
 

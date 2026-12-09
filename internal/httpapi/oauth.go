@@ -153,7 +153,7 @@ func (h *handlers) getAuthorizationServerMetadata(c *gin.Context) {
 // authorize は認可の要求を同意の画面へ転送する。
 //
 // **何も書かない。** 副作用を持つ GET は `/api/auth/callback` だけに留める
-// （ADR 0013、`.claude/rules/http-handlers.md`）。要求の検証も画面が
+// （ADR 0013、`internal/httpapi/CLAUDE.md`）。要求の検証も画面が
 // `/api/oauth/authorization` を叩いたときに行う。ここで検証すると、
 // Client ID Metadata Document の取得（外向きの通信）を、ログインしていない
 // 誰でも起こせることになる。

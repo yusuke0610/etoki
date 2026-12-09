@@ -37,32 +37,26 @@ React フロントエンドからなる。**1 人専用で、クラウドに載�
 **このファイルには全体に効くものだけを置く。** 領域ごとの約束はその
 ディレクトリの `CLAUDE.md` にあり、そこを触るときに読み込まれる。
 
-| 場所                               | 中身                                                                   |
-| ---------------------------------- | ---------------------------------------------------------------------- |
-| `CONTRIBUTING.md`                  | 仕様の正本・ブランチ・コミット・PR 本文・レビュー対応・マージ・CI      |
-| `.github/pull_request_template.md` | PR 本文の雛形                                                          |
-| `internal/CLAUDE.md`               | 3 状態判定のデータフロー、ボードの権限                                 |
-| `web/CLAUDE.md`                    | E2E テスト、報告にブラウザの実行結果を添える、vite / playwright の設定 |
-| `api/CLAUDE.md`                    | OpenAPI が正本、生成器のバージョン                                     |
-| `.claude/rules/`                   | レビュー由来の落とし穴と、狭い範囲でだけ要る約束（触ると読み込まれる） |
-| `.claude/rules/toolchain.md`       | ツールチェーン上の非自明な設定（消すと壊れるもの）                     |
-| `.claude/skills/rv/`               | 実装後のセルフレビュー（`/rv`）                                        |
-| `.claude/skills/mutate/`           | 守りを壊してテストが落ちるかを確かめる（`/mutate`）                    |
-| `.claude/skills/pr-review/`        | PR に付いたレビュー指摘への対応                                        |
-| `.claude/skills/pr-watch/`         | full review の枠・依頼・待ち・決着の判定（`/pr-watch`）                |
-| `.claude/skills/land/`             | マージの条件の判定、マージ順の表、マージと後続（`/land`）              |
-| `.claude/skills/sync-prs/`         | main が進んだあと、取り込みが要る PR だけを追従させる（`/sync-prs`）   |
-| `.claude/skills/triage/`           | 閉じられる issue と着手できる issue の振り分け（`/triage`）            |
-| `.claude/skills/spec/`             | 着手の前に仕様を固め、issue に書き戻す（`/spec`）                      |
-| `.claude/skills/file-issues/`      | 調べた結果を親の issue と sub-issue に積む（`/file-issues`）           |
-| `.claude/skills/security-audit/`   | 定期のセキュリティ点検（`/security-audit`）と #64 の更新               |
+| 場所                               | 中身                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------ |
+| `CONTRIBUTING.md`                  | 仕様の正本・ブランチ・コミット・PR 本文・レビュー対応・マージ・CI        |
+| `.github/pull_request_template.md` | PR 本文の雛形                                                            |
+| `internal/CLAUDE.md`               | 3 状態判定のデータフロー、保存と実行の記録、ボードの権限                 |
+| `internal/**/CLAUDE.md`            | パッケージで閉じる約束（一覧は `internal/CLAUDE.md`）                    |
+| `web/CLAUDE.md`                    | 画面をまたぐ約束、報告にブラウザの実行結果を添える、vite の設定          |
+| `web/**/CLAUDE.md`                 | 機能のディレクトリと E2E で閉じる約束（一覧は `web/CLAUDE.md`）          |
+| `api/CLAUDE.md`                    | OpenAPI が正本、生成器のバージョン                                       |
+| `.claude/rules/`                   | 複数のディレクトリやファイルの種類にまたがるテーマ（触ると読み込まれる） |
+| `.claude/skills/`                  | 手順のスキル。使いどころは各 `SKILL.md` の description                   |
 
 `CONTRIBUTING.md` だけは**ディレクトリに紐づかないので自動では読み込まれない**。
 **ブランチを切る前に読む。**
 
 **分割の判断基準は「どこを触るときに要るか」。** 片側だけを触るときにも要る
 規約（フロントとバックで一致させる定義など）は、遅延して読まれる場所に
-置かない。
+置かない。下の階層の `CLAUDE.md` を読み込むときは上の階層のものも一緒に
+読み込まれるので、**複数のディレクトリにまたがる約束は、それらに共通する上の
+階層に置く**（ADR 0111）。
 
 ## 開発コマンド
 
@@ -151,13 +145,6 @@ devShell が有効になる（`nix develop` を毎回打たなくてよい）。
 オブジェクト（`{"granularity":5}`）が載りうる。どれも「メタデータが無い」と同じ
 扱いにする。
 
-**Go 側は `customData.etoki` を `json.RawMessage` で受ける。** 構造体で直接受けると
-オブジェクト以外で `json.Unmarshal` が**シーン全体で失敗**し、要素 1 つでその
-ボードの 3 状態判定も解釈も動かなくなる。読めるかどうかは要素ごとに決める。
-**読むときも構造体へ `json.Unmarshal` しない。** `encoding/json` はキーの大文字
-小文字を無視して照合するので、TypeScript が使わないキーとして無視する `Kind` を
-Go だけが `kind` として読む。
-
 **判定対象は `testdata/annotation-rule.json` に置き、両方から読ませている。**
 `internal/domain/annotation_rule_test.go` と
 `web/src/excalidraw/annotationRule.test.ts` が同じファイルを読むので、片方の
@@ -177,10 +164,6 @@ Go だけが `kind` として読む。
 注釈の frame 自体は **Excalidraw のフレームツールで作らせる**。etoki は
 `customData` を付けるだけ。frame を自前で生成すると、境界にまたがる要素の
 帰属判定を自分で持つことになり、frame を選んだ理由が消える。
-
-**注釈にした frame を見分けさせるのも、キャンバスに重ねるだけで要素は変えない**
-（ADR 0036）。frame の `name` は解釈の入力なので、印を付けると見分けたいだけの
-操作で LLM が読むものが変わる。`name` は `content_hash` には入らない（ADR 0079）。
 
 **frame を自前生成しない線に例外は無い**（ADR 0047）。ブレストの出発点になる
 ひな形（`web/src/excalidraw/template.ts`）も**絵だけを置き、frame は作らない**。
@@ -238,7 +221,7 @@ GitHub App を設定するとログインを要求する（ADR 0015）。**ロ�
   1 本で、App のインストール経由の経路は持たない（ADR 0106）。
 
 ボードの権限は `internal/CLAUDE.md`。Gin ハンドラと MCP の入口の約束、
-Origin 検証は `.claude/rules/http-handlers.md`。
+Origin 検証は `internal/httpapi/CLAUDE.md`。
 
 ## 貢献の手順
 
@@ -273,9 +256,8 @@ Origin 検証は `.claude/rules/http-handlers.md`。
 
 ### 実装後のセルフレビュー
 
-実装が一段落したら、**コミット前に `/rv` を実行する。** スキルなので手動でも
-呼べる。実行する条件は `CONTRIBUTING.md`、手順・観点・打ち切り条件は
-`.claude/skills/rv/SKILL.md`。
+実装が一段落したら、**コミット前に `/rv` を実行する。** 実行する条件は
+`CONTRIBUTING.md`、手順・観点・打ち切り条件は `.claude/skills/rv/SKILL.md`。
 
 ### PR 作成後のレビュー対応
 
@@ -283,13 +265,6 @@ Origin 検証は `.claude/rules/http-handlers.md`。
 して初めて付き、枠は 1 時間に 1 本。**PR を作ったセッションは自分で見回らず、
 見回りのセッションに渡す**（`/pr-watch` の「受け取り口」）。枠を取り合うと依頼が
 走らずに終わる。
-
-| やること                                | スキル       |
-| --------------------------------------- | ------------ |
-| 枠・依頼・待ちを回し、決着したかを判定  | `/pr-watch`  |
-| 付いた指摘を全部決着させ、まとめを書く  | `/pr-review` |
-| マージしてよいかを確かめ、マージする    | `/land`      |
-| main が進んだあと、開いている PR を追従 | `/sync-prs`  |
 
 ## スコープ外（このリポジトリに入れない）
 
