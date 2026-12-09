@@ -302,6 +302,23 @@ func TestNew_RejectsInvalidBaseURL(t *testing.T) {
 	}
 }
 
+// http を弾くエラーも送り先の URL を載せる。ユーザー名に載せたトークンまで
+// 伏せる（url.URL.Redacted はパスワードしか伏せない）。
+func TestNew_RejectedBaseURLHidesCredentials(t *testing.T) {
+	t.Parallel()
+
+	_, err := github.New(github.Config{BaseURL: "http://secret@api.github.com", Token: testToken})
+	if err == nil {
+		t.Fatal("New() = nil, want error")
+	}
+	if !strings.Contains(err.Error(), "http is allowed only for loopback") {
+		t.Errorf("error = %q, want the http check to reject it", err)
+	}
+	if strings.Contains(err.Error(), "secret") {
+		t.Errorf("error leaks the credentials: %v", err)
+	}
+}
+
 // https は向け先を問わず、http はループバックだけを通す（ADR 0050）。この口を
 // 開けたのは手元の偽物に向けるためなので、偽物に届く形は残す。
 func TestNew_AcceptsBaseURL(t *testing.T) {

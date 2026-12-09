@@ -333,10 +333,10 @@ func TestParseOrigin(t *testing.T) {
 		"":                                  "empty",
 		" https://etoki.example":            "surrounding spaces",
 		"https://etoki.example ":            "surrounding spaces",
-		"etoki-abc.run.app":                 "scheme must be http or https",
+		"etoki-abc.run.app":                 "must be written as scheme://host[:port]",
 		"ftp://etoki.example":               "scheme must be http or https",
 		"://etoki.example":                  "not a URL",
-		"https://":                          "host is missing",
+		"https://":                          "must be written as scheme://host[:port]",
 		"https:etoki.example":               "must be written as scheme://host[:port]",
 		"https://etoki.example:":            "port is empty",
 		"https://etoki.example:65536":       "port is out of range",
@@ -351,6 +351,13 @@ func TestParseOrigin(t *testing.T) {
 		" https://user:secret@etoki.example": "surrounding spaces",
 		// // が無いと資格情報が Opaque に入り、Redacted では伏せられない。
 		"https:user:secret@etoki.example": "must be written as scheme://host[:port]",
+		// Redacted はパスワードしか伏せない。ユーザー名に載せたトークンは出る。
+		"https://secret@etoki.example": "credentials are not allowed",
+		// スキームの検査も値を載せるので、資格情報はそれより先に弾く。
+		"ftp://secret@etoki.example": "credentials are not allowed",
+		// `/` が 1 つだと資格情報は Path に入る。User にも Opaque にも入らない。
+		"https:/secret@etoki.example": "must be written as scheme://host[:port]",
+		"ftp:/secret@etoki.example":   "must be written as scheme://host[:port]",
 	}
 	for raw, want := range invalid {
 		t.Run("弾く/"+raw, func(t *testing.T) {

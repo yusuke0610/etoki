@@ -58,7 +58,9 @@ Claude Code が手元に残す transcript（`~/.claude/projects/<作業ディレ
 | 常時                       | `CLAUDE.md`                  |
 | ブランチを切る前           | `CONTRIBUTING.md`            |
 | `internal/` を触る         | `internal/CLAUDE.md`         |
+| `internal/<dir>/` を触る   | 上に加えて、その `CLAUDE.md` |
 | `web/` を触る              | `web/CLAUDE.md`              |
+| `web/<dir>/` を触る        | 上に加えて、その `CLAUDE.md` |
 | `api/` を触る              | `api/CLAUDE.md`              |
 | `paths` に当たるものを読む | `.claude/rules/*.md`         |
 | `/rv` `/pr-review`         | `.claude/skills/*/SKILL.md`  |

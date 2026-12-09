@@ -107,7 +107,7 @@ export function completeTurn(chat: DiagramChat, draft: DiagramDraft): DiagramCha
  * 生成に失敗した。**直前のドラフトは消さない。**
  *
  * 引き直しの失敗で前の結果まで消えると、やり直せば済むはずの失敗が取り返しの
- * つかないものになる（引いた解釈の履歴と同じ扱い、`web/CLAUDE.md`）。
+ * つかないものになる（引いた解釈の履歴と同じ扱い、`web/src/board/annotations/CLAUDE.md`）。
  */
 export function failTurn(chat: DiagramChat, failure: Failure): DiagramChat {
   return { ...chat, pending: null, failure };

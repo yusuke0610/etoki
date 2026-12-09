@@ -40,7 +40,7 @@ var anyMethods = []string{
 var routesOutsideContract = map[string]outsideContract{
 	mcpPath: {anyMethods, "MCP の入口（ADR 0071）。SDK が JSON-RPC で返し、画面の契約ではない"},
 	wellKnownResourcePath: {[]string{http.MethodGet}, "RFC 9728 の形で返す" +
-		"（.claude/rules/http-handlers.md の「OAuth の口は RFC の形で返す」）"},
+		"（internal/httpapi/CLAUDE.md の「OAuth の口は RFC の形で返す」）"},
 	wellKnownResourcePath + mcpPath: {[]string{http.MethodGet}, "同上（`/mcp` に向けた resource metadata）"},
 	wellKnownAuthorization:          {[]string{http.MethodGet}, "RFC 8414 の形で返す（同上）"},
 	oauthAuthorizePath:              {[]string{http.MethodGet}, "RFC 6749 の形で返す（同上）。同意の画面へ転送するだけ"},
