@@ -63,6 +63,8 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrContentHashMismatch, http.StatusConflict, apitypes.ErrorCodeContentHashMismatch},
 	"usecase.ErrPreviousItemUnknown": {
 		usecase.ErrPreviousItemUnknown, http.StatusConflict, apitypes.ErrorCodePreviousItemUnknown},
+	"usecase.ErrEditedOnGitHub": {
+		usecase.ErrEditedOnGitHub, http.StatusConflict, apitypes.ErrorCodeEditedOnGithub},
 
 	// 413 の 3 つ。**畳まない。** 「貼った画像を減らす」「会話をやり直す」
 	// 「送っているものを見直す」で打ち手が違う。
@@ -112,6 +114,8 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrInterpretationFailed, http.StatusBadGateway, apitypes.ErrorCodeInterpretationFailed},
 	"usecase.ErrCreationIncomplete": {
 		usecase.ErrCreationIncomplete, http.StatusBadGateway, apitypes.ErrorCodeCreationIncomplete},
+	"usecase.ErrDraftUnreadable": {
+		usecase.ErrDraftUnreadable, http.StatusBadGateway, apitypes.ErrorCodeGithubUnavailable},
 }
 
 // notMapped は境界の本文に出てこないので表に載せない sentinel。

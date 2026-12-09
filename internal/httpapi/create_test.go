@@ -37,6 +37,24 @@ type stubGitHub struct {
 	canWrite bool
 	// fieldsErr が非 nil なら ListProjectFields が失敗する。
 	fieldsErr error
+	// drafts は GitHub に在る draft issue のいまの内容。作成と更新で書き、
+	// ReadDraftIssue が読む（ADR 0125）。
+	drafts map[string]port.DraftIssue
+}
+
+func (s *stubGitHub) putDraft(itemID string, d port.DraftIssue) {
+	if s.drafts == nil {
+		s.drafts = make(map[string]port.DraftIssue)
+	}
+	s.drafts[itemID] = d
+}
+
+func (s *stubGitHub) ReadDraftIssue(_ context.Context, itemID string) (port.DraftIssue, error) {
+	d, ok := s.drafts[itemID]
+	if !ok {
+		return port.DraftIssue{}, fmt.Errorf("github: item %s is not a draft issue (not found)", itemID)
+	}
+	return d, nil
 }
 
 func (s *stubGitHub) CanWriteProject(context.Context, string) (bool, error) {
@@ -72,6 +90,7 @@ func (s *stubGitHub) UpdateDraftIssue(
 	if item.Title == s.failOnTitle {
 		return port.ProjectItemRef{}, errors.New("github: boom")
 	}
+	s.putDraft(itemID, item)
 	return port.ProjectItemRef{ItemID: itemID}, nil
 }
 
@@ -82,6 +101,7 @@ func (s *stubGitHub) CreateDraftIssue(
 		return port.ProjectItemRef{}, errors.New("github: boom")
 	}
 	s.seq++
+	s.putDraft("PVTI_"+string(rune('a'+s.seq-1)), item)
 	return port.ProjectItemRef{
 		ItemID:     "PVTI_" + string(rune('a'+s.seq-1)),
 		DatabaseID: int64(500 + s.seq),
@@ -652,6 +672,124 @@ func TestCreateItems_RejectsUnknownPreviousItem(t *testing.T) {
 	}
 	if run != nil {
 		t.Errorf("止めたのに run が記録されている: %+v", run)
+	}
+}
+
+// GitHub で直された draft issue は、確かめずに上書きしない（ADR 0125）。409 の
+// 本文に直された項目のいまの内容が載り、その版を送り返せば上書きできる。
+func TestCreateItems_StopsWhenEditedOnGitHub(t *testing.T) {
+	t.Parallel()
+
+	gh := &stubGitHub{}
+	r, mappings := newCreateRouter(t, gh)
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+	hash := currentHash(t, r, id)
+
+	if rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash)); rec.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", rec.Code, rec.Body)
+	}
+	// 作った issue（2 件目）を GitHub で直す。
+	gh.putDraft("PVTI_b", port.DraftIssue{Title: "Stripe SDK の更新", Body: "受け入れ条件を足した"})
+
+	update := func(overwriteVersion string) *httptest.ResponseRecorder {
+		t.Helper()
+		body := createBody(hash)
+		items, _ := body["items"].([]map[string]any)
+		items[0]["previousItemId"] = "PVTI_a"
+		items[1]["previousItemId"] = "PVTI_b"
+		items[1]["body"] = "etoki が書き直した本文"
+		if overwriteVersion != "" {
+			items[1]["overwriteVersion"] = overwriteVersion
+		}
+		return do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	}
+
+	rec := update("")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409 (%s)", rec.Code, rec.Body)
+	}
+	conflict := decode[apitypes.CreationConflict](t, rec)
+	if conflict.Code != apitypes.ErrorCodeEditedOnGithub {
+		t.Errorf("code = %q, want %q", conflict.Code, apitypes.ErrorCodeEditedOnGithub)
+	}
+	if len(conflict.EditedItems) != 1 {
+		t.Fatalf("editedItems = %+v, want 直された 1 件", conflict.EditedItems)
+	}
+	edited := conflict.EditedItems[0]
+	if edited.ItemID != "PVTI_b" || edited.Title != "Stripe SDK の更新" || edited.Body != "受け入れ条件を足した" {
+		t.Errorf("editedItems[0] = %+v, want GitHub のいまの内容", edited)
+	}
+	if edited.Version == "" {
+		t.Error("version が空。上書きを選んで送り返す値が無い")
+	}
+	// 止めたら書かない。直された内容が残っている。
+	if got := gh.drafts["PVTI_b"].Body; got != "受け入れ条件を足した" {
+		t.Errorf("GitHub の本文 = %q, want 直された内容のまま", got)
+	}
+	runs, err := mappings.ListRunsByAnnotation(t.Context(), id, "annot-1", 10)
+	if err != nil {
+		t.Fatalf("ListRunsByAnnotation: %v", err)
+	}
+	if len(runs) != 1 {
+		t.Errorf("run の数 = %d, want 1（止めた回は記録しない）", len(runs))
+	}
+
+	// 見せた版を送り返すと上書きする。
+	rec = update(edited.Version)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("上書きを選んだ送り直し: %d %s", rec.Code, rec.Body)
+	}
+	if got := gh.drafts["PVTI_b"].Body; got != "etoki が書き直した本文" {
+		t.Errorf("GitHub の本文 = %q, want 送った内容で上書き", got)
+	}
+}
+
+// 書き換える前に読めなければ、何も書かずに 502 で返す。何も書いていないので
+// creation_incomplete ではない。
+func TestCreateItems_DraftUnreadableIsBadGateway(t *testing.T) {
+	t.Parallel()
+
+	gh := &stubGitHub{}
+	r, mappings := newCreateRouter(t, gh)
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+	hash := currentHash(t, r, id)
+
+	if rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash)); rec.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", rec.Code, rec.Body)
+	}
+	// GitHub で本物の issue に変えられ、draft issue として読めない。
+	delete(gh.drafts, "PVTI_a")
+
+	body := createBody(hash)
+	items, _ := body["items"].([]map[string]any)
+	items[0]["previousItemId"] = "PVTI_a"
+	seq := gh.seq
+
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502 (%s)", rec.Code, rec.Body)
+	}
+	got := decode[apitypes.ErrorResponse](t, rec)
+	if got.Code != apitypes.ErrorCodeGithubUnavailable {
+		t.Errorf("code = %q, want %q", got.Code, apitypes.ErrorCodeGithubUnavailable)
+	}
+	// GitHub の手掛かりは本文に残す（ADR 0034）。
+	if !strings.Contains(got.Error, "not a draft issue") {
+		t.Errorf("error = %q, want GitHub の手掛かりを含む", got.Error)
+	}
+	if gh.seq != seq {
+		t.Errorf("読めなかったのに作っている: %d 件", gh.seq-seq)
+	}
+	runs, err := mappings.ListRunsByAnnotation(t.Context(), id, "annot-1", 10)
+	if err != nil {
+		t.Fatalf("ListRunsByAnnotation: %v", err)
+	}
+	if len(runs) != 1 {
+		t.Errorf("run の数 = %d, want 1", len(runs))
 	}
 }
 

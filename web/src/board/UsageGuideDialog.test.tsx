@@ -75,6 +75,14 @@ describe("UsageGuideBody", () => {
       true,
     );
     expect(steps.some((s) => s.includes("GitHub に作成する"))).toBe(true);
+    // 書き換えるときはボタンの語が変わる（ADR 0125）。
+    expect(
+      steps.some(
+        (s) =>
+          s.includes("「GitHub で更新する」") &&
+          s.includes("上書きするかを選ぶまで送りません"),
+      ),
+    ).toBe(true);
     // 一覧に出るのは保存済みの絵だけ（#415 のレビュー）。保存を言わないと、
     // 絵にした直後に一覧を探しても見つからない。
     expect(steps.some((s) => s.includes("「保存」") && s.includes("一覧に出ます"))).toBe(

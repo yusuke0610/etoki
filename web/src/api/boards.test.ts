@@ -104,3 +104,42 @@ describe("契約どおりの失敗", () => {
     expect(e.message).toBe("etoki: board scene is too large");
   });
 });
+
+describe("GitHub で直されていた 409（ADR 0125）", () => {
+  const item = { itemId: "PVTI_b", title: "題", body: "直した本文", version: "v1" };
+
+  it("直された項目のいまの内容を読む", async () => {
+    respond(
+      409,
+      JSON.stringify({ code: "edited_on_github", error: "edited", editedItems: [item] }),
+      "application/json",
+    );
+    const e = await failureOf();
+    expect(e.code).toBe("edited_on_github");
+    expect(e.editedItems).toEqual([item]);
+  });
+
+  // 1 件でも形が違えば全部捨てる。一部だけ拾うと、差分を見せる項目と止まった
+  // 項目が食い違う。
+  it("形の違う項目が混ざっていれば読まない", async () => {
+    respond(
+      409,
+      JSON.stringify({
+        code: "edited_on_github",
+        error: "edited",
+        editedItems: [item, { itemId: "PVTI_c", title: "題", body: 1, version: "v2" }],
+      }),
+      "application/json",
+    );
+    expect((await failureOf()).editedItems).toEqual([]);
+  });
+
+  it("載っていなければ空", async () => {
+    respond(
+      409,
+      JSON.stringify({ code: "scene_conflict", error: "c" }),
+      "application/json",
+    );
+    expect((await failureOf()).editedItems).toEqual([]);
+  });
+});

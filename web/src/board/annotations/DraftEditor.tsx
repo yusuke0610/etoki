@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import type {
+  EditedDraftIssue,
   Granularity,
   Interpretation,
   InterpretedItem,
@@ -12,7 +13,7 @@ import { ITEM_KIND_LABEL, itemKinds } from "./annotationLabel";
 import { createControlOf } from "./CreationSection";
 import { DetailBand, type InterpretControl } from "./DetailBand";
 import { groupByEpic } from "./interpretation";
-import { creationNotice, leftBehindParentNote } from "./itemSummary";
+import { createButtonLabel, creationNotice, leftBehindParentNote } from "./itemSummary";
 import { ItemLink } from "./panelParts";
 import {
   blockingReasons,
@@ -22,15 +23,20 @@ import {
   draftEdited,
   leftBehindItemIds,
   markCreated,
+  markEditedOnGitHub,
   orphanedLocalIds,
+  pendingGitHubEdit,
   renamedEpics,
   selectedActions,
   setBody,
   setKind,
+  setOverwrite,
   setTitle,
   setUpdatesPrevious,
+  targetItemIdOf,
   toggleItem,
 } from "./interpretationDraft";
+import { UpdateDiff } from "./UpdateDiff";
 import type { CreationState } from "./panelShared";
 import type { ProjectLink } from "../target/projectLink";
 
@@ -97,7 +103,10 @@ export function DraftEditor({
   // ときに、作成済みの項目が全部選ばれた状態に戻ると押し直しで重複する
   // （ADR 0052）。
   const [draft, setDraft] = useState(() =>
-    created.reduce(markCreated, createDraft(result)),
+    markEditedOnGitHub(
+      created.reduce(markCreated, createDraft(result)),
+      editedOnGitHubOf(creation) ?? [],
+    ),
   );
   // 下書きに反映した作成の回数。**増えたぶんだけを反映する。** 前に作った
   // 項目を選び直していたのに、今回の作成に載らなかったものまで外すと、選んだ
@@ -108,6 +117,17 @@ export function DraftEditor({
     // ボタンが押せてしまう。
     setAppliedCreations(created.length);
     setDraft((d) => created.slice(appliedCreations).reduce(markCreated, d));
+  }
+
+  // GitHub で直されていると止まったら、その内容を項目に載せる（ADR 0125）。
+  // **届いた 409 ごとに 1 回だけ反映する。** 描くたびに載せ直す必要は無く、
+  // 応答が変わったときだけ見る。載せ直しても、版が同じ項目は選んだ上書きを
+  // 残す（`markEditedOnGitHub`）。描画中に揃えるのは作成の反映と同じ理由。
+  const edited409 = editedOnGitHubOf(creation);
+  const [appliedEdited, setAppliedEdited] = useState(edited409);
+  if (edited409 !== appliedEdited) {
+    setAppliedEdited(edited409);
+    if (edited409 !== undefined) setDraft((d) => markEditedOnGitHub(d, edited409));
   }
 
   // 手直ししたか（#432）。比べる相手は絵解いた答えそのもの。
@@ -166,6 +186,33 @@ export function DraftEditor({
   // 読み上げの名前に使う番号。絵解いた時点で振ってあり、手直しでは変えない。
   const ordinals = new Map(draft.items.map((d) => [d.item.localId, d.ordinal]));
 
+  const draftOf = new Map(draft.items.map((d) => [d.item.localId, d]));
+
+  // 書き換える項目の差分（ADR 0125）。作るだけの項目には比べる相手が無い。
+  // **送り終えて選択を外した項目には出さない。** 選び直すまで何も送らない。
+  // 比べる相手は前回 etoki が書いた内容（畳み込みの控え）。
+  const updateDiffOf = (item: InterpretedItem): ReactNode => {
+    const d = draftOf.get(item.localId);
+    const target = d && targetItemIdOf(d);
+    if (!d || target === undefined) return null;
+    if (d.createdItemId && !d.selected) return null;
+    return (
+      <UpdateDiff
+        annotationId={annotationId}
+        ordinal={d.ordinal}
+        item={item}
+        written={previous.find((it) => it.itemId === target)}
+        githubEdit={pendingGitHubEdit(d)}
+        overwrite={d.overwrite ?? false}
+        selected={d.selected}
+        frozen={frozen}
+        onOverwrite={(overwrite) =>
+          setDraft((x) => setOverwrite(x, item.localId, overwrite))
+        }
+      />
+    );
+  };
+
   const fields = (item: InterpretedItem) => (
     <DraftItemFields
       item={item}
@@ -187,6 +234,7 @@ export function DraftEditor({
       onUpdatesPrevious={(updates) =>
         setDraft((d) => setUpdatesPrevious(d, item.localId, updates))
       }
+      updateDiff={updateDiffOf(item)}
     />
   );
 
@@ -197,11 +245,8 @@ export function DraftEditor({
   // 押せるときに帯に出す文。**取り消せないことと作る先を、押す直前に言う。**
   // 作るものと書き換えるものは分けて数える（#289）。ボタンは主となる操作の緑で、
   // 赤にしない（#203）。
-  const notice = creationNotice(
-    selectedActions(draft),
-    targetLabel ?? "作成先",
-    leftBehindItems.length,
-  );
+  const actions = selectedActions(draft);
+  const notice = creationNotice(actions, targetLabel ?? "作成先", leftBehindItems.length);
 
   return (
     <>
@@ -250,6 +295,8 @@ export function DraftEditor({
           projectAccess,
           creationUnavailable,
           notice,
+          // 文言は送るものに合わせる（ADR 0125）。数え方は帯の文と同じ。
+          label: createButtonLabel(actions),
           onCreate: () => onCreate(buildInterpretation(draft)),
         })}
       />
@@ -282,6 +329,7 @@ function DraftItemFields({
   onTitle,
   onBody,
   onUpdatesPrevious,
+  updateDiff,
 }: {
   item: InterpretedItem;
   /** 読み上げの名前に使う番号（`DraftItem.ordinal`）。 */
@@ -346,6 +394,8 @@ function DraftItemFields({
   onTitle: (title: string) => void;
   onBody: (body: string) => void;
   onUpdatesPrevious: (updatesPrevious: boolean) => void;
+  /** 書き換える項目の差分（`UpdateDiff`、ADR 0125）。書き換えないなら null。 */
+  updateDiff: ReactNode;
 }) {
   const unconfirmedId = `draft-unconfirmed-${annotationId}-${item.localId}`;
 
@@ -480,6 +530,8 @@ function DraftItemFields({
       */}
       {orphan && <p className="hint">epic に属さない issue として作られます。</p>}
 
+      {updateDiff}
+
       <DraftItemBody ordinal={ordinal} body={item.body} frozen={frozen} onBody={onBody} />
     </div>
   );
@@ -579,4 +631,11 @@ function LeftBehind({
       {parentNote && <p className="hint">{parentNote}</p>}
     </div>
   );
+}
+
+/** 作成が GitHub で直されていると止まったなら、その項目。ほかは undefined。 */
+function editedOnGitHubOf(
+  creation: CreationState | undefined,
+): EditedDraftIssue[] | undefined {
+  return creation?.status === "error" ? creation.editedOnGitHub : undefined;
 }

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 
-import { boardsApi } from "../../api/boards";
+import { ApiError, boardsApi } from "../../api/boards";
 import { describeFailure } from "../../api/errorMessage";
 import type { Interpretation, SyncItem } from "../../api/types";
 import type { Exclusion } from "../exclusion";
@@ -119,6 +119,12 @@ export function useCreation({
             [annotationId]: {
               status: "error",
               failure: describeFailure("作成できませんでした", e),
+              // GitHub で直されていた（ADR 0125）。何も書いていないので、下書きに
+              // 載せて選び直させる。
+              editedOnGitHub:
+                e instanceof ApiError && e.code === "edited_on_github"
+                  ? e.editedItems
+                  : undefined,
             },
           }));
         }

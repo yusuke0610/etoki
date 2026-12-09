@@ -44,7 +44,8 @@ func (h *handlers) createItems(c *gin.Context) {
 	}
 
 	run, err := h.creations.Create(
-		c.Request.Context(), c.Param("id"), c.Param("annotationId"), req.ContentHash, toInterpretation(req))
+		c.Request.Context(), c.Param("id"), c.Param("annotationId"), req.ContentHash,
+		toInterpretation(req), toOverwrites(req))
 
 	// 途中まで作れた場合は run が返る。エラーだけ返すと、開発者は何も作られて
 	// いないと誤解して再実行し、重複を増やす（ADR 0009）。
@@ -81,7 +82,45 @@ func (h *handlers) failCreate(c *gin.Context, err error) {
 			slog.String("path", c.Request.URL.Path), slog.Any("error", err))
 	}
 
+	// GitHub で直されていた（ADR 0125）。**ステータスと code は表から引き**、
+	// ここで足すのは直された項目のいまの内容だけ。画面はそれで差分を見せる。
+	var edited *usecase.EditedOnGitHubError
+	if errors.As(err, &edited) {
+		if m, ok := lookupError(err); ok {
+			c.JSON(m.status, toCreationConflict(m.code, edited))
+			return
+		}
+	}
+
 	h.fail(c, err)
+}
+
+// toCreationConflict は GitHub で直されていた項目を 409 の本文に詰める。
+func toCreationConflict(code apitypes.ErrorCode, edited *usecase.EditedOnGitHubError) apitypes.CreationConflict {
+	items := make([]apitypes.EditedDraftIssue, len(edited.Items))
+	for i, it := range edited.Items {
+		items[i] = apitypes.EditedDraftIssue{
+			ItemID: it.ItemID, Title: it.Title, Body: it.Body, Version: it.Version,
+		}
+	}
+	return apitypes.CreationConflict{Code: code, Error: edited.Error(), EditedItems: items}
+}
+
+// toOverwrites は上書きを選んだ項目を集める（ADR 0125）。
+//
+// 更新先の無い項目の値は捨てる。上書きする相手が無い。
+func toOverwrites(req apitypes.Interpretation) usecase.Overwrites {
+	var out usecase.Overwrites
+	for _, it := range req.Items {
+		if it.PreviousItemID == "" || it.OverwriteVersion == "" {
+			continue
+		}
+		if out == nil {
+			out = make(usecase.Overwrites)
+		}
+		out[it.PreviousItemID] = it.OverwriteVersion
+	}
+	return out
 }
 
 // toInterpretation は境界の DTO をドメインの解釈結果に詰め替える。

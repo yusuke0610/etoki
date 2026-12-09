@@ -19,9 +19,10 @@ import type {
   BoardTargetDisplay,
   CreateBoardRequest,
   CreatedRun,
+  CreationConflict,
   DiagramJob,
+  EditedDraftIssue,
   ErrorCode,
-  ErrorResponse,
   GenerateDiagramRequest,
   Interpretation,
   InterpretationJob,
@@ -52,13 +53,41 @@ export class ApiError extends Error {
    * 扱うことになり、対応表から漏れたことに気づけない。
    */
   readonly code: string;
+  /**
+   * GitHub で直されていた項目のいまの内容（ADR 0125）。`edited_on_github` の
+   * 409 でだけ入る。読めない形なら空。
+   */
+  readonly editedItems: EditedDraftIssue[];
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    editedItems: EditedDraftIssue[] = [],
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.editedItems = editedItems;
   }
+}
+
+/**
+ * 409 の本文から、GitHub で直されていた項目を読む（ADR 0125）。
+ *
+ * **形を確かめてから読む。** 本文は契約の外から来ることもある（プロキシなど）。
+ * 1 件でも形が違えば全部捨てる。一部だけ拾うと、差分を見せる項目と止まった
+ * 項目が食い違い、選び直しても同じ 409 が返る。
+ */
+function editedItemsOf(raw: unknown): EditedDraftIssue[] {
+  if (!Array.isArray(raw)) return [];
+  const keys = ["itemId", "title", "body", "version"] as const;
+  const isEdited = (it: unknown): it is EditedDraftIssue =>
+    typeof it === "object" &&
+    it !== null &&
+    keys.every((k) => typeof (it as Record<string, unknown>)[k] === "string");
+  return raw.every(isEdited) ? raw : [];
 }
 
 /**
@@ -86,16 +115,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // 契約では必須だが、プロキシが返した応答など契約の外から来ることもある。
     // その場合はステータスから既定を決める。画面は本文を畳んだ側に出す。
     let code: string = codeOutsideContract(res.status);
+    let editedItems: EditedDraftIssue[] = [];
     try {
       // JSON でも契約の形とは限らない（`error` がオブジェクトの応答もある）。
       // 文字列のときだけ使う。キーの名前は契約から引く。
-      const parsed = JSON.parse(body) as { [K in keyof ErrorResponse]?: unknown } | null;
+      const parsed = JSON.parse(body) as
+        | {
+            [K in keyof CreationConflict]?: unknown;
+          }
+        | null;
       if (typeof parsed?.error === "string") message = parsed.error;
       if (typeof parsed?.code === "string") code = parsed.code;
+      editedItems = editedItemsOf(parsed?.editedItems);
     } catch {
       // JSON でなければ本文をそのまま使う
     }
-    throw new ApiError(res.status, code, message || res.statusText);
+    throw new ApiError(res.status, code, message || res.statusText, editedItems);
   }
 
   if (res.status === 204) {

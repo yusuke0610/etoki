@@ -150,6 +150,15 @@ type GitHubClient interface {
 	// 作った item の手掛かりを、更新した時点で埋めるため**（ADR 0057）。
 	UpdateDraftIssue(ctx context.Context, itemID string, item DraftIssue) (ProjectItemRef, error)
 
+	// ReadDraftIssue は draft issue のいまの title と body を読む（ADR 0125）。
+	//
+	// itemID は UpdateDraftIssue と同じ ProjectV2Item の ID。**読むのは書き換える
+	// 直前だけ。** GitHub で直された内容を、確かめずに上書きしないため。
+	//
+	// item が draft issue でなくなっていたら（本物の issue に変えられた、消された）、
+	// UpdateDraftIssue と同じくエラーを返す。
+	ReadDraftIssue(ctx context.Context, itemID string) (DraftIssue, error)
+
 	// SetItemFieldValue はアイテムのカスタムフィールドに値を設定する。
 	SetItemFieldValue(ctx context.Context, projectID, itemID string, v FieldValue) error
 }

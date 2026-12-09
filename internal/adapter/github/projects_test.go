@@ -341,6 +341,75 @@ func TestUpdateDraftIssue_Errors(t *testing.T) {
 	})
 }
 
+// 書き換える前に GitHub のいまの内容を読む（ADR 0125）。引き当ては更新の
+// 1 往復目と同じクエリで、書き換えない。
+func TestReadDraftIssue(t *testing.T) {
+	t.Parallel()
+
+	c, got := newClient(t,
+		`{"data":{"node":{"fullDatabaseId":"77","content":{"__typename":"DraftIssue","id":"DI_draft1",`+
+			`"title":"GitHub で直した題","body":"受け入れ条件\r\n- 決済できる"}}}}`,
+	)
+
+	draft, err := c.ReadDraftIssue(t.Context(), "PVTI_item1")
+	if err != nil {
+		t.Fatalf("ReadDraftIssue() = %v", err)
+	}
+
+	// 改行は読んだまま返す。揃えるのは比べる側（usecase）の仕事。
+	want := port.DraftIssue{Title: "GitHub で直した題", Body: "受け入れ条件\r\n- 決済できる"}
+	if draft != want {
+		t.Errorf("draft = %+v, want %+v", draft, want)
+	}
+
+	if len(*got) != 1 {
+		t.Fatalf("リクエスト数 = %d, want 1", len(*got))
+	}
+	req := (*got)[0]
+	if req.Variables["itemId"] != "PVTI_item1" {
+		t.Errorf("itemId = %v", req.Variables["itemId"])
+	}
+	if strings.Contains(req.Query, "mutation") {
+		t.Errorf("読むだけのはずが書き換えている:\n%s", req.Query)
+	}
+	if !strings.Contains(req.Query, "... on DraftIssue { id title body }") {
+		t.Errorf("draft issue の title と body を取っていない:\n%s", req.Query)
+	}
+}
+
+func TestReadDraftIssue_Errors(t *testing.T) {
+	t.Parallel()
+
+	// 書き換えられない item は読めたことにしない。読めた item と書ける item を
+	// 揃えておかないと、確かめたのに書けない、が起きる。
+	tests := map[string]string{
+		"draft issue ではない": `{"data":{"node":{"content":{"__typename":"Issue"}}}}`,
+		"item が無い":         `{"data":{"node":null}}`,
+	}
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			c, _ := newClient(t, body)
+			if _, err := c.ReadDraftIssue(t.Context(), "PVTI_item1"); err == nil {
+				t.Fatal("ReadDraftIssue() = nil, want error")
+			}
+		})
+	}
+
+	t.Run("入口で弾く", func(t *testing.T) {
+		t.Parallel()
+
+		c, got := newClient(t, `{"data":{}}`)
+		if _, err := c.ReadDraftIssue(t.Context(), ""); err == nil {
+			t.Error("item id が空なのにエラーにならない")
+		}
+		if len(*got) != 0 {
+			t.Errorf("入口で弾かずに送信している: %d 回", len(*got))
+		}
+	})
+}
+
 func TestSetItemFieldValue(t *testing.T) {
 	t.Parallel()
 

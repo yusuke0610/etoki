@@ -143,10 +143,11 @@ func (c *Client) UpdateDraftIssue(
 		return port.ProjectItemRef{}, errors.New("github: draft issue title is required")
 	}
 
-	draftID, databaseID, err := c.draftIssueContentID(ctx, itemID)
+	content, err := c.draftIssueContent(ctx, itemID)
 	if err != nil {
 		return port.ProjectItemRef{}, err
 	}
+	draftID, databaseID := content.id, content.databaseID
 
 	var resp updateDraftIssueResponse
 	vars := map[string]any{"draftIssueId": draftID, "title": item.Title, "body": item.Body}
@@ -158,16 +159,42 @@ func (c *Client) UpdateDraftIssue(
 	return port.ProjectItemRef{ItemID: itemID, DatabaseID: databaseID}, nil
 }
 
-// draftIssueContentID は ProjectV2Item の ID から DraftIssue content の ID と、
-// item の数値の識別子を引く。識別子は読めなければ 0。
+// ReadDraftIssue は draft issue のいまの title と body を読む（ADR 0125）。
+//
+// 引き当ては UpdateDraftIssue の 1 往復目と同じクエリで行う。draft issue で
+// なければ同じエラーを返すので、読めた item は書き換えられる item と一致する。
+func (c *Client) ReadDraftIssue(ctx context.Context, itemID string) (port.DraftIssue, error) {
+	if itemID == "" {
+		return port.DraftIssue{}, errors.New("github: item id is required")
+	}
+
+	content, err := c.draftIssueContent(ctx, itemID)
+	if err != nil {
+		return port.DraftIssue{}, err
+	}
+
+	return port.DraftIssue{Title: content.title, Body: content.body}, nil
+}
+
+// draftContent は ProjectV2Item から引き当てた DraftIssue の中身。
+type draftContent struct {
+	// id は DraftIssue content の ID。更新の mutation が要求する。
+	id string
+	// databaseID は item の数値の識別子。読めなければ 0。
+	databaseID int64
+	title      string
+	body       string
+}
+
+// draftIssueContent は ProjectV2Item の ID から DraftIssue の中身を引く。
 //
 // **draft issue でなければ書き換えない。** Project には本物の issue や PR も
 // 並ぶ。etoki が作った item が誰かの手で置き換わっている可能性もあるので、
 // 中身を確かめずに更新を投げると、他人の issue を書き換えうる。
-func (c *Client) draftIssueContentID(ctx context.Context, itemID string) (string, int64, error) {
+func (c *Client) draftIssueContent(ctx context.Context, itemID string) (draftContent, error) {
 	var resp itemContentResponse
 	if err := c.do(ctx, queryItemContent, map[string]any{"itemId": itemID}, &resp); err != nil {
-		return "", 0, err
+		return draftContent{}, err
 	}
 
 	content := resp.Node.Content
@@ -178,10 +205,15 @@ func (c *Client) draftIssueContentID(ctx context.Context, itemID string) (string
 		if kind == "" {
 			kind = "not found"
 		}
-		return "", 0, fmt.Errorf("github: item %s is not a draft issue (%s)", itemID, kind)
+		return draftContent{}, fmt.Errorf("github: item %s is not a draft issue (%s)", itemID, kind)
 	}
 
-	return content.ID, parseDatabaseID(resp.Node.FullDatabaseID), nil
+	return draftContent{
+		id:         content.ID,
+		databaseID: parseDatabaseID(resp.Node.FullDatabaseID),
+		title:      content.Title,
+		body:       content.Body,
+	}, nil
 }
 
 // SetItemFieldValue はアイテムのカスタムフィールドに値を設定する。
@@ -299,13 +331,17 @@ type createDraftIssueResponse struct {
 // **`... on DraftIssue` を通らなければ id は返らない。** 本物の issue や PR が
 // 紐づいた item では `__typename` だけが返り、それが「draft issue ではない」の
 // 判定材料になる。
+//
+// title と body は書き換える前の確かめ（ReadDraftIssue、ADR 0125）に使う。
+// 更新の引き当てでも同じクエリを通す。クエリを分けると、読めるのに書けない
+// item の判定が 2 つになる。
 const queryItemContent = `query($itemId: ID!) {
   node(id: $itemId) {
     ... on ProjectV2Item {
       fullDatabaseId
       content {
         __typename
-        ... on DraftIssue { id }
+        ... on DraftIssue { id title body }
       }
     }
   }
@@ -318,6 +354,8 @@ type itemContentResponse struct {
 		Content        struct {
 			Typename string `json:"__typename"`
 			ID       string `json:"id"`
+			Title    string `json:"title"`
+			Body     string `json:"body"`
 		} `json:"content"`
 	} `json:"node"`
 }

@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -69,12 +71,64 @@ var (
 	// どちらも打ち手は同じで、解釈からやり直す。
 	ErrPreviousItemUnknown = errors.New("etoki: previous item does not belong to this annotation")
 
+	// ErrEditedOnGitHub は、書き換える draft issue が前回 etoki が書いたあとに
+	// GitHub で直されていることを表す（ADR 0125）。
+	//
+	// 書き換えは前の内容を丸ごと置き換え、取り消せない。直された内容を見せずに
+	// 上書きすると、開発者は失ったあとで気づく。返すときは
+	// *EditedOnGitHubError に包み、GitHub のいまの内容を添える。
+	ErrEditedOnGitHub = errors.New("etoki: draft issue was edited on GitHub")
+
+	// ErrDraftUnreadable は、書き換える draft issue のいまの内容を読めなかったことを
+	// 表す（ADR 0125）。
+	//
+	// **読めなければ書かない。** 確かめられなかったものを、確かめたように上書き
+	// しない。本物の issue に変えられた・消された item もここに来る（書き換え
+	// られない item は読めない、`port.GitHubClient.ReadDraftIssue`）。
+	ErrDraftUnreadable = errors.New("etoki: cannot read the draft issue to update")
+
 	// ErrTargetNotSelected はボードに作成先が設定されていないことを表す。
 	//
 	// 作成先はボードごとに持つ（ADR 0014）。未選択のまま作ると、どこにも
 	// 置き場所が無い。
 	ErrTargetNotSelected = errors.New("etoki: board has no target project")
 )
+
+// EditedItem は GitHub で直されていた draft issue の、いまの内容（ADR 0125）。
+type EditedItem struct {
+	ItemID string
+	Title  string
+	Body   string
+	// Version はこの内容を指す値。上書きを選ぶなら Overwrites に入れて送り返す。
+	Version string
+}
+
+// EditedOnGitHubError は ErrEditedOnGitHub に、直されていた項目を添える。
+//
+// **読んだ内容は保存しない。** 画面が差分を見せるためだけに運ぶ。保存すると
+// 逆方向の同期（スコープ外）の入口になる。
+type EditedOnGitHubError struct {
+	Items []EditedItem
+}
+
+func (e *EditedOnGitHubError) Error() string {
+	ids := make([]string, len(e.Items))
+	for i, it := range e.Items {
+		ids[i] = it.ItemID
+	}
+	return fmt.Sprintf("%v: %s: show the diff and choose to overwrite or deselect",
+		ErrEditedOnGitHub, strings.Join(ids, ", "))
+}
+
+func (e *EditedOnGitHubError) Unwrap() error { return ErrEditedOnGitHub }
+
+// Overwrites は、GitHub で直されていた項目のうち、開発者が上書きを選んだもの
+// （ADR 0125）。キーは更新先の item ID、値はそのとき見せた内容の
+// EditedItem.Version。
+//
+// **許すのは見せた内容を消すことだけ。** 見せたあとで GitHub がまた直されれば
+// 版が合わず、もう一度止まる。
+type Overwrites map[string]string
 
 // CreationService は解釈結果から draft issue を作り、実行を記録する。
 //
@@ -141,8 +195,13 @@ func NewCreationService(
 // 途中で失敗しても、作れたところまでを run に記録してから
 // ErrCreationIncomplete を返す。GitHub 側に作られた draft issue は削除しないので、
 // 記録しないと etoki から追跡できなくなる（ADR 0009）。
+//
+// 書き換える項目が GitHub で直されていたら、何も書かずに
+// *EditedOnGitHubError を返す（ADR 0125）。overwrites で上書きを選んだ項目は、
+// そのとき見せた内容のままなら書き換える。
 func (s *CreationService) Create(
 	ctx context.Context, boardID, annotationID, contentHash string, in domain.Interpretation,
+	overwrites Overwrites,
 ) (*port.SyncRun, error) {
 	// 作成先を読んでから run を記録するまで、このボードの作成先を動かさせない。
 	// 途中で変えられると、作った先と記録が指す先がずれる（BoardLocks を参照）。
@@ -222,6 +281,13 @@ func (s *CreationService) Create(
 		return nil, err
 	}
 
+	// 書き換える前に、GitHub で直されていないかを確かめる（ADR 0125）。**書き
+	// 込みのすぐ手前に置く。** 比べてから書くまでの隙間は消せないので、せめて
+	// 短くする。フィールドの確かめ（上）より後なのも同じ理由。
+	if err := s.checkEditedOnGitHub(ctx, in, known, overwrites); err != nil {
+		return nil, err
+	}
+
 	// 記録するのは保存済みシーンのハッシュ。状態判定の基準と同じものを残さないと、
 	// 次回の 3 状態判定が噛み合わない。
 	run := port.SyncRun{
@@ -297,6 +363,86 @@ func checkPreviousItems(in domain.Interpretation, known []port.SyncItem) error {
 	}
 
 	return nil
+}
+
+// checkEditedOnGitHub は、書き換える draft issue が前回 etoki が書いたあとに
+// GitHub で直されていないかを確かめる（ADR 0125）。
+//
+// **全件を比べてから返す。** 最初の 1 件で止めると、選び直して押すたびに次の
+// 1 件で止まる。読むのは書き換える項目だけで、新しく作る項目のために GitHub を
+// 読まない。
+//
+// 比べる相手は畳み込みの控え（`sync_items` の title / body、ADR 0023）。読んだ
+// 内容は返すだけで保存しない。
+func (s *CreationService) checkEditedOnGitHub(
+	ctx context.Context, in domain.Interpretation, known []port.SyncItem, overwrites Overwrites,
+) error {
+	written := make(map[string]port.SyncItem, len(known))
+	for _, it := range known {
+		written[it.ItemID] = it
+	}
+
+	var edited []EditedItem
+	for _, item := range in.Items {
+		if item.PreviousItemID == nil {
+			continue
+		}
+		itemID := *item.PreviousItemID
+
+		current, err := s.github.ReadDraftIssue(ctx, itemID)
+		if errors.Is(err, port.ErrForbidden) {
+			// 作成先に触れない。打ち手は作成先の設定なので、フィールドの確かめと
+			// 同じく port の sentinel のまま返す。
+			return fmt.Errorf("etoki: read draft issue %s: %w", itemID, err)
+		}
+		if err != nil {
+			// 中のエラーは文言だけ残す（%v）。port の sentinel（ErrForbidden など）を
+			// 入れ子にすると、errors.go の表がどちらに写すかを並び順で決めることになる。
+			return fmt.Errorf("%w: %s (%q): %v", ErrDraftUnreadable, itemID, item.Title, err) //nolint:errorlint // 入れ子にしないため %v で文言だけ残す
+		}
+
+		last := written[itemID]
+		if sameDraft(current, port.DraftIssue{Title: last.Title, Body: last.Body}) {
+			continue
+		}
+		version := draftVersion(current)
+		if overwrites[itemID] == version {
+			continue
+		}
+		edited = append(edited, EditedItem{
+			ItemID: itemID, Title: current.Title, Body: current.Body, Version: version,
+		})
+	}
+
+	if len(edited) > 0 {
+		return &EditedOnGitHubError{Items: edited}
+	}
+	return nil
+}
+
+// sameDraft は GitHub のいまの内容が、前回 etoki が書いた内容と同じかを返す。
+//
+// **揃えるのは改行コードだけ。** GitHub の画面で開いて保存し直すと改行が CRLF に
+// なり、中身は変わっていない。行末の空白や Unicode の正規化は揃えない。人が
+// 足した空白も直した内容で、上書きして消えることに変わりはない。
+func sameDraft(a, b port.DraftIssue) bool {
+	return normalizeNewlines(a.Title) == normalizeNewlines(b.Title) &&
+		normalizeNewlines(a.Body) == normalizeNewlines(b.Body)
+}
+
+func normalizeNewlines(s string) string {
+	return strings.ReplaceAll(s, "\r\n", "\n")
+}
+
+// draftVersion は GitHub のいまの内容を指す値を作る。上書きを選んだときに
+// 送り返させ、見せた内容のままかを確かめる。
+//
+// **読んだまま（改行を揃えずに）作る。** 見せた内容と 1 文字でも違えば、別の
+// 版として扱う。区切りに NUL を挟むのは、title と body の境目をずらした別の
+// 内容が同じ値にならないようにするため。
+func draftVersion(d port.DraftIssue) string {
+	sum := sha256.Sum256([]byte(d.Title + "\x00" + d.Body))
+	return hex.EncodeToString(sum[:])
 }
 
 // applyItems は epic を先に、次に issue を作る（または書き換える）。

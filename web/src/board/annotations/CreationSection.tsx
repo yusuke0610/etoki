@@ -10,7 +10,7 @@ import type { CreationState } from "./panelShared";
 import type { ProjectLink } from "../target/projectLink";
 
 /**
- * 帯の「GitHub に作成する」を組み立てる（`DetailBand`）。
+ * 帯の作成ボタンを組み立てる（`DetailBand`）。
  *
  * 解釈が済んでいるときだけ呼ぶ。何を作るかは開発者が結果を見て決める
  * （中核思想 3）。
@@ -22,6 +22,7 @@ export function createControlOf({
   projectAccess,
   creationUnavailable,
   notice,
+  label,
   onCreate,
 }: {
   state?: CreationState;
@@ -40,6 +41,8 @@ export function createControlOf({
   creationUnavailable: string | null;
   /** 押せるときに出す、取り消せないことと作る先の文。 */
   notice: string;
+  /** ボタンの文言（`createButtonLabel`）。 */
+  label: { idle: string; running: string };
   onCreate: () => void;
 }): CreateControl {
   // **GitHub が未設定なら、権限より先にこちら。** 未設定の構成では
@@ -74,6 +77,7 @@ export function createControlOf({
     // 一時的な状態を引数に取ることになる。
     blocked: reasons.length > 0 ? reasons.join(" ") : creationBlocked,
     notice,
+    label,
     onCreate,
   };
 }

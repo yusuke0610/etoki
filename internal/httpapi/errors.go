@@ -74,6 +74,10 @@ var errorMappings = []errorMapping{
 	{usecase.ErrTargetMismatch, http.StatusConflict, apitypes.ErrorCodeTargetMismatch},
 	{usecase.ErrContentHashMismatch, http.StatusConflict, apitypes.ErrorCodeContentHashMismatch},
 	{usecase.ErrPreviousItemUnknown, http.StatusConflict, apitypes.ErrorCodePreviousItemUnknown},
+	// GitHub で直されていた（ADR 0125）。解釈からやり直す話ではなく、差分を見て
+	// 上書きするか選択を外すかを選ぶ話なので、上の 2 つに畳まない。本文には
+	// 直された項目のいまの内容が載る（create.go の failCreate）。
+	{usecase.ErrEditedOnGitHub, http.StatusConflict, apitypes.ErrorCodeEditedOnGithub},
 
 	// 既定の上限を超える本文。**scene_too_large に畳まない。** あちらは「貼った
 	// 画像を減らす」、こちらは「送っているものがそもそも想定外」で、画面が
@@ -118,6 +122,9 @@ var errorMappings = []errorMapping{
 	{usecase.ErrInterpretationFailed, http.StatusBadGateway, apitypes.ErrorCodeInterpretationFailed},
 	{usecase.ErrDiagramFailed, http.StatusBadGateway, apitypes.ErrorCodeDiagramFailed},
 	{usecase.ErrCreationIncomplete, http.StatusBadGateway, apitypes.ErrorCodeCreationIncomplete},
+	// 書き換える前に GitHub を読めなかった（ADR 0125）。何も書いていないので
+	// creation_incomplete に畳まない。
+	{usecase.ErrDraftUnreadable, http.StatusBadGateway, apitypes.ErrorCodeGithubUnavailable},
 }
 
 // lookupError は sentinel を表から引く。載っていなければ false。

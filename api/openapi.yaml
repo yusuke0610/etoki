@@ -1323,12 +1323,19 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: |
-            解釈時点と現在のシーンの contentHash が食い違うか、`previousItemId` が
-            その注釈のものではない。どちらも解釈からやり直す
+            どれも書かずに止めた。原因は `code` で分かれる。
+
+            - `content_hash_mismatch` / `previous_item_unknown` … 解釈時点と
+              現在のシーンの contentHash が食い違うか、`previousItemId` が
+              その注釈のものではない。どちらも解釈からやり直す
+            - `edited_on_github` … 書き換える draft issue が、前回 etoki が
+              書いたあとに GitHub で直されている（ADR 0125）。`editedItems` に
+              GitHub のいまの内容が載る。上書きするなら、その項目の
+              `overwriteVersion` に `version` を入れて送り直す
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/CreationConflict"
         "413":
           $ref: "#/components/responses/RequestTooLarge"
         "422":
@@ -1342,7 +1349,10 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
         "502":
-          description: GitHub への作成が 1 件も成功しなかった
+          description: |
+            GitHub への作成が 1 件も成功しなかった（`creation_incomplete`）か、
+            書き換える draft issue のいまの内容を読めなかった
+            （`github_unavailable`、ADR 0125）。後者は何も書いていない
           content:
             application/json:
               schema:
@@ -1707,6 +1717,7 @@ components:
         - target_mismatch
         - content_hash_mismatch
         - previous_item_unknown
+        - edited_on_github
         - target_not_selected
         - project_field_missing
         - llm_unavailable
@@ -2712,6 +2723,52 @@ components:
             ものであることを確かめる。** 確かめずに通すと、任意の node ID を
             書いて無関係な draft issue を書き換えられる
           x-go-type-skip-optional-pointer: true
+        overwriteVersion:
+          type: string
+          description: |
+            GitHub で直されていた draft issue を上書きしてよい、という開発者の
+            選択（ADR 0125）。作成のリクエストでだけ意味を持ち、値は
+            `edited_on_github` の 409 が返した `EditedDraftIssue.version`。
+
+            **上書きを許すのは、そのとき見せた内容に対してだけ。** 見せたあとで
+            GitHub がまた直されていれば、版が合わずにもう一度止まる。
+            `previousItemId` が無い項目では無視する
+          x-go-type-skip-optional-pointer: true
+
+    CreationConflict:
+      description: |
+        作成を書く前に止めた 409 の本文。`ErrorResponse` に、GitHub で直されて
+        いた項目のいまの内容を足したもの（ADR 0125）
+      allOf:
+        - $ref: "#/components/schemas/ErrorResponse"
+        - type: object
+          properties:
+            editedItems:
+              type: array
+              description: |
+                `edited_on_github` のときだけ載る。前回 etoki が書いた内容
+                （`SyncItem` の `title` / `body`）と GitHub のいまの内容が違った
+                項目。**読んだ内容は保存しない。** 画面が差分を見せるためだけに返す
+              items:
+                $ref: "#/components/schemas/EditedDraftIssue"
+              x-go-type-skip-optional-pointer: true
+
+    EditedDraftIssue:
+      type: object
+      description: GitHub で直されていた draft issue の、いまの内容
+      required: [itemId, title, body, version]
+      properties:
+        itemId:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        version:
+          type: string
+          description: |
+            この内容を指す値。上書きを選ぶなら `InterpretedItem.overwriteVersion`
+            に入れて送り返す。中身の形に意味は無く、同じかどうかだけを見る
 
     AnnotationImage:
       type: object

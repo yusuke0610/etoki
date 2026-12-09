@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { SyncItem } from "../../api/types";
-import { creationNotice, leftBehindParentNote } from "./itemSummary";
+import { createButtonLabel, creationNotice, leftBehindParentNote } from "./itemSummary";
 
 const TARGET = "acme/web › #1 ロードマップ";
 
@@ -85,5 +85,32 @@ describe("leftBehindParentNote", () => {
   it("触らないものに issue が無ければ、何も言わない", () => {
     expect(leftBehindParentNote(renamed, [item("epic", "通知")])).toBeUndefined();
     expect(leftBehindParentNote(renamed, [])).toBeUndefined();
+  });
+});
+
+describe("createButtonLabel", () => {
+  it("作るだけなら「作成する」", () => {
+    expect(createButtonLabel({ create: 2, update: 0 })).toEqual({
+      idle: "GitHub に作成する",
+      running: "作成中…",
+    });
+  });
+
+  it("書き換えるだけなら「更新する」", () => {
+    expect(createButtonLabel({ create: 0, update: 1 })).toEqual({
+      idle: "GitHub で更新する",
+      running: "更新中…",
+    });
+  });
+
+  it("両方なら「作成・更新する」", () => {
+    expect(createButtonLabel({ create: 1, update: 1 })).toEqual({
+      idle: "GitHub に作成・更新する",
+      running: "作成・更新中…",
+    });
+  });
+
+  it("何も選んでいなければ「作成する」のまま", () => {
+    expect(createButtonLabel({ create: 0, update: 0 }).idle).toBe("GitHub に作成する");
   });
 });

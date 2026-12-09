@@ -1,5 +1,5 @@
 import { type Failure } from "../../api/errorMessage";
-import type { CreatedRun, SyncRun } from "../../api/types";
+import type { CreatedRun, EditedDraftIssue, SyncRun } from "../../api/types";
 
 /**
  * 注釈パネルの複数のファイルが同じ値を指す必要があるもの（#146）。
@@ -12,7 +12,15 @@ import type { CreatedRun, SyncRun } from "../../api/types";
 export type CreationState =
   | { status: "running" }
   | { status: "done"; run: CreatedRun }
-  | { status: "error"; failure: Failure };
+  | {
+      status: "error";
+      failure: Failure;
+      /**
+       * GitHub で直されていると止まった項目のいまの内容（ADR 0125）。それ以外の
+       * 失敗では undefined。下書きがこれを項目に載せ、差分と上書きの選択を出す。
+       */
+      editedOnGitHub?: EditedDraftIssue[];
+    };
 
 /**
  * 注釈 1 つぶんの実行履歴の読み込み具合。

@@ -79,6 +79,7 @@ const (
 	ErrorCodeCrossSiteRejected           ErrorCode = "cross_site_rejected"
 	ErrorCodeDiagramChatTooLong          ErrorCode = "diagram_chat_too_long"
 	ErrorCodeDiagramFailed               ErrorCode = "diagram_failed"
+	ErrorCodeEditedOnGithub              ErrorCode = "edited_on_github"
 	ErrorCodeForbiddenProject            ErrorCode = "forbidden_project"
 	ErrorCodeGithubNotConfigured         ErrorCode = "github_not_configured"
 	ErrorCodeGithubUnavailable           ErrorCode = "github_unavailable"
@@ -122,6 +123,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeDiagramChatTooLong:
 		return true
 	case ErrorCodeDiagramFailed:
+		return true
+	case ErrorCodeEditedOnGithub:
 		return true
 	case ErrorCodeForbiddenProject:
 		return true
@@ -863,6 +866,38 @@ type CreatedRun struct {
 	RunID      int64      `json:"runId"`
 }
 
+// CreationConflict 作成を書く前に止めた 409 の本文。`ErrorResponse` に、GitHub で直されて
+// いた項目のいまの内容を足したもの（ADR 0125）
+type CreationConflict struct {
+	// Code 失敗の原因を表す機械可読な符号。**画面はこれで打ち手を分ける。**
+	//
+	// ステータスだけでは打ち手が決まらない。409 には「開き直す」「諦める」
+	// 「解釈からやり直す」「入力を変える」が同居していて、利用者がすべきことは
+	// すべて違う。403 も cross-site の拒否（`cross_site_rejected`）と GitHub 側の
+	// 拒否（`forbidden_project`）で直す場所が違い、文言に畳むと画面でその区別が
+	// 消える。
+	//
+	// **`*_not_configured` を 1 つに畳まない。** 設定するものが違うので、
+	// 畳むと画面が「何を設定すればよいか」を言えなくなる。
+	//
+	// LLM の呼び出しの失敗も打ち手で分ける（ADR 0087）。打ち切り
+	// （`llm_truncated`）・拒否（`llm_refused`）・上流の混雑
+	// （`llm_overloaded`）と、それ以外の `llm_unavailable`。差し込んだ
+	// LLM の実装が原因を名乗らなければ `llm_unavailable` になる。上流の
+	// 混雑は etoki 自身の上限（`rate_limited` / `concurrency_limited`）とは
+	// 別の code で返る。
+	Code ErrorCode `json:"code"`
+
+	// EditedItems `edited_on_github` のときだけ載る。前回 etoki が書いた内容
+	// （`SyncItem` の `title` / `body`）と GitHub のいまの内容が違った
+	// 項目。**読んだ内容は保存しない。** 画面が差分を見せるためだけに返す
+	EditedItems []EditedDraftIssue `json:"editedItems,omitempty"`
+
+	// Error 原因の手掛かり。**利用者向けの文言ではない。** 画面は既定で畳む。
+	// GitHub や LLM が返した本文が実際の手掛かりになる経路があるので残す
+	Error string `json:"error"`
+}
+
 // DetachedAnnotation 注釈にした frame をキャンバスから消して保存したあとも、GitHub 側に
 // 残っている draft issue（#111）。
 //
@@ -980,6 +1015,17 @@ type DiagramTurn struct {
 
 	// Prompt そのとき書いた指示
 	Prompt string `json:"prompt"`
+}
+
+// EditedDraftIssue GitHub で直されていた draft issue の、いまの内容
+type EditedDraftIssue struct {
+	Body   string `json:"body"`
+	ItemID string `json:"itemId"`
+	Title  string `json:"title"`
+
+	// Version この内容を指す値。上書きを選ぶなら `InterpretedItem.overwriteVersion`
+	// に入れて送り返す。中身の形に意味は無く、同じかどうかだけを見る
+	Version string `json:"version"`
 }
 
 // ErrorCode 失敗の原因を表す機械可読な符号。**画面はこれで打ち手を分ける。**
@@ -1181,9 +1227,18 @@ type InterpretedItem struct {
 
 	// Kind GitHub に作る draft issue の種別。作るのは epic と issue の 2 階層のみ
 	// （ADR 0006）。
-	Kind          ItemKind `json:"kind"`
-	LocalID       string   `json:"localId"`
-	ParentLocalID string   `json:"parentLocalId,omitempty"`
+	Kind    ItemKind `json:"kind"`
+	LocalID string   `json:"localId"`
+
+	// OverwriteVersion GitHub で直されていた draft issue を上書きしてよい、という開発者の
+	// 選択（ADR 0125）。作成のリクエストでだけ意味を持ち、値は
+	// `edited_on_github` の 409 が返した `EditedDraftIssue.version`。
+	//
+	// **上書きを許すのは、そのとき見せた内容に対してだけ。** 見せたあとで
+	// GitHub がまた直されていれば、版が合わずにもう一度止まる。
+	// `previousItemId` が無い項目では無視する
+	OverwriteVersion string `json:"overwriteVersion,omitempty"`
+	ParentLocalID    string `json:"parentLocalId,omitempty"`
 
 	// PreviousItemID 書き換える対象の itemId（ADR 0026）。新しく作るなら省略する。
 	//

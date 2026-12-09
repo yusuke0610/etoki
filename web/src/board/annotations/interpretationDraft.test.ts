@@ -10,11 +10,14 @@ import {
   draftEdited,
   leftBehindItemIds,
   markCreated,
+  markEditedOnGitHub,
   orphanedLocalIds,
+  pendingGitHubEdit,
   renamedEpics,
   selectedActions,
   setBody,
   setKind,
+  setOverwrite,
   setTitle,
   setUpdatesPrevious,
   toggleItem,
@@ -886,5 +889,116 @@ describe("draftEdited", () => {
       created("e1", "PVTI_e1"),
     ]);
     expect(draftEdited(after, original)).toBe(true);
+  });
+});
+
+describe("GitHub で直されていた項目（ADR 0125）", () => {
+  function draftWith(items: InterpretedItem[]) {
+    return createDraft({ summary: "s", contentHash: "h", items });
+  }
+  function first(draft: Draft) {
+    const d = draft.items[0];
+    if (!d) throw new Error("1 件目が無い");
+    return d;
+  }
+  function second(draft: Draft) {
+    const d = draft.items[1];
+    if (!d) throw new Error("2 件目が無い");
+    return d;
+  }
+  const edited = {
+    itemId: "PVTI_a",
+    title: "直した題",
+    body: "直した本文",
+    version: "v1",
+  };
+
+  function updating(): Draft {
+    return draftWith([
+      { localId: "n1", kind: "issue", title: "t", body: "", previousItemId: "PVTI_a" },
+      { localId: "n2", kind: "issue", title: "t", body: "" },
+    ]);
+  }
+
+  it("止まった項目に GitHub のいまの内容を載せ、上書きはまだ選ばない", () => {
+    const draft = markEditedOnGitHub(updating(), [edited]);
+
+    expect(pendingGitHubEdit(first(draft))).toEqual(edited);
+    expect(first(draft).overwrite).toBe(false);
+    expect(pendingGitHubEdit(second(draft))).toBeUndefined();
+  });
+
+  // 選ばないまま押せば同じ 409 が返る。押させずに、何を選べばよいかを言う。
+  it("上書きも選択の取り消しもしていなければ止める", () => {
+    const draft = markEditedOnGitHub(updating(), [edited]);
+
+    expect(blockingReasons(draft, "")).toEqual([
+      "GitHub で直された項目があります。上書きするか、選択を外してください。",
+    ]);
+    expect(blockingReasons(setOverwrite(draft, "n1", true), "")).toEqual([]);
+    expect(blockingReasons(toggleItem(draft, "n1"), "")).toEqual([]);
+  });
+
+  it("上書きを選んだ項目だけ、見せた版を送り返す", () => {
+    let draft = markEditedOnGitHub(updating(), [edited]);
+    expect(sentItem(draft, "n1").overwriteVersion).toBeUndefined();
+
+    draft = setOverwrite(draft, "n1", true);
+    expect(sentItem(draft, "n1").overwriteVersion).toBe("v1");
+    expect(sentItem(draft, "n2").overwriteVersion).toBeUndefined();
+  });
+
+  // 送り先を変えたら、GitHub で直された内容はその項目のものではなくなる。
+  it("新しく作るに倒すと、止まった内容も上書きも効かない", () => {
+    let draft = setOverwrite(markEditedOnGitHub(updating(), [edited]), "n1", true);
+    draft = setUpdatesPrevious(draft, "n1", false);
+
+    expect(pendingGitHubEdit(first(draft))).toBeUndefined();
+    expect(sentItem(draft, "n1").overwriteVersion).toBeUndefined();
+    expect(blockingReasons(draft, "")).toEqual([]);
+  });
+
+  // 上書きを選んだあとでまた止まったなら、見せた内容が変わっている。選び直させる。
+  it("違う版でまた止まったら、上書きの選択を戻す", () => {
+    let draft = setOverwrite(markEditedOnGitHub(updating(), [edited]), "n1", true);
+    draft = markEditedOnGitHub(draft, [
+      { ...edited, body: "さらに直した", version: "v2" },
+    ]);
+
+    expect(first(draft).overwrite).toBe(false);
+    expect(pendingGitHubEdit(first(draft))?.body).toBe("さらに直した");
+  });
+
+  // 上書きを選んだ項目は、版が合えばサーバーが通すので次の 409 に載らない。
+  // 載らなかったことを「直されていない」と読んで選択を捨てると、送り直したときに
+  // その項目でまた止まる。
+  it("次の 409 に載らなかった項目の上書きは残す", () => {
+    let draft = updating();
+    draft = markEditedOnGitHub(draft, [edited]);
+    draft = setOverwrite(draft, "n1", true);
+    draft = markEditedOnGitHub(draft, []);
+
+    expect(first(draft).overwrite).toBe(true);
+    expect(sentItem(draft, "n1").overwriteVersion).toBe("v1");
+  });
+
+  // 書けたなら控えはいま書いた内容になる。前の止まりを残すと、選び直したときに
+  // 古い内容で上書きを訊く。
+  it("送れた項目からは止まった内容を外す", () => {
+    let draft = setOverwrite(markEditedOnGitHub(updating(), [edited]), "n1", true);
+    draft = markCreated(draft, [
+      {
+        localId: "n1",
+        itemId: "PVTI_a",
+        kind: "issue",
+        title: "t",
+        body: "",
+        action: "updated",
+        confirmed: true,
+      },
+    ]);
+
+    expect(pendingGitHubEdit(first(draft))).toBeUndefined();
+    expect(first(draft).overwrite).toBe(false);
   });
 });

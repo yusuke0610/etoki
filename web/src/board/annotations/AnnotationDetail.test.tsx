@@ -437,7 +437,7 @@ describe("AnnotationDetail", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "絵解く" }));
     expect(detailProps.interpretation.onInterpret).toHaveBeenCalledWith("frame-1");
-    expect(screen.queryByRole("button", { name: "GitHub に作成する" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^GitHub (に|で)/ })).toBeNull();
   });
 
   // 引いた解釈はメモリにしか無い（#39）ので、開き直すと作成済みでも変更ありでも
@@ -907,7 +907,7 @@ describe("AnnotationDetail", () => {
           "この絵から作るものは無い、と読みました。描き足したり囲み直したりしてから、絵解き直せます。",
         ),
       ).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "GitHub に作成する" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^GitHub (に|で)/ })).toBeNull();
       expect(screen.queryByText(/選ばれていません/)).toBeNull();
       expect(screen.queryByText(/作るもの（/)).toBeNull();
       // 読み直す口は残す。
@@ -1184,6 +1184,133 @@ describe("AnnotationDetail", () => {
       fireEvent.change(title, { target: { value: "直した" } });
       unmount();
       expect(reported).toHaveBeenLastCalledWith("frame-1", false);
+    });
+  });
+
+  // 書き換えは前の内容を丸ごと置き換え、取り消せない（ADR 0125）。GitHub で
+  // 直された内容を見せずに上書きさせない。
+  describe("GitHub で直された項目の上書き", () => {
+    const written: SyncItem = {
+      itemId: "PVTI_e1",
+      kind: "epic",
+      title: "ログイン基盤",
+      body: "前に書いた本文",
+      localId: "e1",
+      action: "created",
+      confirmed: true,
+    };
+
+    function updating(creation?: CreationState) {
+      const detailProps = props();
+      const result: InterpretationResult = {
+        summary: "ログインの入口まわりを読み直しました",
+        contentHash: "h",
+        items: [
+          {
+            localId: "e1",
+            kind: "epic",
+            title: "ログイン基盤の作り直し",
+            body: "今回の本文",
+            previousItemId: "PVTI_e1",
+          },
+        ],
+        context: { premise: "", otherItems: [], omittedOtherItems: 0 },
+      };
+      return {
+        ...detailProps,
+        annotations: [
+          {
+            id: "frame-1",
+            name: "ログイン",
+            granularity: "" as const,
+            state: "changed" as const,
+            items: [written],
+          },
+        ],
+        interpretation: {
+          ...detailProps.interpretation,
+          states: {
+            "frame-1": {
+              running: false,
+              runs: [
+                {
+                  id: 1,
+                  at: "2026-01-01T00:00:00Z",
+                  granularity: "" as const,
+                  result,
+                },
+              ],
+              selectedId: 1,
+            },
+          },
+        },
+        creation: {
+          ...detailProps.creation,
+          states: creation
+            ? { "frame-1": creation }
+            : ({} as Record<string, CreationState>),
+        },
+      };
+    }
+
+    const stopped: CreationState = {
+      status: "error",
+      failure: { message: "作成できませんでした", detail: "" },
+      editedOnGitHub: [
+        {
+          itemId: "PVTI_e1",
+          title: "ログイン基盤",
+          body: "GitHub で足した受け入れ条件",
+          version: "v1",
+        },
+      ],
+    };
+
+    // 押す前から、何を書き換えるのかを控えとの差分で見せる。GitHub は読まない。
+    it("書き換えるだけならボタンは「GitHub で更新する」で、前回書いた内容との差分を畳んで出す", () => {
+      render(<AnnotationDetail {...updating()} />);
+
+      expect(screen.getByRole("button", { name: "GitHub で更新する" })).toBeEnabled();
+      const diff = screen
+        .getByText("前回 etoki が書いた内容 → 今回送る内容")
+        .closest("details");
+      if (!(diff instanceof HTMLElement)) throw new Error("差分が無い");
+      expect(diff).not.toHaveAttribute("open");
+      expect(within(diff).getByText("前に書いた本文")).toBeInTheDocument();
+      expect(within(diff).getByText("今回の本文")).toBeInTheDocument();
+      expect(screen.queryByText(/GitHub で直されています/)).toBeNull();
+    });
+
+    it("止まったら GitHub のいまの内容を開いて見せ、上書きを選ぶまで押させない", () => {
+      const onCreate = vi.fn();
+      const base = updating(stopped);
+      render(<AnnotationDetail {...base} creation={{ ...base.creation, onCreate }} />);
+
+      expect(screen.getByText(/GitHub で直されています/)).toBeInTheDocument();
+      const edited = screen
+        .getByText("GitHub のいまの内容 → 今回送る内容")
+        .closest("details");
+      if (!(edited instanceof HTMLElement)) throw new Error("GitHub との差分が無い");
+      expect(edited).toHaveAttribute("open");
+      expect(within(edited).getByText("GitHub で足した受け入れ条件")).toBeInTheDocument();
+
+      const button = screen.getByRole("button", { name: "GitHub で更新する" });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(
+        "GitHub で直された項目があります。上書きするか、選択を外してください。",
+      );
+
+      const overwrite = screen.getByLabelText("1 件目は GitHub の内容を上書きする");
+      expect(overwrite).not.toBeChecked();
+      fireEvent.click(overwrite);
+      expect(button).toBeEnabled();
+
+      fireEvent.click(button);
+      expect(onCreate).toHaveBeenCalledTimes(1);
+      const sent = onCreate.mock.calls[0]?.[2] as {
+        items: { overwriteVersion?: string }[];
+      };
+      expect(sent.items[0]?.overwriteVersion).toBe("v1");
     });
   });
 });

@@ -65,7 +65,7 @@ func TestCreate_CreatesEpicsBeforeIssues(t *testing.T) {
 	mappings := &fakeMappings{}
 	svc := newCreationService(t, gh, mappings)
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation())
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(), nil)
 	if err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
@@ -99,7 +99,7 @@ func TestCreate_DoesNotCreateSummary(t *testing.T) {
 	svc := newCreationService(t, gh, &fakeMappings{})
 
 	in := interpretation()
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 
@@ -128,7 +128,7 @@ func TestCreate_SetsKindAndParent(t *testing.T) {
 	gh := &fakeGitHub{fields: projectFields()}
 	svc := newCreationService(t, gh, &fakeMappings{})
 
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation()); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(), nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 
@@ -169,7 +169,7 @@ func TestCreate_RecordsRunWithCurrentHash(t *testing.T) {
 	mappings := &fakeMappings{}
 	svc := newCreationService(t, gh, mappings)
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation())
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(), nil)
 	if err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
@@ -211,7 +211,7 @@ func TestCreate_RecordsBodySentToGitHub(t *testing.T) {
 	svc := newCreationService(t, gh, mappings)
 
 	if _, err := svc.Create(t.Context(), "board-1", "annot-1",
-		currentContentHash(t), interpretation()); err != nil {
+		currentContentHash(t), interpretation(), nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 
@@ -253,7 +253,7 @@ func TestCreate_RejectsMismatchedContentHashBeforeGitHub(t *testing.T) {
 	mappings := &fakeMappings{}
 	svc := newCreationService(t, gh, mappings)
 
-	_, err := svc.Create(t.Context(), "board-1", "annot-1", "stale-hash", interpretation())
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", "stale-hash", interpretation(), nil)
 	if !errors.Is(err, usecase.ErrContentHashMismatch) {
 		t.Fatalf("Create() = %v, want ErrContentHashMismatch", err)
 	}
@@ -274,7 +274,7 @@ func TestCreate_RequiresContentHash(t *testing.T) {
 	mappings := &fakeMappings{}
 	svc := newCreationService(t, gh, mappings)
 
-	_, err := svc.Create(t.Context(), "board-1", "annot-1", "", interpretation())
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", "", interpretation(), nil)
 	if !errors.Is(err, usecase.ErrInvalidInput) {
 		t.Fatalf("Create() = %v, want ErrInvalidInput", err)
 	}
@@ -295,7 +295,7 @@ func TestCreate_RecordsPartialRunOnFailure(t *testing.T) {
 	mappings := &fakeMappings{}
 	svc := newCreationService(t, gh, mappings)
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation())
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(), nil)
 	if !errors.Is(err, usecase.ErrCreationIncomplete) {
 		t.Fatalf("Create() = %v, want ErrCreationIncomplete", err)
 	}
@@ -362,7 +362,7 @@ func TestCreate_RecordsRunWhenRequestIsCanceled(t *testing.T) {
 	mappings := &fakeMappings{}
 	svc := newCreationService(t, gh, mappings)
 
-	run, err := svc.Create(ctx, "board-1", "annot-1", currentContentHash(t), interpretation())
+	run, err := svc.Create(ctx, "board-1", "annot-1", currentContentHash(t), interpretation(), nil)
 	if !errors.Is(err, usecase.ErrCreationIncomplete) {
 		t.Fatalf("Create() = %v, want ErrCreationIncomplete", err)
 	}
@@ -409,7 +409,7 @@ func TestCreate_FinishesTheItemInFlightWhenRequestIsCanceled(t *testing.T) {
 	mappings := &fakeMappings{}
 	svc := newCreationService(t, gh, mappings)
 
-	_, err := svc.Create(ctx, "board-1", "annot-1", currentContentHash(t), interpretation())
+	_, err := svc.Create(ctx, "board-1", "annot-1", currentContentHash(t), interpretation(), nil)
 	if !errors.Is(err, usecase.ErrCreationIncomplete) {
 		t.Fatalf("Create() = %v, want ErrCreationIncomplete", err)
 	}
@@ -444,7 +444,7 @@ func TestCreate_RecordsCompleteOutcome(t *testing.T) {
 	svc := newCreationService(t, gh, mappings)
 
 	if _, err := svc.Create(
-		t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(),
+		t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(), nil,
 	); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -473,7 +473,7 @@ func TestCreate_RecordsRunWhenTheFirstWriteIsLost(t *testing.T) {
 	svc := newCreationService(t, gh, mappings)
 
 	if _, err := svc.Create(
-		t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(),
+		t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(), nil,
 	); !errors.Is(err, usecase.ErrCreationIncomplete) {
 		t.Fatalf("Create() = %v, want ErrCreationIncomplete", err)
 	}
@@ -516,7 +516,7 @@ func TestCreate_DoesNotRecordWhenNothingWasAttempted(t *testing.T) {
 	svc := newCreationService(t, gh, mappings)
 
 	if _, err := svc.Create(
-		ctx, "board-1", "annot-1", currentContentHash(t), interpretation(),
+		ctx, "board-1", "annot-1", currentContentHash(t), interpretation(), nil,
 	); !errors.Is(err, usecase.ErrCreationIncomplete) {
 		t.Fatalf("Create() = %v, want ErrCreationIncomplete", err)
 	}
@@ -541,7 +541,7 @@ func TestCreate_ReportsCreatedItemsWhenSaveFails(t *testing.T) {
 	mappings := &fakeMappings{saveErr: errors.New("db: boom")}
 	svc := newCreationService(t, gh, mappings)
 
-	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation())
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(), nil)
 	if err == nil {
 		t.Fatal("Create() = nil, want error")
 	}
@@ -562,7 +562,7 @@ func TestCreate_StopsWhenFieldsCannotBeListed(t *testing.T) {
 	mappings := &fakeMappings{}
 	svc := newCreationService(t, gh, mappings)
 
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation()); err == nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(), nil); err == nil {
 		t.Fatal("Create() = nil, want error")
 	}
 	if len(gh.calls) != 0 {
@@ -602,7 +602,7 @@ func TestCreate_RequiresProjectFields(t *testing.T) {
 			mappings := &fakeMappings{}
 			svc := newCreationService(t, gh, mappings)
 
-			_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation())
+			_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(), nil)
 			if !errors.Is(err, usecase.ErrProjectFieldMissing) {
 				t.Fatalf("Create() = %v, want ErrProjectFieldMissing", err)
 			}
@@ -663,7 +663,7 @@ func TestCreate_RevalidatesInterpretation(t *testing.T) {
 			mappings := &fakeMappings{}
 			svc := newCreationService(t, gh, mappings)
 
-			_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in)
+			_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil)
 			if !errors.Is(err, usecase.ErrInvalidInput) {
 				t.Fatalf("Create() = %v, want ErrInvalidInput", err)
 			}
@@ -691,7 +691,7 @@ func TestCreate_RejectsUnknownAnnotationMeta(t *testing.T) {
 			svc := usecase.NewCreationService(&fakeBoards{board: newBoard(scene)},
 				&fakeMappings{}, gh, usecase.NewBoardLocks())
 
-			_, err := svc.Create(t.Context(), "board-1", "annot-1", "sha256:whatever", interpretation())
+			_, err := svc.Create(t.Context(), "board-1", "annot-1", "sha256:whatever", interpretation(), nil)
 			if !errors.Is(err, usecase.ErrInvalidInput) {
 				t.Fatalf("Create() = %v, want ErrInvalidInput", err)
 			}
@@ -711,7 +711,7 @@ func TestCreate_NotFound(t *testing.T) {
 		gh := &fakeGitHub{fields: projectFields()}
 		svc := newCreationService(t, gh, &fakeMappings{})
 
-		_, err := svc.Create(t.Context(), "no-such-board", "annot-1", currentContentHash(t), interpretation())
+		_, err := svc.Create(t.Context(), "no-such-board", "annot-1", currentContentHash(t), interpretation(), nil)
 		if !errors.Is(err, usecase.ErrBoardNotFound) {
 			t.Fatalf("Create() = %v, want ErrBoardNotFound", err)
 		}
@@ -723,7 +723,7 @@ func TestCreate_NotFound(t *testing.T) {
 		gh := &fakeGitHub{fields: projectFields()}
 		svc := newCreationService(t, gh, &fakeMappings{})
 
-		_, err := svc.Create(t.Context(), "board-1", "no-such-annot", currentContentHash(t), interpretation())
+		_, err := svc.Create(t.Context(), "board-1", "no-such-annot", currentContentHash(t), interpretation(), nil)
 		if !errors.Is(err, usecase.ErrAnnotationNotFound) {
 			t.Fatalf("Create() = %v, want ErrAnnotationNotFound", err)
 		}
@@ -746,7 +746,7 @@ func TestCreate_UsesConfiguredFieldNames(t *testing.T) {
 		usecase.WithFieldNames("種別", "親"),
 		usecase.WithCreationClock(func() time.Time { return createdAt }))
 
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation()); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(), nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 
@@ -795,8 +795,18 @@ func ptrTo[T any](v T) *T { return &v }
 // ---------------------------------------------------------------------------
 
 // seedRun は前回ぶんの run を積む。更新の相手を用意するために使う。
-func seedRun(t *testing.T, mappings *fakeMappings, items ...port.SyncItem) {
+//
+// **GitHub にも同じ内容を置く。** 前回 etoki が書いたものが、そのまま GitHub に
+// 残っている並び。書き換える前に読んで比べる（ADR 0125）ので、置かないと
+// 更新はどれも読めずに止まる。
+func seedRun(t *testing.T, gh *fakeGitHub, mappings *fakeMappings, items ...port.SyncItem) {
 	t.Helper()
+
+	for _, it := range items {
+		if it.Confirmed && it.ItemID != "" {
+			gh.putDraft(it.ItemID, port.DraftIssue{Title: it.Title, Body: it.Body})
+		}
+	}
 
 	if _, err := mappings.SaveRun(t.Context(), port.SyncRun{
 		BoardID: "board-1", AnnotationID: "annot-1", ContentHash: "old",
@@ -819,7 +829,7 @@ func TestCreate_UpdatesPreviousItems(t *testing.T) {
 
 	gh := &fakeGitHub{fields: projectFields()}
 	mappings := &fakeMappings{}
-	seedRun(t, mappings, savedItem("PVTI_old_epic", "e1", port.KindEpic, "決済フローの見直し"))
+	seedRun(t, gh, mappings, savedItem("PVTI_old_epic", "e1", port.KindEpic, "決済フローの見直し"))
 
 	svc := newCreationService(t, gh, mappings)
 
@@ -835,7 +845,7 @@ func TestCreate_UpdatesPreviousItems(t *testing.T) {
 		},
 	}
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in)
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil)
 	if err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
@@ -887,7 +897,7 @@ func TestCreate_RecordsItemDatabaseID(t *testing.T) {
 		updatedDatabaseIDs: map[string]int64{"PVTI_old_epic": 777},
 	}
 	mappings := &fakeMappings{}
-	seedRun(t, mappings, savedItem("PVTI_old_epic", "e1", port.KindEpic, "決済フローの見直し"))
+	seedRun(t, gh, mappings, savedItem("PVTI_old_epic", "e1", port.KindEpic, "決済フローの見直し"))
 
 	svc := newCreationService(t, gh, mappings)
 
@@ -903,7 +913,7 @@ func TestCreate_RecordsItemDatabaseID(t *testing.T) {
 		},
 	}
 
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 
@@ -940,7 +950,7 @@ func TestCreate_RejectsUnknownPreviousItem(t *testing.T) {
 			gh := &fakeGitHub{fields: projectFields()}
 			mappings := &fakeMappings{}
 			if seed != nil {
-				seedRun(t, mappings, seed...)
+				seedRun(t, gh, mappings, seed...)
 			}
 			before := len(mappings.runs)
 
@@ -954,7 +964,7 @@ func TestCreate_RejectsUnknownPreviousItem(t *testing.T) {
 				},
 			}
 
-			_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in)
+			_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil)
 			if !errors.Is(err, usecase.ErrPreviousItemUnknown) {
 				t.Fatalf("Create() = %v, want ErrPreviousItemUnknown", err)
 			}
@@ -975,7 +985,7 @@ func TestCreate_RecordsPartialUpdate(t *testing.T) {
 
 	gh := &fakeGitHub{fields: projectFields(), failOnTitle: "こけるほう"}
 	mappings := &fakeMappings{}
-	seedRun(t, mappings,
+	seedRun(t, gh, mappings,
 		savedItem("PVTI_a", "e1", port.KindEpic, "先に通るほう"),
 		savedItem("PVTI_b", "i1", port.KindIssue, "こけるほう"),
 	)
@@ -991,7 +1001,7 @@ func TestCreate_RecordsPartialUpdate(t *testing.T) {
 		},
 	}
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in)
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil)
 	if !errors.Is(err, usecase.ErrCreationIncomplete) {
 		t.Fatalf("Create() = %v, want ErrCreationIncomplete", err)
 	}
@@ -1037,7 +1047,7 @@ func TestCreate_RepointsChildrenWhenEpicTitleChanges(t *testing.T) {
 
 	gh := &fakeGitHub{fields: projectFields()}
 	mappings := &fakeMappings{}
-	seedRun(t, mappings,
+	seedRun(t, gh, mappings,
 		savedItem("PVTI_epic", "e1", port.KindEpic, "古い epic のタイトル"),
 		savedItem("PVTI_child", "i1", port.KindIssue, "子"),
 	)
@@ -1057,7 +1067,7 @@ func TestCreate_RepointsChildrenWhenEpicTitleChanges(t *testing.T) {
 		},
 	}
 
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 
@@ -1079,7 +1089,7 @@ func TestCreate_RepointsKindOnUpdate(t *testing.T) {
 
 	gh := &fakeGitHub{fields: projectFields()}
 	mappings := &fakeMappings{}
-	seedRun(t, mappings, savedItem("PVTI_was_epic", "e1", port.KindEpic, "元は epic"))
+	seedRun(t, gh, mappings, savedItem("PVTI_was_epic", "e1", port.KindEpic, "元は epic"))
 
 	svc := newCreationService(t, gh, mappings)
 
@@ -1091,7 +1101,7 @@ func TestCreate_RepointsKindOnUpdate(t *testing.T) {
 		},
 	}
 
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 
@@ -1113,7 +1123,7 @@ func TestCreate_ClearsParentWhenItemBecomesTopLevel(t *testing.T) {
 
 	gh := &fakeGitHub{fields: projectFields()}
 	mappings := &fakeMappings{}
-	seedRun(t, mappings, savedItem("PVTI_child", "i1", port.KindIssue, "子だったもの"))
+	seedRun(t, gh, mappings, savedItem("PVTI_child", "i1", port.KindIssue, "子だったもの"))
 
 	svc := newCreationService(t, gh, mappings)
 
@@ -1125,7 +1135,7 @@ func TestCreate_ClearsParentWhenItemBecomesTopLevel(t *testing.T) {
 		},
 	}
 
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 
@@ -1152,7 +1162,7 @@ func TestCreate_DoesNotClearParentOnNewItems(t *testing.T) {
 		Items:   []domain.InterpretedItem{{LocalID: "i1", Kind: domain.KindIssue, Title: "新規"}},
 	}
 
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 
@@ -1171,7 +1181,7 @@ func TestCreate_RecordsItemWhenFieldWriteFails(t *testing.T) {
 
 	gh := &fakeGitHub{fields: projectFields(), failOnField: "F_kind"}
 	mappings := &fakeMappings{}
-	seedRun(t, mappings, savedItem("PVTI_a", "e1", port.KindEpic, "前のタイトル"))
+	seedRun(t, gh, mappings, savedItem("PVTI_a", "e1", port.KindEpic, "前のタイトル"))
 
 	svc := newCreationService(t, gh, mappings)
 
@@ -1183,7 +1193,7 @@ func TestCreate_RecordsItemWhenFieldWriteFails(t *testing.T) {
 		},
 	}
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in)
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil)
 	if !errors.Is(err, usecase.ErrCreationIncomplete) {
 		t.Fatalf("Create() = %v, want ErrCreationIncomplete", err)
 	}
