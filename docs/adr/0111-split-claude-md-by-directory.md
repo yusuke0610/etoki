@@ -46,10 +46,17 @@ Claude Code は、下の階層の `CLAUDE.md` を読み込むとき、そこか�
 落とし穴をテーマで束ねたもので、`/rv` もテーマとして開く。`web/CLAUDE.md` に
 混ぜると、約束と踏んだ落とし穴が 1 つのファイルに並ぶ。
 
-`web/src/excalidraw/` の `mermaid.ts` と `mermaidPaste.ts` の約束は、使う
-フックの側（`web/src/board/diagram/CLAUDE.md`）に置いた。図のドラフトと
-貼り付けの約束は大半がフックの振る舞いで、純関数だけを触ることは少ない。
-純関数の側から辿れるように、`web/CLAUDE.md` の一覧にその旨を書いてある。
+`web/src/excalidraw/` の `mermaid.ts` と `mermaidPaste.ts` の約束（前検査・
+変換器の設定・上限・出力を組み替えないこと）は `web/src/excalidraw/CLAUDE.md` に、
+それを使うフックの振る舞いは `web/src/board/diagram/CLAUDE.md` に置く。**置く先は
+約束が縛るコードのあるディレクトリで決める。** 使う側に寄せると、純関数だけを
+触ったときに読み込まれない（#541 の full review）。契約の型を使う約束も同じ理由で、
+使う側に共通する `web/CLAUDE.md` に置く。
+
+**`/rv` が「規約が追いついていない」と報告に出すのは、rules の `paths` にも
+ルート以外の `CLAUDE.md` にもかからない差分にする。** ディレクトリの
+`CLAUDE.md` に移した約束は `paths` を持たないので、`paths` だけで数えると
+移した領域がすべて「追いついていない」に出る。
 
 ## 採らなかった案
 

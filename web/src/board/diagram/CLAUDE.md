@@ -1,8 +1,8 @@
 # web/src/board/diagram/ の規約
 
-図のドラフトと mermaid の貼り付けを触るときの約束。純関数は
-`web/src/excalidraw/`（`mermaid.ts` / `mermaidPaste.ts`）にあり、そちらを
-触るときもここを読む。
+図のドラフトと mermaid の貼り付けを触るときの約束。変換と前検査の純関数
+（`web/src/excalidraw/` の `mermaid.ts` / `mermaidPaste.ts`）の約束は
+`web/src/excalidraw/CLAUDE.md` にある。
 
 ## 図のドラフトのチャット（ADR 0041）
 
@@ -42,34 +42,13 @@
 ## mermaid の貼り付け（ADR 0062）
 
 **既存の設計を議論のための写しとして置く。正本にはしない。** 前検査は
-`web/src/excalidraw/mermaidPaste.ts` の純関数、置き方は図のドラフトと共有する
-（`useDiagramDraft` の `placeElements`）。
+`web/src/excalidraw/mermaidPaste.ts` の純関数（約束は `web/src/excalidraw/CLAUDE.md`）、
+置き方は図のドラフトと共有する（`useDiagramDraft` の `placeElements`）。
 
 - **LLM を通さないので `capabilities` で止めない。** 止めると LLM を設定して
   いない人が使えない。
-- **受け付ける種類は mermaid に渡す前に絞る**（`isAcceptedKind`）。固定した
-  mermaid 11.13.0 には、描くだけでタブが固まる種類が残っている（ADR 0061）。
-  変換してから画像を拒む門番（`NOT_DRAWABLE`）では間に合わない。**判定の
-  手順は mermaid の `detectType` に揃える。** 取り除き方がずれると、etoki が
-  通した文字列を mermaid が別の種類として描く抜け道になる。**揃えるのは結果で、
-  正規表現の写しではない。** `%%` コメントの正規表現は改行の無い長い行で 2 乗の
-  時間がかかるので、線形の走査に書き直し、mermaid の正規表現と突き合わせる
-  テストで結果の一致を固定している（`stripComments`、#188）。
-  - **種類を増やすなら、`ACCEPTED_KEYWORDS` と `ACCEPTED_KINDS_LABEL` を同じ
-    コミットで直す。** 片方だけだと、置けると案内した種類が拒まれる。増やす
-    種類に残る advisory を先に確かめる（ADR 0062）。
-- **変換器に渡す設定（`MERMAID_CONFIG`）の `secure` を削らない。** 図の中の
-  設定から CSS を注入する経路を塞いでいる。変換器は設定をプロセス全体に効かせる
-  ので、図のドラフトにも効く。**外すと `web/e2e/mermaidPaste.spec.ts` のビーコンが
-  鳴って落ちる。**
-- **mermaid の上限（`MERMAID_MAX_TEXT_SIZE`）は変換の前に見る。** 超えると
-  mermaid は投げずに 1 ノードの図にすり替えるので、置けたように見える。これは
-  手元のライブラリの上限で、保存の上限（ADR 0038）をフロントに持ち込むのとは
-  別の話。
 - **種別（`kind`）を付けない。** `erDiagram` を貼っても、ER 図だと決めるのは人
-  （ADR 0047）。書き出しの語を見るのは上の前検査のためだけ。
-- **属性の断片は組み替えない**（論点 B）。変換器の出力を etoki が組み替えると、
-  詰め替えはライブラリに任せる線（`mermaid.ts`）を越える。
+  （ADR 0047）。書き出しの語を見るのは前検査（`isAcceptedKind`）のためだけ。
 - **置き場所は右のパネルの「etoki AI」タブの中**（`DiagramTab`、#248）。LLM に
   作らせる口と切り替えて、一方だけを出す。隠した側も描いたまま残す。
 - **置けたら入力を消し、置けなかったら残す。** 置けなかったときに消すと、

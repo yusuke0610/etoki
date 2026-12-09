@@ -47,14 +47,17 @@
 | `web/src/board/target/CLAUDE.md`      | GitHub へ辿るリンク                        |
 | `web/src/boards/CLAUDE.md`            | ボードの一覧                               |
 | `web/src/connections/CLAUDE.md`       | MCP のクライアントへの接続                 |
-| `web/src/excalidraw/CLAUDE.md`        | ひな形、表                                 |
-| `web/src/api/CLAUDE.md`               | 契約の型                                   |
+| `web/src/excalidraw/CLAUDE.md`        | ひな形、表、mermaid の変換と前検査         |
+| `web/src/api/CLAUDE.md`               | 生成物                                     |
 | `web/e2e/CLAUDE.md`                   | モックの E2E                               |
 | `web/e2e-stack/CLAUDE.md`             | 通しの E2E                                 |
 
-**`web/src/excalidraw/` の `mermaid.ts` と `mermaidPaste.ts` の約束は
-`web/src/board/diagram/CLAUDE.md` にある。** 使うフックの側に置いたので、純関数
-だけを触るときは自分で開く。
+## 契約の型
+
+- **`web/src/api/types.ts` の名前を import する。** `components["schemas"][...]`
+  を直書きしない。**独自の別名を付けない。** 名前が食い違うと、契約を直したときに
+  追随先を機械的に辿れなくなる。型を使うのは `web/src/api/` の外（画面・フック・
+  E2E のモック）なので、このファイルに置く。
 
 ## バックエンドと揃える必要がある約束
 
