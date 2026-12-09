@@ -146,8 +146,7 @@ func signIn(t *testing.T, r *gin.Engine) *http.Cookie {
 
 // signInAs は identity を差し替えてログインし、cookie を返す。
 //
-// 2 人目のログインを要るテスト（MCP の許可が利用者ごとに分かれること、ボードを
-// 所有者で絞ること）が使う。通す相手は testAllowedSubjects に入れておく。
+// 2 人目のログインを要るテスト（MCP の許可が利用者ごとに分かれること）が使う。通す相手は testAllowedSubjects に入れておく。
 func signInAs(
 	t *testing.T, r *gin.Engine, p *stubProvider, subject, login string,
 ) *http.Cookie {

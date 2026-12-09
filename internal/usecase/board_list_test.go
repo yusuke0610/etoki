@@ -218,7 +218,7 @@ func TestList_LeavesCountsNilWhenSceneIsUnreadable(t *testing.T) {
 	}
 }
 
-// 一覧を引いてから数えるまでのあいだに消えた（か、メンバーから外れた）ボードは
+// 一覧を引いてから数えるまでのあいだに消えたボードは
 // 一覧から落とす。**開けないボードを「読めなかった」として並べない。** 押しても
 // not_found が返るだけになる。
 func TestList_DropsBoardsGoneBeforeCounting(t *testing.T) {

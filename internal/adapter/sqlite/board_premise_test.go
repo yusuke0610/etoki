@@ -51,8 +51,8 @@ func TestBoard_UpdatePremise(t *testing.T) {
 		t.Errorf("Premise = %q, want Go と React で作っている", got.Premise)
 	}
 	// **背景で版を進めてはいけない**（ADR 0092）。updated_at はシーンの版で、
-	// 保存の照合基準。SET に updated_at を足すと、そのボードを開いている別の
-	// メンバーの次の保存が、誰もシーンを触っていないのに 409 で断られる。
+	// 保存の照合基準。SET に updated_at を足すと、そのボードを別のタブで
+	// 開いているぶんの次の保存が、誰もシーンを触っていないのに 409 で断られる。
 	if !got.UpdatedAt.Equal(baseTime) {
 		t.Errorf("UpdatedAt = %v, want %v（背景で進めてはいけない）",
 			got.UpdatedAt, baseTime)

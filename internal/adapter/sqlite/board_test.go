@@ -137,7 +137,7 @@ func TestBoard_TargetDisplayNameRoundTrip(t *testing.T) {
 		t.Errorf("Target = %+v, want %+v", got.Target, updated)
 	}
 	// **作成先の設定で版を進めてはいけない**（ADR 0092）。改名と同じで、
-	// 進めると開いている別のメンバーの次の保存が理由なく 409 になる。ここが
+	// 進めると別のタブで開いているぶんの次の保存が理由なく 409 になる。ここが
 	// 切れると、SET に updated_at を戻した実装が素通りする。
 	if !got.UpdatedAt.Equal(baseTime) {
 		t.Errorf("UpdatedAt = %v, want %v（作成先の設定で進めてはいけない）",
@@ -286,8 +286,8 @@ func TestBoard_UpdateName(t *testing.T) {
 		t.Errorf("Name = %q, want 新しい名前", got.Name)
 	}
 	// **改名で版を進めてはいけない**（ADR 0020）。updated_at はシーンの版で、
-	// 保存の照合基準になっている。進めると、そのボードを開いている別の
-	// メンバーの次の保存が、誰もシーンを触っていないのに 409 で断られる。
+	// 保存の照合基準になっている。進めると、そのボードを別のタブで
+	// 開いているぶんの次の保存が、誰もシーンを触っていないのに 409 で断られる。
 	// ここが切れると、SET に updated_at を足した実装が素通りする。
 	if !got.UpdatedAt.Equal(baseTime) {
 		t.Errorf("UpdatedAt = %v, want %v（改名で進めてはいけない）",

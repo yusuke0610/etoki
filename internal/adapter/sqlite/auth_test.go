@@ -32,7 +32,7 @@ func seedUser(t *testing.T, repo *sqlite.SessionRepository) port.User {
 }
 
 // login は改名で変わる。同定は (provider, subject) で行い、id は保たれる。
-// ここで id を振り直すと、ボードの所有者（PR-C）を見失う。
+// ここで id を振り直すと、セッションや MCP の許可が指す利用者を見失う。
 func TestUpsertUser_KeepsIDAcrossRename(t *testing.T) {
 	t.Parallel()
 
@@ -387,7 +387,7 @@ func TestFindUserByLogin_PrefersTheLatestHolderAfterRename(t *testing.T) {
 		t.Fatalf("FindUserByLogin(bob) = %+v, want %s（最後にログインした bob）", got, fresh.ID)
 	}
 
-	// 古い行は消さない。ボードの所有者やメンバーが指している（ID は保つ）。
+	// 古い行は消さない。セッションや MCP の許可が指している（ID は保つ）。
 	// login だけを外すので、A が入り直せば新しい login で引けるようになる。
 	prev, err := repo.FindUser(t.Context(), old.ID)
 	if err != nil {

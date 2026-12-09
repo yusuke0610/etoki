@@ -13,7 +13,7 @@ import (
 	"github.com/yusuke0610/etoki/port"
 )
 
-// newDiagramJobs は図のドラフトのジョブを作る。ボードの持ち主は操作者 "u1"。
+// newDiagramJobs は図のドラフトのジョブを作る。
 func newDiagramJobs(
 	t *testing.T, llm port.LLMClient, opts ...usecase.JobsOption,
 ) (*usecase.DiagramJobs, *fakeBoards) {
