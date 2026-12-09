@@ -73,6 +73,9 @@ type InterpretationService struct {
 type InterpretationResult struct {
 	Interpretation domain.Interpretation
 	ContentHash    string
+	// BaseRunID は前回ぶんとして読んだ、この注釈の最新の run。一度も作って
+	// いなければ nil。作成はこれをいまの最新の run と照合する（ADR 0122）。
+	BaseRunID *int64
 	// Context は囲みの外から添えたもの（ADR 0093）。**何を渡したかを結果と
 	// 一緒に返す。** 黙って材料を足して結果だけを返すと、出力がなぜそうなった
 	// かを読めない（中核思想 3）。
@@ -170,6 +173,8 @@ type preparedInterpretation struct {
 	annotation domain.Annotation
 	images     []port.Image
 	previous   []domain.PreviousItem
+	// baseRunID は previous を読んだ時点の最新の run。nil なら一度も作っていない。
+	baseRunID *int64
 	// context は始めた時点で揃える。走っているあいだに背景が書き換わっても、
 	// このジョブは始めたときの背景で読み、結果にもそちらを載せる。
 	context InterpretationContext
@@ -233,6 +238,19 @@ func (s *InterpretationService) prepare(
 	// **ボード全体の畳み込みを 1 回で引く。** この囲みのぶんは前回ぶんに、
 	// 別の絵のぶんは用語と重なりの参考に使う（ADR 0093）。どちらも同じ畳み込み
 	// （確定したものだけ、ADR 0056）から採る。
+	//
+	// **最新の run を先に読む**（ADR 0122）。作成はこれと照合する。畳み込みを
+	// 先に読むと、あいだに記録された run を前回ぶんに含めないまま、その run を
+	// 読んだことにして作成の照合を通す。この順なら、あいだに記録されても
+	// 照合で止まるだけで済む。
+	latest, err := s.mappings.FindLatestRun(ctx, boardID, annotationID)
+	if err != nil {
+		return preparedInterpretation{}, err
+	}
+	var baseRunID *int64
+	if latest != nil {
+		baseRunID = &latest.ID
+	}
 	byAnnotation, err := s.mappings.ListItemsByBoard(ctx, boardID)
 	if err != nil {
 		return preparedInterpretation{}, err
@@ -244,6 +262,7 @@ func (s *InterpretationService) prepare(
 		annotation: annotation,
 		images:     images,
 		previous:   toPreviousItems(byAnnotation[annotationID]),
+		baseRunID:  baseRunID,
 		context: InterpretationContext{
 			Premise:           acc.Board.Premise,
 			OtherItems:        others,
@@ -270,6 +289,7 @@ func (s *InterpretationService) execute(
 	return InterpretationResult{
 		Interpretation: in,
 		ContentHash:    string(p.scene.AnnotationHash(p.annotation)),
+		BaseRunID:      p.baseRunID,
 		Context:        p.context,
 	}, nil
 }

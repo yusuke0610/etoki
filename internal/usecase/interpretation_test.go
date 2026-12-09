@@ -277,6 +277,58 @@ func TestInterpret_SystemPromptExampleFollowsGranularity(t *testing.T) {
 //
 // epic を含む例の issue に p1 を残すと、小型モデル（gemma3:4b）はそれを書き写し、
 // 3 回とも検証に落ちて解釈が失敗した。issue 指定で起きた #251 と同じ形が、
+// 解釈は、前回ぶんとして読んだこの注釈の最新の run を結果に載せる（ADR 0122）。
+// 作成はこれといまの最新を照合するので、別の注釈の run や古い run を返すと、
+// 重複を止められないか、正当な作成を止める。
+func TestInterpret_ReportsBaseRun(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		// annotations は積む run の注釈を、積む順に並べたもの。
+		annotations []string
+		want        *int64
+	}{
+		{"一度も作っていない", nil, nil},
+		{"別の注釈の run だけ", []string{"annot-other"}, nil},
+		{"最新の run（別の注釈の run を後に積む）", []string{"annot-1", "annot-1", "annot-other"}, new(int64(2))},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			mappings := &fakeMappings{}
+			for _, annotationID := range tc.annotations {
+				if _, err := mappings.SaveRun(t.Context(), port.SyncRun{
+					BoardID: "board-1", AnnotationID: annotationID, ContentHash: "old", CreatedAt: baseTime,
+				}); err != nil {
+					t.Fatalf("seed run: %v", err)
+				}
+			}
+			llm := &fakeLLM{responses: []string{validLLMOutput}}
+			svc := usecase.NewInterpretationService(
+				&fakeBoards{board: newBoard(interpretScene)}, mappings, llm, newLimiter(),
+				usecase.WithMaxAttempts(1))
+
+			result, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
+			if err != nil {
+				t.Fatalf("interpret() = %v", err)
+			}
+			got := result.BaseRunID
+			if (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
+				t.Errorf("BaseRunID = %v, want %v", deref(got), deref(tc.want))
+			}
+		})
+	}
+}
+
+func deref(p *int64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
 // epic と指定なしに残っていた。前回の一覧があるときは、ref の書き方を例で見せる。
 // examplePreviousRef は出力例の previousRef の値を拾う。
 var examplePreviousRef = regexp.MustCompile(`"previousRef":\s*(null|"[^"]*")`)

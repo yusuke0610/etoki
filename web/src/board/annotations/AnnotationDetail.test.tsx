@@ -990,7 +990,7 @@ describe("AnnotationDetail", () => {
                   at: "2026-01-01T00:00:00Z",
                   granularity: "" as const,
                   result,
-                  created: creation?.status === "done" ? [items] : undefined,
+                  created: creation?.status === "done" ? [creation.run] : undefined,
                 },
               ],
               selectedId: 1,

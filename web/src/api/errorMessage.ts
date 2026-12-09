@@ -105,6 +105,10 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
     "絵解きのあとにボードが変わりました。絵解きからやり直してください。",
   previous_item_unknown:
     "更新先がこの絵のものではありません。絵解きからやり直してください。",
+  // 解釈のあとに作成が記録された（ADR 0122）。**ボードは変わっていない**ので
+  // content_hash_mismatch の文に畳まない。何が作られたかを先に確かめさせる。
+  creation_conflict:
+    "この絵解きのあとに、別のタブか端末、または応答の届かなかった作成で、GitHub への作成が記録されました。GitHub にあるものを確かめてから、絵解きからやり直してください。",
   // 大きさで弾かれた。**上限に届くのはほぼ貼った画像なので、そこまで言い切る。**
   // 「ボードが大きすぎます」だけでは、描いたものを減らせと読めてしまう。
   scene_too_large:
@@ -262,6 +266,33 @@ export function describeFailure(
   }
 
   return { message: `${action}: ${known}`, detail: e.message };
+}
+
+/**
+ * 作成の応答が返ってこなかったときの文言（ADR 0122）。
+ *
+ * **作られていないとは言わない。** サーバーは手を付けたぶんを記録している
+ * （ADR 0051）ので、応答だけを失った作成は GitHub に残っている。注釈の状態は
+ * 取り直してあるので、作成済みになっていればそれが答え。押し直しても、作られて
+ * いれば `creation_conflict` で止まる。
+ */
+const CREATION_NO_RESPONSE =
+  "作成の応答が届きませんでした。GitHub に作られているかもしれません。作成済みになっていたら、GitHub にあるものを確かめてから、絵解きからやり直してください。";
+
+/**
+ * 作成の失敗を画面に出せる形にする。
+ *
+ * **応答が返ってこなかったときだけ言い方を変える。** ほかの場面の「etoki に
+ * 接続できませんでした」は、取り消せない書き込みについては足りない。届かな
+ * かったのは応答だけかもしれない。
+ */
+export function describeCreationFailure(e: unknown): Failure {
+  const action = "作成できませんでした";
+  if (!(e instanceof ApiError)) {
+    log.error(action, e);
+    return { message: `${action}: ${CREATION_NO_RESPONSE}`, detail: "" };
+  }
+  return describeFailure(action, e);
 }
 
 /**

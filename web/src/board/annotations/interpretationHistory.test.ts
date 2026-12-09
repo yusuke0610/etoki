@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { Failure } from "../../api/errorMessage";
-import type { Granularity, InterpretationResult, SyncItem } from "../../api/types";
+import type {
+  CreatedRun,
+  Granularity,
+  InterpretationResult,
+  SyncItem,
+} from "../../api/types";
 import { createGenerations } from "../generation";
 import {
   addInterpretation,
@@ -19,6 +24,11 @@ import {
   trackJob,
   type InterpretationRun,
 } from "./interpretationHistory";
+
+/** 作成の応答 1 回ぶん。前提の run（ADR 0122）を見ないテストは ID を気にしない。 */
+function createdRun(items: SyncItem[], runId = 1): CreatedRun {
+  return { runId, createdAt: "2026-01-01T00:00:00Z", items };
+}
 
 function run(id: number, granularity: Granularity = ""): InterpretationRun {
   return {
@@ -181,12 +191,12 @@ function syncItem(localId: string, itemId: string): SyncItem {
 describe("作ったものの記録", () => {
   it("作った解釈にだけ、作成の回ごとに積まれる", () => {
     let state = addInterpretation(addInterpretation(emptyInterpretation, run(1)), run(2));
-    state = recordCreated(state, 1, [syncItem("e1", "PVTI_a")]);
-    state = recordCreated(state, 1, [syncItem("i1", "PVTI_b")]);
+    state = recordCreated(state, 1, createdRun([syncItem("e1", "PVTI_a")]));
+    state = recordCreated(state, 1, createdRun([syncItem("i1", "PVTI_b")]));
 
     expect(state.runs.find((r) => r.id === 1)?.created).toEqual([
-      [syncItem("e1", "PVTI_a")],
-      [syncItem("i1", "PVTI_b")],
+      createdRun([syncItem("e1", "PVTI_a")]),
+      createdRun([syncItem("i1", "PVTI_b")]),
     ]);
     expect(state.runs.find((r) => r.id === 2)?.created).toBeUndefined();
   });
@@ -195,12 +205,12 @@ describe("作ったものの記録", () => {
   it("落ちた解釈を指したら何もしない", () => {
     const state = addInterpretation(emptyInterpretation, run(1));
 
-    expect(recordCreated(state, 99, [syncItem("e1", "PVTI_a")])).toBe(state);
+    expect(recordCreated(state, 99, createdRun([syncItem("e1", "PVTI_a")]))).toBe(state);
   });
 
   it("選択は動かさない", () => {
     let state = addInterpretation(addInterpretation(emptyInterpretation, run(1)), run(2));
-    state = recordCreated(state, 1, [syncItem("e1", "PVTI_a")]);
+    state = recordCreated(state, 1, createdRun([syncItem("e1", "PVTI_a")]));
 
     expect(state.selectedId).toBe(2);
   });

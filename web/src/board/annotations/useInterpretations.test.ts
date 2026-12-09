@@ -619,10 +619,12 @@ describe("useInterpretations", () => {
       },
     ];
 
-    act(() => hook.current.recordCreated("a1", runId, items));
-    act(() => hook.current.recordCreated("a2", 1, items));
+    const created = { runId: 7, createdAt: "2026-01-01T00:00:00Z", items };
 
-    expect(hook.current.states.a1?.runs[0]?.created).toEqual([items]);
+    act(() => hook.current.recordCreated("a1", runId, created));
+    act(() => hook.current.recordCreated("a2", 1, created));
+
+    expect(hook.current.states.a1?.runs[0]?.created).toEqual([created]);
     expect(hook.current.states).not.toHaveProperty("a2");
   });
 

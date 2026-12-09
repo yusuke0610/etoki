@@ -1,4 +1,5 @@
 import type {
+  CreatedRun,
   Granularity,
   Interpretation,
   InterpretedItem,
@@ -83,6 +84,12 @@ export type DraftItem = {
 export type Draft = {
   summary: string;
   contentHash: string;
+  /**
+   * 作成が照合する前提の run（ADR 0122）。解釈が読んだ最新の run から始め、
+   * この下書きから作ったらその run に進める（`markCreated`）。無ければ一度も
+   * 作っていない。**組み立てない。** 受け取った値を持ち回るだけ。
+   */
+  baseRunId?: number;
   items: DraftItem[];
 };
 
@@ -98,6 +105,7 @@ export function createDraft(result: Interpretation): Draft {
   return {
     summary: result.summary,
     contentHash: result.contentHash,
+    ...(result.baseRunId === undefined ? {} : { baseRunId: result.baseRunId }),
     items: result.items.map((item) => ({
       item,
       selected: true,
@@ -134,12 +142,17 @@ function targetItemIdOf(d: DraftItem): string | undefined {
  * 渡すのは 1 回の作成で増えたぶんだけにする。前に作った項目を選び直して
  * いたのに、今回の作成に載らなかった（手前で失敗した）ものまで外すと、
  * 選んだ操作が黙って消える。
+ *
+ * **作成の前提をその run に進める**（ADR 0122）。保存が応答の版を次の基準に
+ * するのと同じで、進めないと、この下書きから続けて押した作成（作った項目の
+ * 選び直しや、途中で失敗した残り）が、自分の作った run と食い違って 409 になる。
  */
-export function markCreated(draft: Draft, created: SyncItem[]): Draft {
-  const byLocalId = new Map(created.map((it) => [it.localId, it]));
+export function markCreated(draft: Draft, created: CreatedRun): Draft {
+  const byLocalId = new Map(created.items.map((it) => [it.localId, it]));
 
   return {
     ...draft,
+    baseRunId: created.runId,
     items: draft.items.map((d) => {
       const written = byLocalId.get(d.item.localId);
       if (written === undefined) return d;
@@ -318,7 +331,12 @@ export function buildInterpretation(draft: Draft): Interpretation {
       return item;
     });
 
-  return { summary: draft.summary, contentHash: draft.contentHash, items };
+  return {
+    summary: draft.summary,
+    contentHash: draft.contentHash,
+    ...(draft.baseRunId === undefined ? {} : { baseRunId: draft.baseRunId }),
+    items,
+  };
 }
 
 /**

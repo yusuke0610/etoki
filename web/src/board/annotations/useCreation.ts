@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 
-import { boardsApi } from "../../api/boards";
-import { describeFailure } from "../../api/errorMessage";
-import type { Interpretation, SyncItem } from "../../api/types";
+import { ApiError, boardsApi } from "../../api/boards";
+import { describeCreationFailure } from "../../api/errorMessage";
+import type { CreatedRun, Interpretation } from "../../api/types";
 import type { Exclusion } from "../exclusion";
 import { createGenerations } from "../generation";
 import type { CreationState } from "./panelShared";
@@ -15,7 +15,7 @@ type Options = {
   recordCreated: (
     annotationId: string,
     interpretationId: number,
-    items: SyncItem[],
+    created: CreatedRun,
   ) => void;
   /** 引いてある実行の履歴を捨てる（`useRunHistories`）。 */
   discardRuns: (annotationId: string) => void;
@@ -99,7 +99,7 @@ export function useCreation({
           // 作ったものを解釈に結びつける。下書きはこれを見て、作れた項目を
           // 同じ下書きから新規に作らせない（ADR 0052）。応答を受けた時点で
           // 入れる。実行中は下書きが止まっているので、ここで外れても押せない。
-          recordCreated(annotationId, interpretationId, run.items);
+          recordCreated(annotationId, interpretationId, run);
           // 履歴は 1 件増えたので、引いてあるものは捨てる（`useRunHistories`）。
           discardRuns(annotationId);
           await refreshAnnotations();
@@ -113,13 +113,26 @@ export function useCreation({
             [annotationId]: { status: "done", run },
           }));
         } catch (e) {
+          // **作られているかもしれない失敗では、状態を取り直す**（ADR 0122）。
+          // 応答が届かなかった作成は、サーバーが記録しているかもしれない。
+          // 解釈のあとに作成が記録されていた（`creation_conflict`）なら、記録は
+          // 確かにある。どちらも取り直せば、作られていたらカードが作成済みになり、
+          // 「GitHub にある」から確かめられる。取り直しの失敗は自分で出す。
+          //
+          // **取り直してから失敗にする。** 成功のときと同じで、先に失敗にすると、
+          // 作成済みが畳み込みに入る前の隙間で押し直しと競合する。
+          const conflict = e instanceof ApiError && e.code === "creation_conflict";
+          // 409 はこの注釈に run があるという答えなので、作成先も固定されている
+          // （ADR 0014）。成功と同じく世代を見る前に伝える。
+          if (conflict) onRunRecorded(boardId);
+          if (conflict || !(e instanceof ApiError)) {
+            discardRuns(annotationId);
+            await refreshAnnotations();
+          }
           if (!generations.isCurrent(annotationId, generation)) return;
           setStates((prev) => ({
             ...prev,
-            [annotationId]: {
-              status: "error",
-              failure: describeFailure("作成できませんでした", e),
-            },
+            [annotationId]: { status: "error", failure: describeCreationFailure(e) },
           }));
         }
       });
