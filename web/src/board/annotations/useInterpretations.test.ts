@@ -14,7 +14,7 @@ import { exportAnnotationImage, imageDigest } from "../../excalidraw/image";
 import { JOB_POLL_MAX_FAILURES } from "../jobPolling";
 import { useInterpretations } from "./useInterpretations";
 
-// 画像の書き出しは canvas が要るので jsdom では動かない（`web/CLAUDE.md`）。
+// 画像の書き出しは canvas が要るので jsdom では動かない（`web/e2e/CLAUDE.md`）。
 // ここで見るのは、書き出した画像がそのまま解釈に渡ることと、保存のあとに
 // 書き出した画像と比べること（ADR 0123）。要約（`imageDigest`）は本物を使う。
 vi.mock("../../excalidraw/image", async (importOriginal) => ({
@@ -26,7 +26,7 @@ vi.mock("../../excalidraw/image", async (importOriginal) => ({
  * 注釈の解釈と、引いた解釈の履歴（#146 で `BoardPage` から切り出し）。
  *
  * **守りたいのは 4 つ。** 保存を挟んだら保存前のシーンに対する解釈を出さないこと
- * （`web/CLAUDE.md`「引いた解釈と実行の履歴」）、引き直しに失敗しても前の結果を
+ * （`web/src/board/annotations/CLAUDE.md`「引いた解釈と実行の履歴」）、引き直しに失敗しても前の結果を
  * 消さないこと、解釈をサーバーのジョブとして走らせ、画面を離れても止めないこと、
  * 開き直したら走っているジョブを画面に戻すこと（ADR 0085）。
  */

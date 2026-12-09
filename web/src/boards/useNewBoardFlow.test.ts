@@ -152,7 +152,7 @@ describe("useNewBoardFlow", () => {
     expect(result.current.template).toBe(BLANK_TEMPLATE);
   });
 
-  // 空のシーンを持っているのはサーバー（`web/CLAUDE.md` のひな形の節）。
+  // 空のシーンを持っているのはサーバー（`web/src/excalidraw/CLAUDE.md` のひな形の節）。
   it("ひな形が空白なら、シーンを送らない", async () => {
     const create = vi.spyOn(boardsApi, "create").mockResolvedValue(created);
     const { result } = typed("新しいボード");

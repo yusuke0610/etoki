@@ -324,7 +324,7 @@ export function useInterpretations({
   );
 
   // 開いたとき、走っている解釈と、終わったが受け取っていない解釈を画面に戻す。
-  // **ボードごとに 1 回だけ引く。** 注釈ごとには引かない（`web/CLAUDE.md`）。
+  // **ボードごとに 1 回だけ引く。** 注釈ごとには引かない（`web/src/board/annotations/CLAUDE.md`）。
   useEffect(() => {
     alive.current = true;
     if (!enabled) {

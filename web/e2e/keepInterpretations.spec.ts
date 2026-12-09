@@ -18,7 +18,7 @@ import { ANNOTATION_IDS, baseMock } from "./helpers/fixtures";
  * 文字側の入力はサーバーが返す要約で比べ、モックでは `changeInterpretationInput`
  * で表す（`editedDrafts.spec.ts`）。**ここで見るのは画像の側。** 送った画像と、
  * 保存の直後にキャンバスから書き出した画像を比べる。書き出しは canvas が要るので
- * 単体テストでは本物を通せない（`web/CLAUDE.md`「E2E テスト」）。
+ * 単体テストでは本物を通せない（`web/e2e/CLAUDE.md`「E2E テスト」）。
  *
  * 切れると: 書き出すたびに画像が変わる（同じ絵でも要約が揃わない）なら、変えて
  * いない絵の解釈まで捨てて、この spec の「残る」側が落ちる。比べずに全部残すなら、
