@@ -97,7 +97,7 @@ func New(cfg Config) (*Client, error) {
 	// ため（ADR 0050）で、http で届く GitHub は無い。綴りの誤り 1 つで本物の
 	// トークンを平文で外へ送らない。
 	if u.Scheme == "http" && !loopback.Hostname(u.Hostname()) {
-		return nil, fmt.Errorf("etoki: invalid github base url %q: http is allowed only for loopback", u.Redacted())
+		return nil, fmt.Errorf("etoki: invalid github base url %q: http is allowed only for loopback", baseurl.Redacted(u))
 	}
 
 	c := &Client{
