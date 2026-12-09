@@ -70,6 +70,10 @@ func toolText(res *mcp.CallToolResult) string {
 }
 
 // apiJSON は /api の応答を JSON の値に戻す。MCP の結果と同じ土俵で比べるため。
+//
+// **数値は json.Number で読む。** go-sdk は 1.9.0 から受け取った structuredContent
+// の数値を丸めずに json.Number で返す。float64 で読むと、同じ値でも型が違って
+// reflect.DeepEqual が落ちる。
 func apiJSON(t *testing.T, r *gin.Engine, path string) any {
 	t.Helper()
 
@@ -79,7 +83,9 @@ func apiJSON(t *testing.T, r *gin.Engine, path string) any {
 	}
 
 	var out any
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+	dec := json.NewDecoder(rec.Body)
+	dec.UseNumber()
+	if err := dec.Decode(&out); err != nil {
 		t.Fatalf("decode %s: %v", path, err)
 	}
 	return out
