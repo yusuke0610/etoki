@@ -209,7 +209,7 @@ export function InterpretationSection({
       {/*
         解釈の前でも詳細は開ける（粒度と種別を選ぶ場所がここなので）。何を押すと
         何が起きるかを出す。保存すると解釈は捨てる（前提のシーンが変わる、
-        web/CLAUDE.md）ので、開いたまま保存したときも同じ文に戻る。
+        web/src/board/annotations/CLAUDE.md）ので、開いたまま保存したときも同じ文に戻る。
       */}
       {!running && runs.length === 0 && !state?.failure && (
         <p className="hint">{beforeInterpretationHint(syncState)}</p>

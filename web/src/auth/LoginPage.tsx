@@ -35,8 +35,8 @@ export function LoginPage() {
   // 印を URL に残さない。残すと読み込み直すたびに同じ断りが出て、下の戻り先
   // （いま見えている場所）にも載る。積まずに置き換える（引き返す先ではない）。
   //
-  // **state から URL を導く effect ではない**（`web/CLAUDE.md`「開いているボードと
-  // URL」が禁じている形）。開いたときに 1 度だけ、サーバーが付けてきた印を外す。
+  // **state から URL を導く effect ではない**（`web/src/app/CLAUDE.md` の
+  // 「開いているボードと URL」が禁じている形）。開いたときに 1 度だけ、サーバーが付けてきた印を外す。
   // 押して `denied` が下りても URL は触らない。
   useEffect(() => {
     if (!denied) return;
