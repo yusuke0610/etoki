@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -293,6 +294,9 @@ type fakeGitHub struct {
 	reads []string
 	// readErr が非 nil なら ReadDraftIssue が失敗する。
 	readErr error
+	// converted は GitHub で issue に変換された item（#434）。実物と同じく、
+	// 読むと port.ErrDraftConverted で失敗する。
+	converted map[string]bool
 }
 
 // putDraft は GitHub に在る draft issue の内容を置く。
@@ -309,9 +313,14 @@ func (f *fakeGitHub) ReadDraftIssue(_ context.Context, itemID string) (port.Draf
 	if f.readErr != nil {
 		return port.DraftIssue{}, f.readErr
 	}
+	if f.converted[itemID] {
+		return port.DraftIssue{}, fmt.Errorf("github: item %s is not a draft issue (Issue): %w",
+			itemID, port.ErrDraftConverted)
+	}
 	d, ok := f.drafts[itemID]
 	if !ok {
-		return port.DraftIssue{}, errors.New("github: item is not a draft issue (not found)")
+		return port.DraftIssue{}, fmt.Errorf("github: item %s is not a draft issue (not found): %w",
+			itemID, port.ErrDraftGone)
 	}
 	return d, nil
 }

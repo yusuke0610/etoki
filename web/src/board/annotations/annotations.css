@@ -547,7 +547,9 @@
  * 取り消せない。上書きするか選択を外すまで押せないので、注意の帯で出す。
  * 色だけに頼らない。文（「GitHub で直されています」）が同じことを言っている。
  */
-.github-edited {
+/* 更新先が draft issue でなくなっていた（#434）も同じ注意の形で出す。 */
+.github-edited,
+.github-gone {
   margin-top: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border-left: 2px solid var(--color-warning);
@@ -555,7 +557,8 @@
   font-size: var(--text-sm);
 }
 
-.github-edited-note {
+.github-edited-note,
+.github-gone-note {
   margin: 0 0 var(--space-2);
   color: var(--color-warning);
 }

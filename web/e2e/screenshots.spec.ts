@@ -48,6 +48,7 @@ import {
   multiFrameMock,
   repositories,
   signedIn,
+  unavailableConflict,
   unselectedBoard,
   withConnections,
 } from "./helpers/fixtures";
@@ -174,6 +175,32 @@ test.describe("スクリーンショット", () => {
     await updating.locator(".github-edited").waitFor();
     await updating.locator(".github-edited").scrollIntoViewIfNeeded();
     await shot(page, "69-edited-on-github");
+  });
+
+  // 更新先が GitHub で issue に変換されていた（#434）。止まったところと、
+  // 新しく作るに倒して「もう 1 つできる」と言っているところを撮る。
+  test("issue に変換されていた更新先を撮る", async ({ page }) => {
+    const mock = matchedInterpretationMock();
+    mock.createItems = { status: 409, body: unavailableConflict("converted") };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "セッション管理");
+    const detail = annotationDetail(page, "セッション管理");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
+    const updating = detail.locator(".draft-item").filter({
+      has: page.getByLabel("1 件目のタイトル"),
+    });
+    await updating.locator(".github-gone").waitFor();
+    await updating.scrollIntoViewIfNeeded();
+    await shot(page, "70-draft-unavailable");
+
+    await updating.getByLabel("1 件目を更新するか新しく作るか").selectOption("create");
+    await updating
+      .getByText("変換された issue とは別に、draft issue をもう 1 つ作ります。")
+      .waitFor();
+    await updating.scrollIntoViewIfNeeded();
+    await shot(page, "70-create-beside-converted");
   });
 
   // 作る前に選び直せること、選び直した結果がどう見えるかを撮る（ADR 0024）。

@@ -82,12 +82,13 @@ func (h *handlers) failCreate(c *gin.Context, err error) {
 			slog.String("path", c.Request.URL.Path), slog.Any("error", err))
 	}
 
-	// GitHub で直されていた（ADR 0125）。**ステータスと code は表から引き**、
-	// ここで足すのは直された項目のいまの内容だけ。画面はそれで差分を見せる。
-	var edited *usecase.EditedOnGitHubError
-	if errors.As(err, &edited) {
+	// GitHub で直されていた・draft issue でなくなっていた（ADR 0125、#434）。
+	// **ステータスと code は表から引き**、ここで足すのは項目ごとの中身だけ。
+	// 画面はそれで差分と止まった理由を見せる。
+	var changed *usecase.ChangedOnGitHubError
+	if errors.As(err, &changed) {
 		if m, ok := lookupError(err); ok {
-			c.JSON(m.status, toCreationConflict(m.code, edited))
+			c.JSON(m.status, toCreationConflict(m.code, changed))
 			return
 		}
 	}
@@ -95,15 +96,23 @@ func (h *handlers) failCreate(c *gin.Context, err error) {
 	h.fail(c, err)
 }
 
-// toCreationConflict は GitHub で直されていた項目を 409 の本文に詰める。
-func toCreationConflict(code apitypes.ErrorCode, edited *usecase.EditedOnGitHubError) apitypes.CreationConflict {
-	items := make([]apitypes.EditedDraftIssue, len(edited.Items))
-	for i, it := range edited.Items {
-		items[i] = apitypes.EditedDraftIssue{
+// toCreationConflict は書く前に止めた項目を 409 の本文に詰める。
+func toCreationConflict(code apitypes.ErrorCode, changed *usecase.ChangedOnGitHubError) apitypes.CreationConflict {
+	edited := make([]apitypes.EditedDraftIssue, len(changed.Edited))
+	for i, it := range changed.Edited {
+		edited[i] = apitypes.EditedDraftIssue{
 			ItemID: it.ItemID, Title: it.Title, Body: it.Body, Version: it.Version,
 		}
 	}
-	return apitypes.CreationConflict{Code: code, Error: edited.Error(), EditedItems: items}
+	unavailable := make([]apitypes.UnavailableDraftIssue, len(changed.Unavailable))
+	for i, it := range changed.Unavailable {
+		unavailable[i] = apitypes.UnavailableDraftIssue{
+			ItemID: it.ItemID, Reason: apitypes.UnavailableReason(it.Reason),
+		}
+	}
+	return apitypes.CreationConflict{
+		Code: code, Error: changed.Error(), EditedItems: edited, UnavailableItems: unavailable,
+	}
 }
 
 // toOverwrites は上書きを選んだ項目を集める（ADR 0125）。

@@ -1312,5 +1312,131 @@ describe("AnnotationDetail", () => {
       };
       expect(sent.items[0]?.overwriteVersion).toBe("v1");
     });
+
+    // #434。issue に変換された更新先へは書かない。選択を外すか新しく作るかを選ばせる。
+    function unavailable(reason: "converted" | "deleted"): CreationState {
+      return {
+        status: "error",
+        failure: { message: "作成できませんでした", detail: "" },
+        unavailable: [{ itemId: "PVTI_e1", reason }],
+      };
+    }
+    const unavailableReason =
+      "GitHub で issue に変換されたか消された項目があります。選択を外すか、「新しく作る」に切り替えてください。";
+
+    // 押したあとで届いた 409 を、開いている下書きに載せる。
+    it("issue に変換されていたと止まったら、書き換えないと言い、新しく作るまで押させない", () => {
+      const onCreate = vi.fn();
+      const base = updating();
+      const { rerender } = render(
+        <AnnotationDetail {...base} creation={{ ...base.creation, onCreate }} />,
+      );
+      const stoppedBy = updating(unavailable("converted"));
+      rerender(
+        <AnnotationDetail
+          {...stoppedBy}
+          creation={{ ...stoppedBy.creation, onCreate }}
+        />,
+      );
+
+      expect(
+        screen.getByText(
+          "GitHub で issue に変換されています。etoki は issue を書き換えません。",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("選択を外すか、「新しく作る」に切り替えてください。"),
+      ).toBeInTheDocument();
+      // 書く相手が無いので、比べる差分も出さない。
+      expect(screen.queryByText("前回 etoki が書いた内容 → 今回送る内容")).toBeNull();
+      expect(screen.queryByText(/別に、draft issue をもう 1 つ作ります/)).toBeNull();
+
+      const button = screen.getByRole("button", { name: "GitHub で更新する" });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(unavailableReason);
+
+      fireEvent.change(screen.getByLabelText("1 件目を更新するか新しく作るか"), {
+        target: { value: "create" },
+      });
+      expect(
+        screen.getByText("変換された issue とは別に、draft issue をもう 1 つ作ります。"),
+      ).toBeInTheDocument();
+      const create = screen.getByRole("button", { name: "GitHub に作成する" });
+      expect(create).toBeEnabled();
+
+      fireEvent.click(create);
+      expect(onCreate).toHaveBeenCalledTimes(1);
+      const sent = onCreate.mock.calls[0]?.[2] as {
+        items: { previousItemId?: string }[];
+      };
+      expect(sent.items[0]?.previousItemId).toBeUndefined();
+    });
+
+    // 消えた更新先には残るものが無い。もう 1 つできるとは言わない。
+    it("消えていたと止まったら、そう言い、外せば通す", () => {
+      render(<AnnotationDetail {...updating(unavailable("deleted"))} />);
+
+      expect(screen.getByText("GitHub から消えています。")).toBeInTheDocument();
+      const button = screen.getByRole("button", { name: "GitHub で更新する" });
+      expect(button).toHaveAccessibleDescription(unavailableReason);
+
+      fireEvent.change(screen.getByLabelText("1 件目を更新するか新しく作るか"), {
+        target: { value: "create" },
+      });
+      expect(screen.queryByText(/別に、draft issue をもう 1 つ作ります/)).toBeNull();
+      expect(screen.getByRole("button", { name: "GitHub に作成する" })).toBeEnabled();
+    });
+
+    // 送らないなら何もできない。もう 1 つできるとは言わない。
+    it("新しく作るに倒しても、選択を外したら、もう 1 つできるとは言わない", () => {
+      render(<AnnotationDetail {...updating(unavailable("converted"))} />);
+
+      fireEvent.change(screen.getByLabelText("1 件目を更新するか新しく作るか"), {
+        target: { value: "create" },
+      });
+      const beside = "変換された issue とは別に、draft issue をもう 1 つ作ります。";
+      expect(screen.getByText(beside)).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText("1 件目を作成する"));
+      expect(screen.queryByText(beside)).toBeNull();
+    });
+
+    // この下書きから送った項目は、作った ID の書き換えにしか送れない（ADR 0052）。
+    // 「新しく作る」は選べないので、出口として言わない。
+    it("この下書きから送った項目なら、選択を外すことだけを言う", () => {
+      const base = updating(unavailable("converted"));
+      const state = base.interpretation.states["frame-1"];
+      const run = state?.runs[0];
+      if (!state || !run) throw new Error("解釈が無い");
+      const sent: SyncItem = {
+        itemId: "PVTI_e1",
+        kind: "epic",
+        title: "ログイン基盤の作り直し",
+        body: "今回の本文",
+        localId: "e1",
+        action: "updated",
+        confirmed: true,
+      };
+      render(
+        <AnnotationDetail
+          {...base}
+          interpretation={{
+            ...base.interpretation,
+            states: { "frame-1": { ...state, runs: [{ ...run, created: [[sent]] }] } },
+          }}
+        />,
+      );
+
+      fireEvent.click(screen.getByLabelText("1 件目を作成する"));
+      expect(screen.getByText("選択を外してください。")).toBeInTheDocument();
+      expect(screen.queryByLabelText("1 件目を更新するか新しく作るか")).toBeNull();
+    });
+
+    it("選択を外したら、送らないと言う", () => {
+      render(<AnnotationDetail {...updating(unavailable("converted"))} />);
+
+      fireEvent.click(screen.getByLabelText("1 件目を作成する"));
+      expect(screen.getByText("選択を外したので送りません。")).toBeInTheDocument();
+      expect(screen.queryByText(unavailableReason)).toBeNull();
+    });
   });
 });

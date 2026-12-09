@@ -10,6 +10,7 @@ import {
   editedOnGitHubConflict,
   matchedInterpretationMock,
   renamedEpicMock,
+  unavailableConflict,
 } from "./helpers/fixtures";
 
 // 3 状態判定の changed には、これまで「重複を作るか、何もしないか」しか出口が
@@ -399,6 +400,134 @@ test.describe("書き換える前に差分を見せる", () => {
       detail.getByText("選択を外したので送りません。GitHub の内容はそのまま残ります。"),
     ).toBeVisible();
     await expect(detail.getByLabel("1 件目は GitHub の内容を上書きする")).toHaveCount(0);
+    const button = detail.getByRole("button", { name: "GitHub に作成する" });
+    await expect(button).toBeEnabled();
+
+    mock.createItems = {
+      status: 201,
+      body: {
+        runId: 9,
+        createdAt: "2026-08-05T12:00:00Z",
+        items: [
+          {
+            itemId: "PVTI_new",
+            kind: "issue",
+            title: "新しく足す issue",
+            body: "",
+            localId: "i2",
+            action: "created",
+            confirmed: true,
+          },
+        ],
+      },
+    };
+    await button.click();
+    await expect(detail.getByText("1 件を作成しました。")).toBeVisible();
+    expect(mock.createRequests).toHaveLength(2);
+    expect((mock.createRequests[1]?.items ?? []).map((it) => it.localId)).toEqual(["i2"]);
+  });
+});
+
+// 更新先が GitHub で issue に変換されたか消されていたら、押したときに止める
+// （#434）。etoki は draft issue でないものを書き換えない。
+test.describe("draft issue でなくなっていた更新先", () => {
+  const blocked =
+    "GitHub で issue に変換されたか消された項目があります。選択を外すか、「新しく作る」に切り替えてください。";
+
+  test("issue に変換されていたら止め、新しく作るに倒すと、もう 1 つできると言ってから送る", async ({
+    page,
+  }) => {
+    const mock = matchedInterpretationMock();
+    mock.createItems = { status: 409, body: unavailableConflict("converted") };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "セッション管理");
+    const detail = annotationDetail(page, "セッション管理");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
+
+    const updating = detail.locator(".draft-item").filter({
+      has: page.getByLabel("1 件目のタイトル"),
+    });
+    await expect(
+      updating.getByText(
+        "GitHub で issue に変換されています。etoki は issue を書き換えません。",
+      ),
+    ).toBeVisible();
+    await expect(
+      updating.getByText("選択を外すか、「新しく作る」に切り替えてください。"),
+    ).toBeVisible();
+    // 書く相手が無いので、差分は出さない。
+    await expect(updating.locator("details.update-diff")).toHaveCount(0);
+
+    const button = detail.getByRole("button", { name: "GitHub に作成・更新する" });
+    await expect(button).toBeDisabled();
+    await expect(detail.getByText(blocked)).toBeVisible();
+
+    await updating.getByLabel("1 件目を更新するか新しく作るか").selectOption("create");
+    await expect(
+      updating.getByText("変換された issue とは別に、draft issue をもう 1 つ作ります。"),
+    ).toBeVisible();
+    await expect(detail.getByText(blocked)).toHaveCount(0);
+
+    mock.createItems = {
+      status: 201,
+      body: {
+        runId: 9,
+        createdAt: "2026-08-05T12:00:00Z",
+        items: [
+          {
+            itemId: "PVTI_again",
+            kind: "issue",
+            title: "セッションの有効期限を延ばす",
+            body: "書き直した本文",
+            localId: "i1",
+            action: "created",
+            confirmed: true,
+          },
+          {
+            itemId: "PVTI_new",
+            kind: "issue",
+            title: "新しく足す issue",
+            body: "",
+            localId: "i2",
+            action: "created",
+            confirmed: true,
+          },
+        ],
+      },
+    };
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await expect(detail.getByText("2 件を作成しました。")).toBeVisible();
+
+    // 1 回目は変換された item を更新先に載せ、2 回目は載せない。
+    expect(mock.createRequests).toHaveLength(2);
+    const targets = (n: number) =>
+      (mock.createRequests[n]?.items ?? []).map((it) => [it.localId, it.previousItemId]);
+    expect(targets(0)).toEqual([
+      ["i1", "PVTI_old"],
+      ["i2", undefined],
+    ]);
+    expect(targets(1)).toEqual([
+      ["i1", undefined],
+      ["i2", undefined],
+    ]);
+  });
+
+  test("消えていたら止め、選択を外せば残りだけを送れる", async ({ page }) => {
+    const mock = matchedInterpretationMock();
+    mock.createItems = { status: 409, body: unavailableConflict("deleted") };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "セッション管理");
+    const detail = annotationDetail(page, "セッション管理");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
+    await expect(detail.getByText("GitHub から消えています。")).toBeVisible();
+    await expect(detail.getByText(blocked)).toBeVisible();
+
+    await detail.getByLabel("1 件目を作成する").uncheck();
+    await expect(detail.getByText("選択を外したので送りません。")).toBeVisible();
     const button = detail.getByRole("button", { name: "GitHub に作成する" });
     await expect(button).toBeEnabled();
 

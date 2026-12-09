@@ -1,6 +1,21 @@
 package port
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// 書き換える item が draft issue でなくなっていたことを表す（#434）。
+// `GitHubClient.ReadDraftIssue` と `UpdateDraftIssue` が、何であったかの文言に
+// 包んで返す。ユースケース層は項目ごとに止める理由を分けるのに使う。
+var (
+	// ErrDraftConverted は、Project の item の中身が draft issue でなくなって
+	// いる（GitHub で issue に変換された）ことを表す。item は同じ ID のまま在る。
+	ErrDraftConverted = errors.New("etoki: project item is no longer a draft issue")
+
+	// ErrDraftGone は、Project に item が無い（GitHub で消された）ことを表す。
+	ErrDraftGone = errors.New("etoki: project item is gone")
+)
 
 // ProjectFieldOption は単一選択フィールドの選択肢。
 type ProjectFieldOption struct {
@@ -155,8 +170,9 @@ type GitHubClient interface {
 	// itemID は UpdateDraftIssue と同じ ProjectV2Item の ID。**読むのは書き換える
 	// 直前だけ。** GitHub で直された内容を、確かめずに上書きしないため。
 	//
-	// item が draft issue でなくなっていたら（本物の issue に変えられた、消された）、
-	// UpdateDraftIssue と同じくエラーを返す。
+	// item が draft issue でなくなっていたら、UpdateDraftIssue と同じくエラーを
+	// 返す。issue に変換されていれば ErrDraftConverted、消されていれば
+	// ErrDraftGone を包む。
 	ReadDraftIssue(ctx context.Context, itemID string) (DraftIssue, error)
 
 	// SetItemFieldValue はアイテムのカスタムフィールドに値を設定する。

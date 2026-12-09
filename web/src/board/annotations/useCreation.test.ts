@@ -141,6 +141,43 @@ describe("useCreation", () => {
     expect(onRunRecorded).not.toHaveBeenCalled();
   });
 
+  // GitHub の側が変わって止まった 409 は、直された項目と draft issue でなくなった
+  // 項目を 1 回に一緒に運ぶ（ADR 0125、#434）。**どちらの code でも両方を渡す。**
+  // code で片方だけ読むと、もう片方の項目は押し直すまで画面に出ない。
+  it.each(["edited_on_github", "draft_unavailable"])(
+    "%s で止まったら、直された項目と draft issue でなくなった項目を両方渡す",
+    async (code) => {
+      const editedItems = [{ itemId: "I_1", title: "t", body: "b", version: "v1" }];
+      const unavailableItems = [{ itemId: "I_2", reason: "converted" as const }];
+      vi.spyOn(boardsApi, "createItems").mockRejectedValue(
+        new ApiError(409, code, "stopped", editedItems, unavailableItems),
+      );
+      const { hook } = setup();
+
+      await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+
+      const state = hook.result.current.creation.states.a1;
+      if (state?.status !== "error") throw new Error("失敗になっていない");
+      expect(state.editedOnGitHub).toEqual(editedItems);
+      expect(state.unavailable).toEqual(unavailableItems);
+    },
+  );
+
+  // ほかの失敗の本文に載っていても読まない（契約ではその 2 つの code にしか載らない）。
+  it("ほかの code の失敗では、止まった項目を渡さない", async () => {
+    vi.spyOn(boardsApi, "createItems").mockRejectedValue(
+      new ApiError(409, "conflict", "x", [], [{ itemId: "I_2", reason: "deleted" }]),
+    );
+    const { hook } = setup();
+
+    await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+
+    const state = hook.result.current.creation.states.a1;
+    if (state?.status !== "error") throw new Error("失敗になっていない");
+    expect(state.unavailable).toBeUndefined();
+    expect(state.editedOnGitHub).toBeUndefined();
+  });
+
   // 切れると: 最初の作成のあと、開き直すまで「作成先を変更」が押せたまま残り、
   // 選び直した先で 409 になる（#514）。
   it("作成の応答が届いたら、run を記録したボードを伝える", async () => {

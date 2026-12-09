@@ -76,16 +76,25 @@ var (
 	//
 	// 書き換えは前の内容を丸ごと置き換え、取り消せない。直された内容を見せずに
 	// 上書きすると、開発者は失ったあとで気づく。返すときは
-	// *EditedOnGitHubError に包み、GitHub のいまの内容を添える。
+	// *ChangedOnGitHubError に包み、GitHub のいまの内容を添える。
 	ErrEditedOnGitHub = errors.New("etoki: draft issue was edited on GitHub")
 
 	// ErrDraftUnreadable は、書き換える draft issue のいまの内容を読めなかったことを
 	// 表す（ADR 0125）。
 	//
 	// **読めなければ書かない。** 確かめられなかったものを、確かめたように上書き
-	// しない。本物の issue に変えられた・消された item もここに来る（書き換え
-	// られない item は読めない、`port.GitHubClient.ReadDraftIssue`）。
+	// しない。issue に変換された・消された item はここではなく
+	// ErrDraftUnavailable に来る。
 	ErrDraftUnreadable = errors.New("etoki: cannot read the draft issue to update")
+
+	// ErrDraftUnavailable は、書き換える item が draft issue でなくなっていた
+	// （GitHub で issue に変換された、消された）ことを表す（#434）。
+	//
+	// etoki が書き換えるのは draft issue だけ。変換後の issue には人の作業が
+	// 載っていて、丸ごとの置き換えで失うものが大きい。上書きを選んでも通らない
+	// ので、選択を外すか新しく作るかを開発者が選ぶ。返すときは
+	// *ChangedOnGitHubError に包み、項目ごとにどうなっていたかを添える。
+	ErrDraftUnavailable = errors.New("etoki: draft issue to update was converted or deleted on GitHub")
 
 	// ErrTargetNotSelected はボードに作成先が設定されていないことを表す。
 	//
@@ -103,24 +112,65 @@ type EditedItem struct {
 	Version string
 }
 
-// EditedOnGitHubError は ErrEditedOnGitHub に、直されていた項目を添える。
+// UnavailableReason は、書き換える item が draft issue でなくなっていた理由（#434）。
+type UnavailableReason string
+
+const (
+	// UnavailableConverted は GitHub で issue に変換されたこと。item は同じ ID で在る。
+	UnavailableConverted UnavailableReason = "converted"
+	// UnavailableDeleted は GitHub で消されたこと。
+	UnavailableDeleted UnavailableReason = "deleted"
+)
+
+// UnavailableItem は draft issue でなくなっていた書き換え先（#434）。
+type UnavailableItem struct {
+	ItemID string
+	Reason UnavailableReason
+}
+
+// ChangedOnGitHubError は、書く前に GitHub を読んで止めたときの項目を添える
+// （ADR 0125、#434）。直されていた項目と、draft issue でなくなっていた項目を
+// **1 回の止まりで全部返す。** 片方ずつ返すと、片方を片付けて押し直したところで
+// もう片方で止まる。
+//
+// 包む sentinel は、draft issue でなくなった項目があれば ErrDraftUnavailable、
+// 無ければ ErrEditedOnGitHub。前者は上書きを選んでも通らないので、そちらの
+// 案内を優先する。
 //
 // **読んだ内容は保存しない。** 画面が差分を見せるためだけに運ぶ。保存すると
 // 逆方向の同期（スコープ外）の入口になる。
-type EditedOnGitHubError struct {
-	Items []EditedItem
+type ChangedOnGitHubError struct {
+	Edited      []EditedItem
+	Unavailable []UnavailableItem
 }
 
-func (e *EditedOnGitHubError) Error() string {
-	ids := make([]string, len(e.Items))
-	for i, it := range e.Items {
-		ids[i] = it.ItemID
+func (e *ChangedOnGitHubError) Error() string {
+	var parts []string
+	if len(e.Unavailable) > 0 {
+		items := make([]string, len(e.Unavailable))
+		for i, it := range e.Unavailable {
+			items[i] = fmt.Sprintf("%s (%s)", it.ItemID, it.Reason)
+		}
+		parts = append(parts, fmt.Sprintf("%v: %s: deselect or create anew",
+			ErrDraftUnavailable, strings.Join(items, ", ")))
 	}
-	return fmt.Sprintf("%v: %s: show the diff and choose to overwrite or deselect",
-		ErrEditedOnGitHub, strings.Join(ids, ", "))
+	if len(e.Edited) > 0 {
+		ids := make([]string, len(e.Edited))
+		for i, it := range e.Edited {
+			ids[i] = it.ItemID
+		}
+		parts = append(parts, fmt.Sprintf("%v: %s: show the diff and choose to overwrite or deselect",
+			ErrEditedOnGitHub, strings.Join(ids, ", ")))
+	}
+	return strings.Join(parts, "; ")
 }
 
-func (e *EditedOnGitHubError) Unwrap() error { return ErrEditedOnGitHub }
+func (e *ChangedOnGitHubError) Unwrap() error {
+	if len(e.Unavailable) > 0 {
+		return ErrDraftUnavailable
+	}
+	return ErrEditedOnGitHub
+}
 
 // Overwrites は、GitHub で直されていた項目のうち、開発者が上書きを選んだもの
 // （ADR 0125）。キーは更新先の item ID、値はそのとき見せた内容の
@@ -196,8 +246,8 @@ func NewCreationService(
 // ErrCreationIncomplete を返す。GitHub 側に作られた draft issue は削除しないので、
 // 記録しないと etoki から追跡できなくなる（ADR 0009）。
 //
-// 書き換える項目が GitHub で直されていたら、何も書かずに
-// *EditedOnGitHubError を返す（ADR 0125）。overwrites で上書きを選んだ項目は、
+// 書き換える項目が GitHub で直されていたか、draft issue でなくなっていたら、
+// 何も書かずに *ChangedOnGitHubError を返す（ADR 0125、#434）。overwrites で上書きを選んだ項目は、
 // そのとき見せた内容のままなら書き換える。
 func (s *CreationService) Create(
 	ctx context.Context, boardID, annotationID, contentHash string, in domain.Interpretation,
@@ -284,7 +334,7 @@ func (s *CreationService) Create(
 	// 書き換える前に、GitHub で直されていないかを確かめる（ADR 0125）。**書き
 	// 込みのすぐ手前に置く。** 比べてから書くまでの隙間は消せないので、せめて
 	// 短くする。フィールドの確かめ（上）より後なのも同じ理由。
-	if err := s.checkEditedOnGitHub(ctx, in, known, overwrites); err != nil {
+	if err := s.checkChangedOnGitHub(ctx, in, known, overwrites); err != nil {
 		return nil, err
 	}
 
@@ -365,8 +415,8 @@ func checkPreviousItems(in domain.Interpretation, known []port.SyncItem) error {
 	return nil
 }
 
-// checkEditedOnGitHub は、書き換える draft issue が前回 etoki が書いたあとに
-// GitHub で直されていないかを確かめる（ADR 0125）。
+// checkChangedOnGitHub は、書き換える draft issue が前回 etoki が書いたあとに
+// GitHub で直されていないか、draft issue のまま在るかを確かめる（ADR 0125、#434）。
 //
 // **全件を比べてから返す。** 最初の 1 件で止めると、選び直して押すたびに次の
 // 1 件で止まる。読むのは書き換える項目だけで、新しく作る項目のために GitHub を
@@ -374,7 +424,7 @@ func checkPreviousItems(in domain.Interpretation, known []port.SyncItem) error {
 //
 // 比べる相手は畳み込みの控え（`sync_items` の title / body、ADR 0023）。読んだ
 // 内容は返すだけで保存しない。
-func (s *CreationService) checkEditedOnGitHub(
+func (s *CreationService) checkChangedOnGitHub(
 	ctx context.Context, in domain.Interpretation, known []port.SyncItem, overwrites Overwrites,
 ) error {
 	written := make(map[string]port.SyncItem, len(known))
@@ -382,7 +432,10 @@ func (s *CreationService) checkEditedOnGitHub(
 		written[it.ItemID] = it
 	}
 
-	var edited []EditedItem
+	var (
+		edited      []EditedItem
+		unavailable []UnavailableItem
+	)
 	for _, item := range in.Items {
 		if item.PreviousItemID == nil {
 			continue
@@ -390,6 +443,16 @@ func (s *CreationService) checkEditedOnGitHub(
 		itemID := *item.PreviousItemID
 
 		current, err := s.github.ReadDraftIssue(ctx, itemID)
+		// draft issue でなくなっていた（#434）。読めなかったのとは分ける。どの
+		// 項目を外すか新しく作るかを、項目ごとに選ばせる。
+		if errors.Is(err, port.ErrDraftConverted) {
+			unavailable = append(unavailable, UnavailableItem{ItemID: itemID, Reason: UnavailableConverted})
+			continue
+		}
+		if errors.Is(err, port.ErrDraftGone) {
+			unavailable = append(unavailable, UnavailableItem{ItemID: itemID, Reason: UnavailableDeleted})
+			continue
+		}
 		if errors.Is(err, port.ErrForbidden) {
 			// 作成先に触れない。打ち手は作成先の設定なので、フィールドの確かめと
 			// 同じく port の sentinel のまま返す。
@@ -414,8 +477,8 @@ func (s *CreationService) checkEditedOnGitHub(
 		})
 	}
 
-	if len(edited) > 0 {
-		return &EditedOnGitHubError{Items: edited}
+	if len(edited) > 0 || len(unavailable) > 0 {
+		return &ChangedOnGitHubError{Edited: edited, Unavailable: unavailable}
 	}
 	return nil
 }

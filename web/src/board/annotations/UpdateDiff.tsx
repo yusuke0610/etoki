@@ -1,4 +1,9 @@
-import type { EditedDraftIssue, InterpretedItem, SyncItem } from "../../api/types";
+import type {
+  EditedDraftIssue,
+  InterpretedItem,
+  SyncItem,
+  UnavailableReason,
+} from "../../api/types";
 import { diffLines } from "./lineDiff";
 
 /**
@@ -12,6 +17,10 @@ import { diffLines } from "./lineDiff";
  * - 「GitHub のいまの内容 → 今回送る内容」。何が消えるのか。送ったら GitHub で
  *   直されていると止まったときだけ出す。**開いて出す。** 消えるのは人が GitHub で
  *   書いたもので、ここを読まずに上書きを選ばせない。
+ *
+ * **更新先が draft issue でなくなっていたら、どちらも出さない**（#434）。
+ * issue に変換されたか消されていて、etoki はそこへ書かない。書き換える相手が
+ * 無いので比べるものも無く、出すのはそのことと、選べる出口だけ。
  */
 export function UpdateDiff({
   annotationId,
@@ -20,6 +29,8 @@ export function UpdateDiff({
   written,
   githubEdit,
   overwrite,
+  unavailable,
+  canCreateInstead,
   selected,
   frozen,
   onOverwrite,
@@ -33,6 +44,10 @@ export function UpdateDiff({
   /** 止まったときの GitHub のいまの内容。止まっていなければ undefined。 */
   githubEdit: EditedDraftIssue | undefined;
   overwrite: boolean;
+  /** 更新先が draft issue でなくなっていたときの理由（#434）。無ければ undefined。 */
+  unavailable: UnavailableReason | undefined;
+  /** 「新しく作る」に切り替えられるか。この下書きから作った項目は切り替えられない。 */
+  canCreateInstead: boolean;
   selected: boolean;
   frozen: boolean;
   onOverwrite: (overwrite: boolean) => void;
@@ -41,6 +56,15 @@ export function UpdateDiff({
   // 控えを取り始める前（ADR 0023）に作った item は、控えが空のまま残っている。
   const noSnapshot =
     written === undefined || (written.title === "" && written.body === "");
+
+  if (unavailable !== undefined) {
+    return (
+      <div className="github-gone">
+        <p className="github-gone-note">{UNAVAILABLE_NOTE[unavailable]}</p>
+        <p className="hint">{unavailableExit(selected, canCreateInstead)}</p>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -92,6 +116,23 @@ export function UpdateDiff({
       </details>
     </>
   );
+}
+
+/**
+ * 更新先がどうなっていたか（#434）。**変換された issue は書き換えないと言う。**
+ * 中身が残っているので、etoki がそこへ書けば直せると読まれうる。
+ */
+const UNAVAILABLE_NOTE: Record<UnavailableReason, string> = {
+  converted: "GitHub で issue に変換されています。etoki は issue を書き換えません。",
+  deleted: "GitHub から消えています。",
+};
+
+/** 止まった項目の出口。どちらにするかは開発者が選ぶ（中核思想 3）。 */
+function unavailableExit(selected: boolean, canCreateInstead: boolean): string {
+  if (!selected) return "選択を外したので送りません。";
+  return canCreateInstead
+    ? "選択を外すか、「新しく作る」に切り替えてください。"
+    : "選択を外してください。";
 }
 
 /**

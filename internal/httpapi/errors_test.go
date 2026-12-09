@@ -65,6 +65,8 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrPreviousItemUnknown, http.StatusConflict, apitypes.ErrorCodePreviousItemUnknown},
 	"usecase.ErrEditedOnGitHub": {
 		usecase.ErrEditedOnGitHub, http.StatusConflict, apitypes.ErrorCodeEditedOnGithub},
+	"usecase.ErrDraftUnavailable": {
+		usecase.ErrDraftUnavailable, http.StatusConflict, apitypes.ErrorCodeDraftUnavailable},
 
 	// 413 の 3 つ。**畳まない。** 「貼った画像を減らす」「会話をやり直す」
 	// 「送っているものを見直す」で打ち手が違う。
@@ -130,6 +132,9 @@ var notMapped = map[string]string{
 	"port.ErrLLMTruncated":  "usecase.ErrLLMTruncated に写して返す",
 	"port.ErrLLMRefused":    "usecase.ErrLLMRefused に写して返す",
 	"port.ErrLLMOverloaded": "usecase.ErrLLMOverloaded に写して返す",
+	// ReadDraftIssue が名乗る、書き換え先が draft issue でなくなった理由（#434）。
+	"port.ErrDraftConverted": "usecase.ErrDraftUnavailable に項目ごとの理由として写して返す",
+	"port.ErrDraftGone":      "usecase.ErrDraftUnavailable に項目ごとの理由として写して返す",
 	// ログインのコールバックはブラウザのトップレベル遷移で、JSON を返さない。
 	"usecase.ErrLoginNotAllowed": "failAuth がログインの画面へ理由つきで戻す（#492）",
 }

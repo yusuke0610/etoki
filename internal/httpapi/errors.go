@@ -78,6 +78,7 @@ var errorMappings = []errorMapping{
 	// 上書きするか選択を外すかを選ぶ話なので、上の 2 つに畳まない。本文には
 	// 直された項目のいまの内容が載る（create.go の failCreate）。
 	{usecase.ErrEditedOnGitHub, http.StatusConflict, apitypes.ErrorCodeEditedOnGithub},
+	{usecase.ErrDraftUnavailable, http.StatusConflict, apitypes.ErrorCodeDraftUnavailable},
 
 	// 既定の上限を超える本文。**scene_too_large に畳まない。** あちらは「貼った
 	// 画像を減らす」、こちらは「送っているものがそもそも想定外」で、画面が

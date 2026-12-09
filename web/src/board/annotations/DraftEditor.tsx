@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 
 import type {
-  EditedDraftIssue,
   Granularity,
   Interpretation,
   InterpretedItem,
@@ -20,12 +19,16 @@ import {
   canResend,
   buildInterpretation,
   createDraft,
+  createsBesideConverted,
+  type Draft,
   draftEdited,
   leftBehindItemIds,
   markCreated,
   markEditedOnGitHub,
+  markUnavailable,
   orphanedLocalIds,
   pendingGitHubEdit,
+  pendingUnavailable,
   renamedEpics,
   selectedActions,
   setBody,
@@ -103,10 +106,7 @@ export function DraftEditor({
   // ときに、作成済みの項目が全部選ばれた状態に戻ると押し直しで重複する
   // （ADR 0052）。
   const [draft, setDraft] = useState(() =>
-    markEditedOnGitHub(
-      created.reduce(markCreated, createDraft(result)),
-      editedOnGitHubOf(creation) ?? [],
-    ),
+    markChangedOnGitHub(created.reduce(markCreated, createDraft(result)), creation),
   );
   // 下書きに反映した作成の回数。**増えたぶんだけを反映する。** 前に作った
   // 項目を選び直していたのに、今回の作成に載らなかったものまで外すと、選んだ
@@ -119,15 +119,16 @@ export function DraftEditor({
     setDraft((d) => created.slice(appliedCreations).reduce(markCreated, d));
   }
 
-  // GitHub で直されていると止まったら、その内容を項目に載せる（ADR 0125）。
-  // **届いた 409 ごとに 1 回だけ反映する。** 描くたびに載せ直す必要は無く、
-  // 応答が変わったときだけ見る。載せ直しても、版が同じ項目は選んだ上書きを
-  // 残す（`markEditedOnGitHub`）。描画中に揃えるのは作成の反映と同じ理由。
-  const edited409 = editedOnGitHubOf(creation);
-  const [appliedEdited, setAppliedEdited] = useState(edited409);
-  if (edited409 !== appliedEdited) {
-    setAppliedEdited(edited409);
-    if (edited409 !== undefined) setDraft((d) => markEditedOnGitHub(d, edited409));
+  // GitHub で直されていたか、draft issue でなくなっていたと止まったら、それを
+  // 項目に載せる（ADR 0125、#434）。**届いた失敗ごとに 1 回だけ反映する。**
+  // 描くたびに載せ直す必要は無く、応答が変わったときだけ見る。載せ直しても、
+  // 版が同じ項目は選んだ上書きを残す（`markEditedOnGitHub`）。描画中に揃えるのは
+  // 作成の反映と同じ理由。
+  const failed = creation?.status === "error" ? creation : undefined;
+  const [appliedFailure, setAppliedFailure] = useState(failed);
+  if (failed !== appliedFailure) {
+    setAppliedFailure(failed);
+    if (failed !== undefined) setDraft((d) => markChangedOnGitHub(d, failed));
   }
 
   // 手直ししたか（#432）。比べる相手は絵解いた答えそのもの。
@@ -170,6 +171,12 @@ export function DraftEditor({
   const lockedItems = new Set(
     draft.items.filter((d) => !canResend(d)).map((d) => d.item.localId),
   );
+  // 変換された issue の代わりに新しく作る項目（#434）。送らないなら何もできない。
+  const besideConverted = new Set(
+    draft.items
+      .filter((d) => d.selected && createsBesideConverted(d))
+      .map((d) => d.item.localId),
+  );
   const orphans = orphanedLocalIds(draft);
   const reasons = blockingReasons(draft, granularity);
   // 今回の作成で GitHub 側に置き去りになるもの（ADR 0026）。
@@ -204,6 +211,8 @@ export function DraftEditor({
         written={previous.find((it) => it.itemId === target)}
         githubEdit={pendingGitHubEdit(d)}
         overwrite={d.overwrite ?? false}
+        unavailable={pendingUnavailable(d)?.reason}
+        canCreateInstead={!d.createdItemId && canResend(d)}
         selected={d.selected}
         frozen={frozen}
         onOverwrite={(overwrite) =>
@@ -224,6 +233,7 @@ export function DraftEditor({
       unconfirmed={unconfirmedItems.has(item.localId)}
       locked={lockedItems.has(item.localId)}
       updatesPrevious={updatesPrevious.get(item.localId) ?? false}
+      besideConverted={besideConverted.has(item.localId)}
       orphan={orphans.has(item.localId)}
       frozen={frozen}
       editableKind={editableKind}
@@ -321,6 +331,7 @@ function DraftItemFields({
   unconfirmed,
   locked,
   updatesPrevious,
+  besideConverted,
   orphan,
   frozen,
   editableKind,
@@ -380,6 +391,11 @@ function DraftItemFields({
    * 指す先が無いので、選ばせるものが無い。
    */
   updatesPrevious: boolean;
+  /**
+   * GitHub で issue に変換された更新先の代わりに、新しく作る項目か（#434）。
+   * 変換された issue は残るので、もう 1 つできることを押す前に言う。
+   */
+  besideConverted: boolean;
   /**
    * 親を失ったまま作られる issue かどうか。
    *
@@ -523,6 +539,11 @@ function DraftItemFields({
           )}
         </div>
       )}
+      {besideConverted && (
+        <p className="hint">
+          変換された issue とは別に、draft issue をもう 1 つ作ります。
+        </p>
+      )}
 
       {/*
         親が消えたことを黙って起こさない（ADR 0024）。作られるものが変わって
@@ -633,9 +654,15 @@ function LeftBehind({
   );
 }
 
-/** 作成が GitHub で直されていると止まったなら、その項目。ほかは undefined。 */
-function editedOnGitHubOf(
-  creation: CreationState | undefined,
-): EditedDraftIssue[] | undefined {
-  return creation?.status === "error" ? creation.editedOnGitHub : undefined;
+/**
+ * 作成が GitHub の側の変化で止まったなら、その項目を下書きに載せる
+ * （ADR 0125、#434）。直された項目と、draft issue でなくなっていた項目は、
+ * 1 回の 409 に一緒に載りうる。
+ */
+function markChangedOnGitHub(draft: Draft, creation: CreationState | undefined): Draft {
+  if (creation?.status !== "error") return draft;
+  return markUnavailable(
+    markEditedOnGitHub(draft, creation.editedOnGitHub ?? []),
+    creation.unavailable ?? [],
+  );
 }

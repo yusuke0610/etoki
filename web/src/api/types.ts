@@ -158,6 +158,8 @@ export type CreationConflict = Schemas["CreationConflict"];
 
 /** GitHub で直されていた draft issue の、いまの内容（ADR 0125）。 */
 export type EditedDraftIssue = Schemas["EditedDraftIssue"];
+export type UnavailableDraftIssue = Schemas["UnavailableDraftIssue"];
+export type UnavailableReason = Schemas["UnavailableReason"];
 
 /** 失敗したときのレスポンスボディ。 */
 export type ErrorResponse = Schemas["ErrorResponse"];

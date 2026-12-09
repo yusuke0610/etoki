@@ -37,6 +37,7 @@ import {
   interpretation,
   matchedInterpretationMock,
   signedIn,
+  unavailableConflict,
   withConnections,
 } from "./helpers/fixtures";
 
@@ -172,6 +173,28 @@ test.describe("押せない理由が本文として読める", () => {
     await expectBlockedReason(
       button,
       "GitHub で直された項目があります。上書きするか、選択を外してください。",
+    );
+  });
+
+  // 更新先が GitHub で issue に変換されていた（#434）。選択を外すか新しく作るに
+  // 倒すまで押させない。
+  test("GitHub に作成・更新する：更新先が draft issue でなくなっていたとき", async ({
+    page,
+  }) => {
+    const mock = matchedInterpretationMock();
+    mock.createItems = { status: 409, body: unavailableConflict() };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "セッション管理");
+    const detail = annotationDetail(page, "セッション管理");
+    await interpret(card);
+    const button = detail.getByRole("button", { name: "GitHub に作成・更新する" });
+    await button.click();
+    await detail.locator(".github-gone").waitFor();
+
+    await expectBlockedReason(
+      button,
+      "GitHub で issue に変換されたか消された項目があります。選択を外すか、「新しく作る」に切り替えてください。",
     );
   });
 
@@ -998,6 +1021,27 @@ for (const colorScheme of ["light", "dark"] as const) {
       await detail.getByText("前回 etoki が書いた内容 → 今回送る内容").click();
       await detail.locator("details.update-diff[open] .line-diff").first().waitFor();
 
+      await expectNoAxeViolations(page);
+    });
+
+    // 更新先が issue に変換されていた項目（#434）。作成が 409 で止まらないと出ず、
+    // 新しく作るに倒すと「もう 1 つできる」の文が出る。両方を見る。
+    test("issue に変換されていた更新先を、新しく作るに倒した状態", async ({ page }) => {
+      const mock = matchedInterpretationMock();
+      mock.createItems = { status: 409, body: unavailableConflict() };
+      await openBoardWithMock(page, mock);
+
+      const card = annotationCard(page, "セッション管理");
+      const detail = annotationDetail(page, "セッション管理");
+      await interpret(card);
+      await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
+      await detail.locator(".github-gone").waitFor();
+      await expectNoAxeViolations(page);
+
+      await detail.getByLabel("1 件目を更新するか新しく作るか").selectOption("create");
+      await detail
+        .getByText("変換された issue とは別に、draft issue をもう 1 つ作ります。")
+        .waitFor();
       await expectNoAxeViolations(page);
     });
 
