@@ -73,9 +73,11 @@ func (j *InterpretationJobs) Start(
 			// 背景は何でも書けるので末尾に置く（区切りの後ろに続くものが無い）。
 			//
 			// **矢印のつながりも鍵に入れる**（ADR 0096）。テキストを変えずに矢印を
-			// つなぎ直した保存でも、LLM に渡すものは変わる。
+			// つなぎ直した保存でも、LLM に渡すものは変わる。入れるのは LLM に渡す形
+			// （connectionsSection）で、ハッシュの形（ArrowLink）ではないので、
+			// ComputeContentHash には矢印を渡さない。
 			key: annotationID + "\x00" + string(domain.ComputeContentHash(
-				promptTexts(p.scene.AnnotationTexts(annotationID)), p.annotation.Granularity, p.annotation.Kind)) +
+				promptTexts(p.scene.AnnotationTexts(annotationID)), nil, p.annotation.Granularity, p.annotation.Kind)) +
 				"\x00" + connectionsSection(p.scene.AnnotationConnections(annotationID)) +
 				"\x00" + p.context.Premise,
 			attrs: []any{

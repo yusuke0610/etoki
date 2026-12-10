@@ -17,13 +17,37 @@ func baseElements() []domain.TextElement {
 // hash は種別を指定しない既定の呼び出し。種別を見るケースだけが
 // hashOfKind を使う。
 func hash(elems []domain.TextElement, g domain.Granularity) domain.ContentHash {
-	return domain.ComputeContentHash(elems, g, domain.DiagramKindUnspecified)
+	return domain.ComputeContentHash(elems, nil, g, domain.DiagramKindUnspecified)
 }
 
 func hashOfKind(
 	elems []domain.TextElement, g domain.Granularity, k domain.DiagramKind,
 ) domain.ContentHash {
-	return domain.ComputeContentHash(elems, g, k)
+	return domain.ComputeContentHash(elems, nil, g, k)
+}
+
+// hashOfLinks は矢印のつながりを見るケースの呼び出し。
+func hashOfLinks(links []domain.ArrowLink) domain.ContentHash {
+	return domain.ComputeContentHash(baseElements(), links, domain.GranularityAuto, domain.DiagramKindUnspecified)
+}
+
+// baseLinks は矢印のつながりを見るケースの出発点。囲みの中どうしをつないだ
+// 矢印と、片方が囲みの外につながった矢印。
+func baseLinks() []domain.ArrowLink {
+	return []domain.ArrowLink{
+		{
+			ID:      "a1",
+			Start:   domain.LinkEnd{Bound: true, Inside: true, ElementID: "u"},
+			End:     domain.LinkEnd{Bound: true, Inside: true, ElementID: "w"},
+			EndHead: true,
+		},
+		{
+			ID:      "a2",
+			Start:   domain.LinkEnd{Bound: true, Inside: true, ElementID: "w"},
+			End:     domain.LinkEnd{Bound: true},
+			EndHead: true,
+		},
+	}
 }
 
 // A-1: テキスト要素が 0 件でも算出できる。
@@ -197,9 +221,10 @@ func TestComputeContentHash_AddingElementAltersHash(t *testing.T) {
 
 // A-11: 図形だけの変更は検知しない。
 //
-// これはバグではなく仕様である。ハッシュの入力はテキスト要素だけなので、
-// 矢印や座標をいくら動かしてもハッシュは変わらない。ADR に記録した既知の
-// 限界を、後から善意で「直されて」しまわないようテストで固定する。
+// これはバグではなく仕様である。ハッシュの入力はテキスト要素と、人がつないだ
+// 矢印のつながり（#418）だけなので、図形や座標をいくら動かしてもハッシュは
+// 変わらない。ADR に記録した既知の限界を、後から善意で「直されて」しまわない
+// ようテストで固定する。
 func TestComputeContentHash_IgnoresNonTextChanges(t *testing.T) {
 	t.Parallel()
 
@@ -238,6 +263,134 @@ func TestComputeContentHash_ElementBoundaryMatters(t *testing.T) {
 
 	if hash(one, domain.GranularityAuto) == hash(two, domain.GranularityAuto) {
 		t.Error("要素の境界が区別されていない")
+	}
+}
+
+// 折り返す前の文字（originalText）で見る（#418）。
+//
+// text は図形の幅で折り返したあとの文字で、箱の幅を変えただけで改行の位置が
+// 動く。中身は同じなので「変更あり」にしない。originalText を持たない古い
+// シーンでは text を使うので、折り返していない文字なら、どちらで持っていても
+// 同じ値になる。
+func TestComputeContentHash_UsesUnwrappedText(t *testing.T) {
+	t.Parallel()
+
+	narrow := []domain.TextElement{{ID: "a", Text: "決済フロー\nを見直す", Original: "決済フローを見直す"}}
+	wide := []domain.TextElement{{ID: "a", Text: "決済フローを見直\nす", Original: "決済フローを見直す"}}
+	if hash(narrow, domain.GranularityAuto) != hash(wide, domain.GranularityAuto) {
+		t.Error("折り返しの位置だけでハッシュが変わった")
+	}
+
+	edited := []domain.TextElement{{ID: "a", Text: "決済フロー\nを見直す", Original: "決済フローを作り直す"}}
+	if hash(narrow, domain.GranularityAuto) == hash(edited, domain.GranularityAuto) {
+		t.Error("折り返す前の文字を変えてもハッシュが変わらない")
+	}
+
+	legacy := []domain.TextElement{{ID: "a", Text: "決済フローを見直す"}}
+	if hash(narrow, domain.GranularityAuto) != hash(legacy, domain.GranularityAuto) {
+		t.Error("originalText の無い要素が、同じ文字の originalText を持つ要素と別のハッシュになる")
+	}
+}
+
+// 人がつないだ矢印のつながりはハッシュの入力に入る（#418、ADR 0096）。
+//
+// つなぎ直しも、矢じりの付け外しも、囲みの中から外への付け替えも、囲みの
+// 中に人が描いた事実の変更なので「変更あり」にする。
+func TestComputeContentHash_LinksArePartOfHash(t *testing.T) {
+	t.Parallel()
+
+	base := hashOfLinks(baseLinks())
+	if base == hashOfLinks(nil) {
+		t.Fatal("矢印のつながりを足してもハッシュが変わらない")
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(l []domain.ArrowLink) []domain.ArrowLink
+	}{
+		{"結び先を別の要素へつなぎ直す", func(l []domain.ArrowLink) []domain.ArrowLink {
+			l[0].End.ElementID = "x"
+			return l
+		}},
+		{"囲みの中の結び先を外へ付け替える", func(l []domain.ArrowLink) []domain.ArrowLink {
+			l[0].End = domain.LinkEnd{Bound: true}
+			return l
+		}},
+		{"結び先を外す", func(l []domain.ArrowLink) []domain.ArrowLink {
+			l[1].End = domain.LinkEnd{}
+			return l
+		}},
+		{"終点の矢じりを外す", func(l []domain.ArrowLink) []domain.ArrowLink {
+			l[0].EndHead = false
+			return l
+		}},
+		{"始点に矢じりを付ける", func(l []domain.ArrowLink) []domain.ArrowLink {
+			l[0].StartHead = true
+			return l
+		}},
+		{"始点と終点を入れ替える", func(l []domain.ArrowLink) []domain.ArrowLink {
+			l[0].Start, l[0].End = l[0].End, l[0].Start
+			return l
+		}},
+		{"矢印を引き直す（ID が変わる）", func(l []domain.ArrowLink) []domain.ArrowLink {
+			l[0].ID = "a9"
+			return l
+		}},
+		{"矢印を 1 本消す", func(l []domain.ArrowLink) []domain.ArrowLink { return l[:1] }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if hashOfLinks(tc.mutate(baseLinks())) == base {
+				t.Error("ハッシュが変わらない")
+			}
+		})
+	}
+}
+
+// 矢印は ID で並べる。要素の並び（重なりの順）が変わっても、つながりが同じなら
+// 同じハッシュ（#418）。「前面へ移動」だけで「変更あり」にしない。
+func TestComputeContentHash_LinksOrderIndependent(t *testing.T) {
+	t.Parallel()
+
+	links := baseLinks()
+	reversed := []domain.ArrowLink{links[1], links[0]}
+	if hashOfLinks(links) != hashOfLinks(reversed) {
+		t.Error("矢印の並び順でハッシュが変わった")
+	}
+}
+
+// 囲みの外の結び先は ID を入れない（ADR 0096 の「外の結び先は名前を出さない」と
+// 同じ）。外の何につないでいるかは囲みの中身ではない。
+func TestComputeContentHash_OutsideEndIgnoresTarget(t *testing.T) {
+	t.Parallel()
+
+	links := baseLinks()
+	other := baseLinks()
+	other[1].End.ElementID = "somewhere-else"
+	if hashOfLinks(links) != hashOfLinks(other) {
+		t.Error("囲みの外の結び先の ID でハッシュが変わった")
+	}
+}
+
+// テキストの節と矢印の節は区切られている。区切りが無いと、矢印 1 本の書き方と
+// 同じバイト列になるテキスト（ID が同じで、本文が端の書き方そのもの）が、
+// 矢印と同じハッシュになる。
+func TestComputeContentHash_TextAndLinkSectionsAreSeparate(t *testing.T) {
+	t.Parallel()
+
+	link := []domain.ArrowLink{{
+		ID:    "a1",
+		Start: domain.LinkEnd{Bound: true, Inside: true, ElementID: "u"},
+		End:   domain.LinkEnd{Bound: true, Inside: true, ElementID: "w"},
+	}}
+	// 端 1 つの書き方は「区切り・矢じり（0/1）・印（i）・要素 ID」。
+	lookalike := []domain.TextElement{{ID: "a1", Text: "0iu\x1f0iw"}}
+
+	links := domain.ComputeContentHash(nil, link, domain.GranularityAuto, domain.DiagramKindUnspecified)
+	texts := domain.ComputeContentHash(lookalike, nil, domain.GranularityAuto, domain.DiagramKindUnspecified)
+	if links == texts {
+		t.Error("テキストの節と矢印の節が区別されていない")
 	}
 }
 

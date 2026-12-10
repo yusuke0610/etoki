@@ -4,6 +4,7 @@ package domain
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"slices"
 	"strings"
 
@@ -48,9 +49,44 @@ type TextElement struct {
 	// Original は折り返す前のテキスト（Excalidraw の originalText）。無ければ空。
 	//
 	// Text は図形の幅で自動的に折り返したあとの文字で、日本語では語の途中に改行が
-	// 入る（「チームの開\n発者」）。解釈には Original を渡す。ハッシュは Text の
-	// まま（変えると、保存済みの注釈が一斉に「変更あり」になる）。
+	// 入る（「チームの開\n発者」）。解釈にもハッシュにも Original を使う（Unwrapped）。
 	Original string
+}
+
+// Unwrapped は折り返す前の文字。originalText を持たない古いシーンでは Text。
+//
+// **解釈もハッシュもこれを読む**（#413 / #418）。Text は箱の幅で改行の位置が
+// 動くので、ハッシュに使うと幅を変えただけで「変更あり」になる。
+func (t TextElement) Unwrapped() string {
+	if t.Original != "" {
+		return t.Original
+	}
+	return t.Text
+}
+
+// ArrowLink は content_hash に入れる、人がつないだ矢印 1 本（#418）。
+//
+// 解釈に渡すつながり（Connection）とは**別の形で持つ。** あちらは LLM が読む
+// ための名前で、こちらは「何と何をつないだか」を要素 ID で見る。名前で見ると、
+// 同じ文字の別の箱へつなぎ直しても気づけない。
+type ArrowLink struct {
+	// ID は矢印の要素 ID。テキストと同じく ID で並べるので、重なりの順は入らない。
+	ID string
+	// Start / End は始点・終点のつながり。
+	Start, End LinkEnd
+	// StartHead / EndHead は始点側・終点側に矢じりがあるか。形は見ない。
+	StartHead, EndHead bool
+}
+
+// LinkEnd は矢印の端が何につながっているか。
+type LinkEnd struct {
+	// Bound は何かにつながっているか。
+	Bound bool
+	// Inside はつながっている先が囲みの中にあるか。
+	Inside bool
+	// ElementID は囲みの中の結び先の要素 ID。**囲みの外なら読まない**
+	// （ADR 0096 と同じく、外の何につないだかは囲みの中身ではない）。
+	ElementID string
 }
 
 // ハッシュ入力の区切りに使う制御文字。
@@ -61,22 +97,32 @@ type TextElement struct {
 const (
 	unitSep   = 0x1F // 要素 ID とテキストの区切り
 	recordSep = 0x1E // 要素と要素の区切り
-	groupSep  = 0x1D // 要素列と粒度指定、粒度指定と図の種別の区切り
+	groupSep  = 0x1D // テキスト・矢印・粒度指定・図の種別の節の区切り
 )
 
-// ComputeContentHash は注釈範囲のテキスト要素と、粒度指定・図の種別から
-// ハッシュを算出する。
+// 矢印の端の書き方。区切り文字と同じく、どれも 1 バイトの印を先に置くので、
+// 要素 ID がどんな文字列でも別の端と同じ並びにならない。
+const (
+	linkEndUnbound = 'n' // つながっていない
+	linkEndOutside = 'o' // 囲みの外につながっている（相手は書かない）
+	linkEndInside  = 'i' // 囲みの中につながっている（続けて要素 ID）
+)
+
+// ComputeContentHash は注釈範囲のテキスト要素と、人がつないだ矢印、粒度指定・
+// 図の種別からハッシュを算出する。
 //
-// 算出対象はテキストのみである。図形・矢印・座標の変更は検知しない。これは
-// 既知の限界であり、仕様として受け入れている。開発者はいつでも手動で再実行
-// できるため、検知漏れが取り返しのつかない状態にはならない。
+// 算出対象は**囲みの中に人が書いたものと、読み方として人が選んだもの**
+// （ADR 0093）。テキストは折り返す前の文字（Unwrapped）で見る。矢印は何と何を
+// つないだかと矢じりの有無だけで、図形の形・座標・重なりの順は検知しない。
+// これは既知の限界であり、仕様として受け入れている。開発者はいつでも手動で
+// 再実行できるため、検知漏れが取り返しのつかない状態にはならない。
 //
 // **粒度と種別は図形ではなくメタデータなので、テキストと同じ入力に含める。**
 // どちらも解釈のプロンプトに載る（granularityInstruction / kindInstruction）
 // ので、変えれば LLM が読む前提が変わる。含めないと、種別を差し替えても
 // created のままになり、前の種別で作った draft issue が最新であるかのように
 // 見える。
-func ComputeContentHash(elements []TextElement, g Granularity, k DiagramKind) ContentHash {
+func ComputeContentHash(elements []TextElement, links []ArrowLink, g Granularity, k DiagramKind) ContentHash {
 	// 呼び出し側のスライスを並べ替えないよう複製する。
 	sorted := slices.Clone(elements)
 	slices.SortStableFunc(sorted, func(a, b TextElement) int {
@@ -87,9 +133,24 @@ func ComputeContentHash(elements []TextElement, g Granularity, k DiagramKind) Co
 	for _, e := range sorted {
 		h.Write([]byte(e.ID))
 		h.Write([]byte{unitSep})
-		h.Write([]byte(normalizeText(e.Text)))
+		h.Write([]byte(normalizeText(e.Unwrapped())))
 		h.Write([]byte{recordSep})
 	}
+
+	// **矢印も ID で並べる。** 要素の並びは重なりの順で、「前面へ移動」だけで
+	// 変わる。並びのまま書くと、つながりは同じなのに「変更あり」になる。
+	sortedLinks := slices.Clone(links)
+	slices.SortStableFunc(sortedLinks, func(a, b ArrowLink) int {
+		return strings.Compare(a.ID, b.ID)
+	})
+	h.Write([]byte{groupSep})
+	for _, l := range sortedLinks {
+		h.Write([]byte(l.ID))
+		writeLinkEnd(h, l.Start, l.StartHead)
+		writeLinkEnd(h, l.End, l.EndHead)
+		h.Write([]byte{recordSep})
+	}
+
 	h.Write([]byte{groupSep})
 	h.Write([]byte(g))
 
@@ -105,6 +166,24 @@ func ComputeContentHash(elements []TextElement, g Granularity, k DiagramKind) Co
 	h.Write([]byte(k))
 
 	return ContentHash(hex.EncodeToString(h.Sum(nil)))
+}
+
+// writeLinkEnd は矢印の片方の端を書く。矢じりの有無を先に、結び先を後に置く。
+func writeLinkEnd(h io.Writer, end LinkEnd, head bool) {
+	headByte := byte('0')
+	if head {
+		headByte = '1'
+	}
+	_, _ = h.Write([]byte{unitSep, headByte})
+	switch {
+	case !end.Bound:
+		_, _ = h.Write([]byte{linkEndUnbound})
+	case !end.Inside:
+		_, _ = h.Write([]byte{linkEndOutside})
+	default:
+		_, _ = h.Write([]byte{linkEndInside})
+		_, _ = h.Write([]byte(end.ElementID))
+	}
 }
 
 // normalizeText は表示上まったく同じテキストが同じバイト列になるよう整える。
