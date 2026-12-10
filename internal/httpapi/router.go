@@ -111,7 +111,7 @@ func NewRouter(deps Deps) *gin.Engine {
 	r := gin.New()
 	// 検証はログの後に置く。弾いたリクエストも記録に残す。何を叩かれたかが
 	// 分からないと、弾けていること自体を確かめられない。
-	r.Use(gin.Recovery(), requestLogger(logger),
+	r.Use(recoverPanics(logger), requestLogger(logger),
 		newOriginGuard(deps.AllowedOrigins, deps.SetupHints.AllowedOrigins).handler(logger))
 
 	r.GET("/healthz", handleHealthz)
