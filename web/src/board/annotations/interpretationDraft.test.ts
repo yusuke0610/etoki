@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Interpretation, InterpretedItem, SyncItem } from "../../api/types";
 import {
+  addItem,
   blockingReasons,
   buildInterpretation,
   canResend,
@@ -11,12 +12,16 @@ import {
   leftBehindItemIds,
   markCreated,
   orphanedLocalIds,
+  parentCandidates,
+  removeItem,
   renamedEpics,
   selectedActions,
   setBody,
   setKind,
+  setParent,
   setTitle,
   setUpdatesPrevious,
+  shownParentOf,
   toggleItem,
 } from "./interpretationDraft";
 
@@ -824,6 +829,8 @@ describe("draftEdited", () => {
     ["本文", (d: Draft) => setBody(d, "i1", "直した本文")],
     ["種別", (d: Draft) => setKind(d, "i3", "epic")],
     ["作るかどうか", (d: Draft) => toggleItem(d, "i2")],
+    ["親の epic", (d: Draft) => setParent(d, "i3", "e1")],
+    ["項目を足す", (d: Draft) => addItem(d)],
   ])("%sを変えたら、手直ししている", (_, edit) => {
     expect(draftEdited(edit(createDraft(sample())), original)).toBe(true);
   });
@@ -841,8 +848,7 @@ describe("draftEdited", () => {
     ).toBe(true);
   });
 
-  // 下書きはいま項目を足させないが、足せるようになった日に、足した項目を
-  // 「元と比べようがない」で黙って捨てさせない。
+  // 足した項目（#436）を「元と比べようがない」で黙って捨てさせない。
   it("絵解いた答えに無い項目があれば、手直ししている", () => {
     const narrower = createDraft({ ...sample(), items: sample().items.slice(1) });
     expect(draftEdited(createDraft(sample()), narrower)).toBe(true);
@@ -886,5 +892,187 @@ describe("draftEdited", () => {
       created("e1", "PVTI_e1"),
     ]);
     expect(draftEdited(after, original)).toBe(true);
+  });
+});
+
+// 下書きで構造を直す（#436）。LLM が 1 件取りこぼした・親を取り違えた、だけで
+// 絵解き直すか GitHub で直すしかない状態にしない（中核思想 1 / 3、ADR 0024）。
+describe("項目を足す・取り除く（#436）", () => {
+  function last(draft: Draft) {
+    const d = draft.items.at(-1);
+    if (!d) throw new Error("項目が無い");
+    return d;
+  }
+
+  // 人が書くものなので、中身は空から始める。種別は issue、親なし、新しく作る。
+  it("足した項目は空の issue で、選ばれた状態から始まる", () => {
+    const draft = addItem(createDraft(sample()));
+    const d = last(draft);
+
+    expect(draft.items).toHaveLength(5);
+    expect(d.added).toBe(true);
+    expect(d.selected).toBe(true);
+    expect(d.item).toEqual({
+      localId: d.item.localId,
+      kind: "issue",
+      title: "",
+      body: "",
+    });
+    expect(d.updatesPrevious).toBe(false);
+  });
+
+  // 読み上げの名前（「5 件目のタイトル」）がほかの項目と重ならない。
+  it("番号は今ある最大の次", () => {
+    const draft = addItem(addItem(createDraft(sample())));
+    expect(draft.items.map((d) => d.ordinal)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  // 取り除いた項目の番号も使い回さない（#552）。使い回すと、取り除いて足し直した
+  // 項目が取り除く前と同じ名前（「5 件目」）で読み上げられる。
+  // 切れると: 足し直した項目の番号が 5 に戻る。
+  it("取り除いたあとに足しても、取り除いた項目の番号を使い回さない", () => {
+    let draft = addItem(createDraft(sample()));
+    const removed = last(draft);
+    expect(removed.ordinal).toBe(5);
+
+    draft = addItem(removeItem(draft, removed.item.localId));
+    expect(draft.items.map((d) => d.ordinal)).toEqual([1, 2, 3, 4, 6]);
+  });
+
+  // localId はサーバーが一意を確かめる。LLM の localId とも、前に足した項目とも
+  // 重ならない。取り除いたあとに足しても、取り除いたものの ID を使い回さない
+  // （その ID を親に指したまま残っている子が、新しい項目にぶら下がる）。
+  it("localId はどれとも重ならず、取り除いても使い回さない", () => {
+    const llm: Interpretation = {
+      ...sample(),
+      items: [...sample().items, issue("added-1")],
+    };
+    let draft = addItem(createDraft(llm));
+    const first = last(draft).item.localId;
+    draft = addItem(removeItem(draft, first));
+    const ids = draft.items.map((d) => d.item.localId);
+
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).not.toContain(first);
+  });
+
+  it("足した項目は、書いた中身で新しく作る", () => {
+    let draft = addItem(createDraft(sample()));
+    const id = last(draft).item.localId;
+    draft = setBody(setTitle(draft, id, "取りこぼした issue"), id, "本文");
+
+    expect(sentItem(draft, id)).toEqual({
+      localId: id,
+      kind: "issue",
+      title: "取りこぼした issue",
+      body: "本文",
+    });
+  });
+
+  // 空のまま送らせない（サーバーも弾く）。
+  it("タイトルが空のままなら押させない", () => {
+    expect(blockingReasons(addItem(createDraft(sample())), "")).toEqual([
+      "タイトルが空の項目があります。",
+    ]);
+  });
+
+  it("足した項目は取り除ける。取り除けば手直しも消える", () => {
+    const original = createDraft(sample());
+    let draft = addItem(original);
+    draft = removeItem(draft, last(draft).item.localId);
+
+    expect(draft.items.map((d) => d.item.localId)).toEqual(["e1", "i1", "i2", "i3"]);
+    expect(draftEdited(draft, original)).toBe(false);
+  });
+
+  // LLM が出した項目は選択を外して薄く残す（何を外したかが見えるように、ADR 0024）。
+  it("絵解いた答えの項目は取り除けない", () => {
+    const draft = createDraft(sample());
+    expect(removeItem(draft, "i1")).toBe(draft);
+  });
+
+  // 送った項目は GitHub にある。下書きから消すと、作ったことが見えなくなる。
+  it("送った項目は、足したものでも取り除けない", () => {
+    let draft = addItem(createDraft(sample()));
+    const id = last(draft).item.localId;
+    draft = markCreated(setTitle(draft, id, "足した"), [created(id, "PVTI_added")]);
+
+    expect(removeItem(draft, id)).toBe(draft);
+  });
+
+  // 取り除いた epic を親に指していた子は、親なしで作られる。黙って起こさない
+  // （ADR 0024）ので、画面に出す側に残す。
+  it("取り除いた epic の子は、親なしと出る", () => {
+    let draft = addItem(createDraft(sample()));
+    const id = last(draft).item.localId;
+    draft = setParent(setKind(draft, id, "epic"), "i3", id);
+    draft = removeItem(draft, id);
+
+    expect(orphanedLocalIds(draft)).toEqual(new Set(["i3"]));
+    expect(sentItem(draft, "i3").parentLocalId).toBeUndefined();
+  });
+});
+
+describe("親の epic を付け替える（#436）", () => {
+  // 3 つの epic のうち e2 は issue に倒してある。e3 はこの下書きから作って
+  // 選択が外れている（ADR 0052）。
+  function sample3(): Draft {
+    let draft = createDraft({
+      ...sample(),
+      items: [epic("e1"), epic("e2"), epic("e3"), issue("i1", "e1"), issue("i2")],
+    });
+    draft = setKind(draft, "e2", "issue");
+    draft = markCreated(draft, [{ ...created("e3", "PVTI_e3"), kind: "epic" }]);
+    return draft;
+  }
+
+  // 候補は下書きにある epic すべて。作成済みで選択の外れた epic も出す
+  // （#436 の決めたこと）。自分自身と、issue に倒した項目は出さない。
+  it("候補は、いま epic の項目すべて", () => {
+    const ids = parentCandidates(sample3()).map((d) => d.item.localId);
+    expect(ids).toEqual(["e1", "e3"]);
+  });
+
+  it("付け替えた親で送る", () => {
+    let draft = sample3();
+    draft = setParent(draft, "i2", "e1");
+    expect(sentItem(draft, "i2").parentLocalId).toBe("e1");
+
+    draft = setParent(draft, "i1", undefined);
+    expect(sentItem(draft, "i1").parentLocalId).toBeUndefined();
+    expect(orphanedLocalIds(draft).has("i1")).toBe(false);
+  });
+
+  // 親は同じリクエストに載った epic のタイトルで指す（ADR 0006）。選択の外れた
+  // epic は載らないので、親なしと出す。**epic を勝手に選び直さない**（ADR 0052）。
+  it("選択の外れた epic を親にしたら、親なしと出し、epic は選び直さない", () => {
+    const draft = setParent(sample3(), "i2", "e3");
+
+    expect(shownParentOf(draft, "i2")).toBe("e3");
+    expect(orphanedLocalIds(draft)).toEqual(new Set(["i2"]));
+    expect(sentIds(draft)).not.toContain("e3");
+    expect(sentItem(draft, "i2").parentLocalId).toBeUndefined();
+
+    // 選び直せば、作った ID の書き換えと一緒に送られてつながる。
+    const reselected = toggleItem(draft, "e3");
+    expect(sentItem(reselected, "i2").parentLocalId).toBe("e3");
+    expect(sentItem(reselected, "e3").previousItemId).toBe("PVTI_e3");
+  });
+
+  // 付け替えた先の epic を外すと、子も一緒に外れる（ADR 0024 の連動は新しい親に従う）。
+  it("付け替えた先の epic を外すと、子も外れる", () => {
+    let draft = setParent(createDraft(sample()), "i3", "e1");
+    draft = toggleItem(draft, "e1");
+    expect(selectedIds(draft)).toEqual([]);
+  });
+
+  // 親が epic でなくなったら、欄は「なし」を出す。送るものもそれと同じ。
+  // 種別を epic に戻せば親も戻る（`setKind` は親を消さない）。
+  it("親を issue に倒したら欄は「なし」、戻せば親も戻る", () => {
+    let draft = setKind(createDraft(sample()), "e1", "issue");
+    expect(shownParentOf(draft, "i1")).toBeUndefined();
+
+    draft = setKind(draft, "e1", "epic");
+    expect(shownParentOf(draft, "i1")).toBe("e1");
   });
 });

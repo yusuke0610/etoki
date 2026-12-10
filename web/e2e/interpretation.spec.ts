@@ -319,6 +319,91 @@ test.describe("解釈と作成", () => {
     expect(sent?.body).toBe("認可コードフローで受ける");
   });
 
+  // LLM が取りこぼした項目を足し、つなぎ違えた親を直す（#436）。絵解き直さずに
+  // 下書きで済ませ、送るものは画面に見えているとおりになる。
+  test("足した項目と付け替えた親が作成リクエストに載る", async ({ page }) => {
+    const mock = await openBoardWithMock(page, baseMock());
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+
+    // epic を 1 件足す。足したらタイトルに焦点が入るので、そのまま打てる。
+    await detail.getByRole("button", { name: "項目を足す" }).click();
+    await expect(detail.getByLabel("4 件目のタイトル")).toBeFocused();
+    await page.keyboard.type("通知");
+    await detail.getByLabel("4 件目の種別").selectOption("epic");
+
+    // その epic の下に issue を 1 件足す。
+    await detail.getByRole("button", { name: "項目を足す" }).click();
+    await detail.getByLabel("5 件目のタイトル").fill("ログインを知らせる");
+    await detail
+      .getByLabel("5 件目の親の epic")
+      .selectOption({ label: "通知（4 件目）" });
+
+    // 絵解いた issue を親から外す。
+    await detail.getByLabel("3 件目の親の epic").selectOption({ label: "なし" });
+
+    // 構造を変えたことがその場で見える。足した issue は足した epic の下に入る。
+    const added = detail
+      .locator("li")
+      .filter({ has: page.getByLabel("4 件目のタイトル") });
+    await expect(added.getByLabel("5 件目のタイトル")).toBeVisible();
+    await expect(detail.getByText("作るもの（5 件を選択中）")).toBeVisible();
+
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    // 件数は作成が終わった目印（モックの応答は固定）。
+    await expect(detail.getByText("3 件を作成しました。")).toBeVisible();
+
+    const sent = mock.createRequests[0]?.items ?? [];
+    expect(sent.find((it) => it.localId === "added-1")).toEqual({
+      localId: "added-1",
+      kind: "epic",
+      title: "通知",
+      body: "",
+    });
+    expect(sent.find((it) => it.localId === "added-2")).toEqual({
+      localId: "added-2",
+      kind: "issue",
+      title: "ログインを知らせる",
+      body: "",
+      parentLocalId: "added-1",
+    });
+    const unparented = sent.find((it) => it.localId === "i2");
+    expect(unparented).toBeDefined();
+    expect(unparented?.parentLocalId).toBeUndefined();
+    // 触っていない issue の親はそのまま。
+    expect(sent.find((it) => it.localId === "i1")?.parentLocalId).toBe("e1");
+  });
+
+  // 取り除けるのは足した項目だけ（#436）。絵解いた項目は選択を外して薄く残す。
+  test("足した項目は取り除けて、送らない。絵解いた項目には取り除く口が無い", async ({
+    page,
+  }) => {
+    const mock = await openBoardWithMock(page, baseMock());
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+
+    await expect(detail.getByRole("button", { name: /を取り除く$/ })).toHaveCount(0);
+
+    await detail.getByRole("button", { name: "項目を足す" }).click();
+    await detail.getByLabel("4 件目のタイトル").fill("要らなかった");
+    await detail.getByRole("button", { name: "4 件目を取り除く" }).click();
+
+    await expect(detail.getByLabel("4 件目のタイトル")).toHaveCount(0);
+    await expect(detail.getByRole("button", { name: "項目を足す" })).toBeFocused();
+
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await expect(detail.getByText("3 件を作成しました。")).toBeVisible();
+    expect(mock.createRequests[0]?.items.map((it) => it.localId)).toEqual([
+      "e1",
+      "i1",
+      "i2",
+    ]);
+  });
+
   // 作るものは無い、は LLM の読みとして正しい答え（ADR 0103）。失敗として扱わず、
   // 作成の口の代わりにそう読んだことを言う。読み直す口は残す。
   test("作るものは無いという答えなら、読みを出し、作成の口は出さない", async ({

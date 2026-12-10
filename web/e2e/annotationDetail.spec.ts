@@ -359,10 +359,19 @@ test.describe("注釈の詳細", () => {
     mock.annotations[BOARD_ID] = annotations().map((a) =>
       a.name === "ログイン" ? { ...a, granularity: "epic" } : a,
     );
+    // 保存のあとの一覧の取り直しが届くのを待つ。カードもキャンバスの値を出す
+    // （#517）ので、届いたことはカードからは読めない。
+    const refreshed = page.waitForResponse(
+      (r) =>
+        r.request().method() === "GET" &&
+        new URL(r.url()).pathname === `/api/boards/${BOARD_ID}/annotations`,
+    );
     release();
+    await refreshed;
     await expect(ekidokiButton(page)).toBeEnabled();
+    // カードも選び直した値（キャンバス）を出す。届いた epic を出さない。
     await expect(
-      annotationCard(page, "ログイン").getByText("粒度 epic", { exact: false }),
+      annotationCard(page, "ログイン").getByText("粒度 未指定", { exact: false }),
     ).toBeVisible();
 
     await expect(select).toHaveValue("");

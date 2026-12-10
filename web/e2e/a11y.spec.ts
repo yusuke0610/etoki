@@ -275,6 +275,69 @@ test.describe("押せない理由が本文として読める", () => {
     await expect(page.getByText("保存が終わるまで作成できません")).toBeHidden();
   });
 
+  // 下書きは保存中も作成中も直させない（#436）。項目を足す・取り除くボタンも
+  // 止まるので、理由を本文に出す。保存は解釈ごと捨てるので、ここで直した手間は
+  // 残らない。
+  test("項目を足す・取り除く：保存中のとき", async ({ page }) => {
+    await installApi(page, baseMock());
+    let release = () => {};
+    await holdSave(
+      page,
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+
+    await page.goto("/");
+    await openBoard(page, BOARD_NAME);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "項目を足す" }).click();
+
+    // 足した項目は手直しなので、保存の前に捨ててよいかを訊かれる（#432）。
+    page.once("dialog", (dialog) => {
+      void dialog.accept();
+    });
+    await saveScene(page);
+
+    const reason = "保存が終わるまで下書きは直せません。";
+    await expectBlockedReason(detail.getByRole("button", { name: "項目を足す" }), reason);
+    await expectBlockedReason(
+      detail.getByRole("button", { name: "4 件目を取り除く" }),
+      reason,
+    );
+
+    release();
+    await expect(page.getByText(reason)).toBeHidden();
+  });
+
+  test("項目を足す：作成中のとき", async ({ page }) => {
+    await installApi(page, baseMock());
+    let release = () => {};
+    await holdCreate(
+      page,
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+
+    await page.goto("/");
+    await openBoard(page, BOARD_NAME);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+
+    const reason = "作成が終わるまで下書きは直せません。";
+    await expectBlockedReason(detail.getByRole("button", { name: "項目を足す" }), reason);
+
+    release();
+    await expect(page.getByText(reason)).toBeHidden();
+  });
+
   // 「作成先を変更」は未保存でも保存中でも押せない。**未保存のほうだけ
   // 見ていると、変更なしで保存を押したあいだが空く。** ボタンは押せないのに
   // 理由が消える、という状態が残る。
@@ -963,6 +1026,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       }
       await detail.getByText(/^絵の外から添えたもの/).click();
       await detail.getByText("決済", { exact: true }).waitFor();
+      // 足した項目（#436）も並べる。取り除くボタンは足した項目にしか出ない。
+      await detail.getByRole("button", { name: "項目を足す" }).click();
+      await detail.getByRole("button", { name: "4 件目を取り除く" }).waitFor();
 
       await expectNoAxeViolations(page);
     });

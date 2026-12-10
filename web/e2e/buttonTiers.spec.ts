@@ -84,6 +84,21 @@ test.describe("ボタンの格", () => {
     await expect(detail.getByRole("button", { name: "閉じる" })).toHaveClass(QUIET);
   });
 
+  // 下書きに項目を足すのは作業の続きで、主となる操作（作成）とは並べない。
+  // 取り除くのは足したものを戻すだけで、取り消せない操作ではない（#436）。
+  test("項目を足すはふつう、取り除くは控えめ", async ({ page }) => {
+    await openBoardWithMock(page, baseMock());
+
+    const detail = await openAnnotationDetail(page, "ログイン");
+    await detail.getByRole("button", { name: "絵解く" }).click();
+    const add = detail.getByRole("button", { name: "項目を足す" });
+    await expect(add).not.toHaveClass(ANY_TIER);
+    await add.click();
+    await expect(detail.getByRole("button", { name: "4 件目を取り除く" })).toHaveClass(
+      QUIET,
+    );
+  });
+
   // 右上の主となる操作は「絵解き」の 1 つ。「保存」は未保存のあいだだけ隣に出る
   // ふつうの操作で、緑を 2 つ並べない（ADR 0089、#203）。
   test("保存はふつうの操作", async ({ page }) => {
