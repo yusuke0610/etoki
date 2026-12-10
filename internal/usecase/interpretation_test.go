@@ -322,6 +322,45 @@ func TestInterpret_ReportsBaseRun(t *testing.T) {
 	}
 }
 
+// 最新の run を、畳み込みより先に読む（ADR 0122）。畳み込みを読んだあとに
+// 記録された run は前回ぶんに入っていないので、結果の BaseRunID はその前の
+// run のままでなければならない。
+//
+// 切れると（読む順を逆にすると）: あいだに記録された run を読んだことにして
+// 古い畳み込みに新しい前提を付け、作成の照合を素通りさせる。
+func TestInterpret_ReadsBaseRunBeforeItems(t *testing.T) {
+	t.Parallel()
+
+	mappings := &fakeMappings{}
+	seed := port.SyncRun{
+		BoardID: "board-1", AnnotationID: "annot-1", ContentHash: "old", CreatedAt: baseTime,
+	}
+	if _, err := mappings.SaveRun(t.Context(), seed); err != nil {
+		t.Fatalf("seed run: %v", err)
+	}
+	mappings.afterListItemsByBoard = func() {
+		mappings.afterListItemsByBoard = nil
+		if _, err := mappings.SaveRun(t.Context(), seed); err != nil {
+			t.Errorf("save run between reads: %v", err)
+		}
+	}
+	llm := &fakeLLM{responses: []string{validLLMOutput}}
+	svc := usecase.NewInterpretationService(
+		&fakeBoards{board: newBoard(interpretScene)}, mappings, llm, newLimiter(),
+		usecase.WithMaxAttempts(1))
+
+	result, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
+	if err != nil {
+		t.Fatalf("interpret() = %v", err)
+	}
+	if got := deref(result.BaseRunID); got != int64(1) {
+		t.Errorf("BaseRunID = %v, want 1（畳み込みのあとに記録された run 2 ではなく）", got)
+	}
+	if len(mappings.runs) != 2 {
+		t.Fatalf("runs = %d, want 2（畳み込みのあとに 1 件記録したはず）", len(mappings.runs))
+	}
+}
+
 func deref(p *int64) any {
 	if p == nil {
 		return nil

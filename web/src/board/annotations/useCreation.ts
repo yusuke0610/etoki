@@ -5,7 +5,7 @@ import {
   describeCreationFailure,
   isCreationOutcomeUnknown,
 } from "../../api/errorMessage";
-import type { CreatedRun, Interpretation } from "../../api/types";
+import type { AnnotationStatus, CreatedRun, Interpretation } from "../../api/types";
 import type { Exclusion } from "../exclusion";
 import { createGenerations } from "../generation";
 import type { CreationState } from "./panelShared";
@@ -22,8 +22,13 @@ type Options = {
   ) => void;
   /** 引いてある実行の履歴を捨てる（`useRunHistories`）。 */
   discardRuns: (annotationId: string) => void;
-  /** 注釈の状態を取り直す。失敗は自分で出す。返す一覧は使わない。 */
-  refreshAnnotations: () => Promise<unknown>;
+  /**
+   * 注釈の状態を取り直す。失敗は自分で出し、`null` を返す。
+   *
+   * 返す一覧を読むのは、作られたか分からない失敗のあとだけ。取り直した一覧で
+   * この注釈に run があれば、作成先の固定を伝える。
+   */
+  refreshAnnotations: () => Promise<AnnotationStatus[] | null>;
   /**
    * 作成の応答が届いた、つまりサーバーがこのボードに run を記録したことを伝える
    * （#514）。作成先の固定は run の有無で決まる（ADR 0014）ので、受け取った側は
@@ -131,7 +136,17 @@ export function useCreation({
           if (conflict) onRunRecorded(boardId);
           if (conflict || isCreationOutcomeUnknown(e)) {
             discardRuns(annotationId);
-            await refreshAnnotations();
+            const listed = await refreshAnnotations();
+            // 取り直した一覧でこの注釈に run があれば、記録は確かにある。固定を
+            // 伝えないと、カードは作成済みなのに「作成先を変更」が押せたまま残り、
+            // 押した先で 409 になる。取り直しに失敗した（null）か run が無いなら、
+            // 記録したかは分からないままなので立てない。
+            if (
+              !conflict &&
+              listed?.some((a) => a.id === annotationId && a.lastSyncedAt !== undefined)
+            ) {
+              onRunRecorded(boardId);
+            }
           }
           if (!generations.isCurrent(annotationId, generation)) return;
           setStates((prev) => ({

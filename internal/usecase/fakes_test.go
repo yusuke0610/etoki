@@ -380,6 +380,9 @@ type fakeMappings struct {
 	saveErr error
 	// itemSeq は item に振った最後の ID。
 	itemSeq int64
+	// afterListItemsByBoard は ListItemsByBoard が畳み込みを読んだ直後に呼ぶ。
+	// 読み終えてから別の記録が入る隙間を、テストから作るためにある。
+	afterListItemsByBoard func()
 }
 
 func (f *fakeMappings) SaveRun(ctx context.Context, run port.SyncRun) (int64, error) {
@@ -547,6 +550,9 @@ func (f *fakeMappings) ListUnconfirmedItemsByBoard(
 func (f *fakeMappings) ListItemsByBoard(
 	ctx context.Context, boardID string,
 ) (map[string][]port.SyncItem, error) {
+	if f.afterListItemsByBoard != nil {
+		defer f.afterListItemsByBoard()
+	}
 	byAnnotation := make(map[string][]port.SyncItem)
 	seen := map[string]struct{}{}
 
