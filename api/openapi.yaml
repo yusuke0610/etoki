@@ -1688,8 +1688,10 @@ components:
 
         LLM の呼び出しの失敗も打ち手で分ける（ADR 0087）。打ち切り
         （`llm_truncated`）・拒否（`llm_refused`）・上流の混雑
-        （`llm_overloaded`）と、それ以外の `llm_unavailable`。差し込んだ
-        LLM の実装が原因を名乗らなければ `llm_unavailable` になる。上流の
+        （`llm_overloaded`）・1 回の呼び出しを待つ上限に当たった時間切れ
+        （`llm_timed_out`）と、それ以外の `llm_unavailable`。差し込んだ
+        LLM の実装が原因を名乗らなければ `llm_unavailable` になる。時間切れは
+        etoki が掛けた上限で決まるので、実装が名乗らなくても返る。上流の
         混雑は etoki 自身の上限（`rate_limited` / `concurrency_limited`）とは
         別の code で返る。
       enum:
@@ -1713,6 +1715,7 @@ components:
         - llm_truncated
         - llm_refused
         - llm_overloaded
+        - llm_timed_out
         - interpretation_failed
         - diagram_failed
         - diagram_chat_too_long

@@ -88,6 +88,7 @@ const (
 	ErrorCodeLlmNotConfigured            ErrorCode = "llm_not_configured"
 	ErrorCodeLlmOverloaded               ErrorCode = "llm_overloaded"
 	ErrorCodeLlmRefused                  ErrorCode = "llm_refused"
+	ErrorCodeLlmTimedOut                 ErrorCode = "llm_timed_out"
 	ErrorCodeLlmTruncated                ErrorCode = "llm_truncated"
 	ErrorCodeLlmUnavailable              ErrorCode = "llm_unavailable"
 	ErrorCodeLoginRequired               ErrorCode = "login_required"
@@ -140,6 +141,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeLlmOverloaded:
 		return true
 	case ErrorCodeLlmRefused:
+		return true
+	case ErrorCodeLlmTimedOut:
 		return true
 	case ErrorCodeLlmTruncated:
 		return true
@@ -995,8 +998,10 @@ type DiagramTurn struct {
 //
 // LLM の呼び出しの失敗も打ち手で分ける（ADR 0087）。打ち切り
 // （`llm_truncated`）・拒否（`llm_refused`）・上流の混雑
-// （`llm_overloaded`）と、それ以外の `llm_unavailable`。差し込んだ
-// LLM の実装が原因を名乗らなければ `llm_unavailable` になる。上流の
+// （`llm_overloaded`）・1 回の呼び出しを待つ上限に当たった時間切れ
+// （`llm_timed_out`）と、それ以外の `llm_unavailable`。差し込んだ
+// LLM の実装が原因を名乗らなければ `llm_unavailable` になる。時間切れは
+// etoki が掛けた上限で決まるので、実装が名乗らなくても返る。上流の
 // 混雑は etoki 自身の上限（`rate_limited` / `concurrency_limited`）とは
 // 別の code で返る。
 type ErrorCode string
@@ -1016,8 +1021,10 @@ type ErrorResponse struct {
 	//
 	// LLM の呼び出しの失敗も打ち手で分ける（ADR 0087）。打ち切り
 	// （`llm_truncated`）・拒否（`llm_refused`）・上流の混雑
-	// （`llm_overloaded`）と、それ以外の `llm_unavailable`。差し込んだ
-	// LLM の実装が原因を名乗らなければ `llm_unavailable` になる。上流の
+	// （`llm_overloaded`）・1 回の呼び出しを待つ上限に当たった時間切れ
+	// （`llm_timed_out`）と、それ以外の `llm_unavailable`。差し込んだ
+	// LLM の実装が原因を名乗らなければ `llm_unavailable` になる。時間切れは
+	// etoki が掛けた上限で決まるので、実装が名乗らなくても返る。上流の
 	// 混雑は etoki 自身の上限（`rate_limited` / `concurrency_limited`）とは
 	// 別の code で返る。
 	Code ErrorCode `json:"code"`
