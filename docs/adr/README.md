@@ -112,3 +112,4 @@
 | [0120](0120-split-images-across-save-requests.md)                | 保存で送る画像は何回かに分け、基盤の JSON でない 413 も「大きすぎる」と読む  | 採用                 |
 | [0121](0121-llm-effort-setting.md)                               | 思考の深さ（effort）は設定にし、未設定なら送らない                           | 採用                 |
 | [0127](0127-name-llm-timeouts-and-dropped-connections.md)        | LLM の時間切れは自分の code で返し、途中で切れた接続は混雑に寄せる           | 採用                 |
+| [0133](0133-require-ci-checks-in-a-separate-ruleset.md)          | CI の job を bypass の無いルールセットで必須にし、main 追従は課さない        | 採用                 |
