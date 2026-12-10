@@ -189,6 +189,23 @@ func TestNew_HTTPBaseURLNeedsLoopbackWhenKeyIsSet(t *testing.T) {
 	}
 }
 
+// http を弾くエラーも送り先の URL を載せる。ユーザー名に載せたトークンまで
+// 伏せる（url.URL.Redacted はパスワードしか伏せない）。
+func TestNew_RejectedBaseURLHidesCredentials(t *testing.T) {
+	t.Parallel()
+
+	_, err := llm.New(llm.Config{BaseURL: "http://secret@llm.example.test", APIKey: testAPIKey})
+	if err == nil {
+		t.Fatal("New() = nil, want error")
+	}
+	if !strings.Contains(err.Error(), "http is allowed only for loopback") {
+		t.Errorf("error = %q, want the http check to reject it", err)
+	}
+	if strings.Contains(err.Error(), "secret") {
+		t.Errorf("error leaks the credentials: %v", err)
+	}
+}
+
 // 認証方式が違う基盤に載せ替えるときは、RoundTripper で付け替える（ADR 0008）。
 func TestComplete_AllowsAuthViaRoundTripper(t *testing.T) {
 	t.Parallel()

@@ -171,7 +171,7 @@ func New(cfg Config) (*Client, error) {
 	if cfg.APIKey != "" && u.Scheme == "http" && !loopback.Hostname(u.Hostname()) {
 		return nil, fmt.Errorf(
 			"etoki: invalid llm base url %q: http is allowed only for loopback when an api key is set",
-			u.Redacted())
+			baseurl.Redacted(u))
 	}
 
 	thinking, err := thinkingFor(cfg.Thinking, u.Hostname())

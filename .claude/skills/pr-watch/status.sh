@@ -73,7 +73,8 @@ unresolved_threads() {
 #   どちらも本文の先頭にあるものだけを依頼とみなす（CodeRabbit が命令として読むのも
 #   先頭の形）。話の中でこの句に触れただけのコメントを依頼に数えると、依頼の時刻が
 #   後ろにずれ、前の依頼への返信と組み合わさる。
-#   FIN  CodeRabbit の返信「Full review finished」（走り終えた）
+#   FIN  CodeRabbit の返信「Full review finished」（走り終えた）。返信が付かない
+#        ときは、full review の本文を持つ review で見る（full_review_since）
 #   RUN  CodeRabbit の返信「triggered」（走っている）
 #   LIM  CodeRabbit の返信「rate limited」か「Action not completed」（枠切れ。
 #        何分後に空くかを添える）
@@ -116,6 +117,44 @@ classify='.[]
 	    then "LIM\t\(.created_at)\t\(.updated_at)\t\(($b | capture("available in (?<w>[0-9]+ [a-z]+)") | .w) // "?")\t\($ep)"
 	  elif ($b | test("Full review triggered|Actions? performed"; "i")) then "RUN\t\(.created_at)\t\(.updated_at)\t-\t\($ep)"
 	  else empty end'
+
+# 依頼のあとに CodeRabbit が付けた、full review の本文を持つ review のうち最初のもの。
+# 依頼への返信（FIN / RUN / LIM）が付かないときに、走り終えたことをここで見る
+# （#551 は 2 回とも返信が無く、要約と review だけが付いた）。
+#
+# **数えるのは、本文に CodeRabbit のレビューの状態の印
+# （`<!-- This is an auto-generated comment by CodeRabbit for review status -->`）を
+# 持つものだけ。** スレッドへの返信や push のたびに、CodeRabbit も本文が空の
+# review を付ける（#551 の 02:19 と 02:22）。空の review を full review と読むと、
+# 走り終える前に 0 件と出せてしまう。本文の言い回し（`Actionable comments posted`
+# や `Reviewing files that changed …`）は版ごとに変わってきたので使わない。
+# 印は、本文を持つ CodeRabbit の review にはどの版にも付いていた。
+#
+# 本文が分けて送られるときは、印 `<!-- coderabbit-review-publication … batch=k/n -->`
+# の k が n に届いたものだけを、走り終えたと読む。k < n のものしか無ければ PART
+# （まだ送っている）。この印を持たない版は 1 本で送られていたので、走り終えたと読む。
+#
+# 出すのは「FIN\t<submitted_at>\t<読んだ commit>\t<submitted_at の epoch>」か
+# 「PART」か、何も出さない（無い）。取れなければ失敗で返す。
+# $b / $bt は jq の変数で、シェルに展開させてはいけない。
+# shellcheck disable=SC2016
+full_review_since() {
+	local pr="$1" since="$2" rows
+	rows="$(gh api --paginate "repos/$nwo/pulls/$pr/reviews?per_page=100" \
+		--jq '.[] | select(.user.login == "coderabbitai[bot]")
+		      | (.body // "") as $b
+		      | select($b | test("<!-- This is an auto-generated comment by CodeRabbit for review status -->"))
+		      | (($b | capture("<!-- coderabbit-review-publication [^>]*batch=(?<k>[0-9]+)/(?<n>[0-9]+)")) // {k: "-", n: "-"}) as $bt
+		      | "\(.submitted_at)\t\(.commit_id // "-")\t\($bt.k)\t\($bt.n)\t\(.submitted_at | fromdateiso8601)"')" || return 1
+	awk -F'\t' -v s="$since" '
+		NF == 0 || $1 < s { next }
+		$3 == $4 { if (done == "" || $1 < at) { done = $1 "\t" $2 "\t" $5; at = $1 }; next }
+		{ part = 1 }
+		END {
+			if (done != "") print "FIN\t" done
+			else if (part) print "PART"
+		}' <<<"$rows"
+}
 
 # 依頼のあとに CodeRabbit が付けた指摘の数。返信して解決するとスレッドは 0 に
 # なるが、その full review が指摘を出したことは変わらない。
@@ -286,6 +325,20 @@ for pr in "${prs[@]}"; do
 			print (req == "" ? "-" : req), r, ra, rx, (sum_at == "" ? "-" : sum_at), (sum_sha == "" ? "-" : sum_sha), re, sum_ep + 0, (rev == "" ? "-" : rev), (set == "" ? "-" : set), (set_head == "" ? "-" : set_head)
 		}' <<<"$events")
 
+	# 依頼への返信が無ければ、full review の本文を持つ review で、走り終えたかを見る
+	# （full_review_since）。返信があるときは返信だけを見る（今までどおり）。
+	# review で見たときは、その review が読んだ commit も控え、いまの head と比べる。
+	rv_commit=""
+	if [ "$events_ok" = 1 ] && [ "$req_at" != "-" ] && [ "$reply" = "-" ]; then
+		if ! frv="$(full_review_since "$pr" "$req_at")"; then
+			reply="ERR"
+		elif [ "$frv" = "PART" ]; then
+			reply="PART"
+		elif [ -n "$frv" ]; then
+			read -r reply reply_at rv_commit reply_ep <<<"$frv"
+		fi
+	fi
+
 	# full review の判定。順番に意味がある（SKILL.md「full review の読み方」）。
 	# 決着は 2 通り。いまの head を読んだ full review が 0 件だったか、最後の
 	# full review が終わったあとに PR の作者がまとめを書いたか。
@@ -296,7 +349,9 @@ for pr in "${prs[@]}"; do
 	else
 		case "$reply" in
 		-) fr="返信待ち(依頼 $req_at)" ;;
+		ERR) fr="review を取れなかった(決着とは読まない。取り直す)" ;;
 		RUN) fr="走行中(依頼 $req_at)" ;;
+		PART) fr="走行中(依頼 $req_at。full review の本文を送っている途中)" ;;
 		LIM) fr="枠切れ(${reply_extra//_/ } 後に空く。依頼し直す)" ;;
 		FIN)
 			[[ "$reply_at" > "$latest_finished" ]] && latest_finished="$reply_at #$pr"
@@ -320,6 +375,10 @@ for pr in "${prs[@]}"; do
 			# 頼んでいたら、要約の commit が full review の読んだものと言えない。
 			elif [ "$rev_at" != "-" ] && [[ ! "$rev_at" < "$req_at" ]]; then
 				stale="依頼のあとに増分のレビューを頼んだ"
+			# 返信が無く review で走り終えたと見たときは、その review が読んだ commit も
+			# いまの head と比べる。要約の commit と食い違っても、古いほうを信じない。
+			elif [ -n "$rv_commit" ] && [ "$rv_commit" != "$head" ]; then
+				stale="review が読んだのは ${rv_commit:0:7}"
 			elif [ "$sum_sha" != "$head" ]; then
 				stale="読んだのは ${sum_sha:0:7}"
 			elif [[ "$sum_at" < "$req_at" ]]; then

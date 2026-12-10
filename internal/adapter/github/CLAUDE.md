@@ -1,12 +1,7 @@
----
-paths:
-  - "internal/adapter/github/**"
----
+# internal/adapter/github/ の規約
 
-# GitHub アダプタの縁
-
-GitHub API を叩く側で実際に踏んだ穴。いずれもテストが無い経路で
-起きた。
+GitHub アダプタの縁。GitHub API を叩く側で実際に踏んだ穴で、いずれもテストが
+無い経路で起きた。
 
 ## ページング
 
