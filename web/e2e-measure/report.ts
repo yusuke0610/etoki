@@ -21,6 +21,8 @@ type Row = {
   attempts?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** 使用量の行を読めなかったときの理由。読めたら空（`measure.spec.ts`）。 */
+  usageError?: string;
   result: InterpretationResult | null;
 };
 
@@ -30,8 +32,14 @@ function median(values: number[]): number {
   return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-function mean(values: number[]): number {
-  return values.reduce((a, b) => a + b, 0) / values.length;
+/**
+ * 値のある回だけでならす。使用量を読めなかった回を 0 として混ぜると、平均が
+ * 実際より小さく出る。1 回も無ければ「?」。
+ */
+function meanOf(values: (number | undefined)[], digits: number): string {
+  const own = values.filter((v): v is number => v !== undefined);
+  if (own.length === 0) return "?";
+  return (own.reduce((a, b) => a + b, 0) / own.length).toFixed(digits);
 }
 
 const path = process.argv[2];
@@ -56,9 +64,18 @@ for (const label of labels) {
   const ok = own.filter((r) => r.status === "succeeded");
   out.push(
     `| ${label} | ${own.length} | ${ok.length} | ${(median(own.map((r) => r.elapsedMs)) / 1000).toFixed(1)} 秒 | ` +
-      `${mean(own.map((r) => r.attempts ?? 0)).toFixed(2)} | ` +
-      `${Math.round(mean(own.map((r) => r.inputTokens ?? 0)))} | ` +
-      `${Math.round(mean(own.map((r) => r.outputTokens ?? 0)))} |`,
+      `${meanOf(
+        own.map((r) => r.attempts),
+        2,
+      )} | ` +
+      `${meanOf(
+        own.map((r) => r.inputTokens),
+        0,
+      )} | ` +
+      `${meanOf(
+        own.map((r) => r.outputTokens),
+        0,
+      )} |`,
   );
 }
 
@@ -70,7 +87,8 @@ for (const board of boards) {
       `- **${r.label}** #${r.repeat}: ${r.status}` +
       (r.errorCode === "" ? "" : `（${r.errorCode}）`) +
       `、${(r.elapsedMs / 1000).toFixed(1)} 秒、${r.attempts ?? "?"} 回、` +
-      `入力 ${r.inputTokens ?? "?"} / 出力 ${r.outputTokens ?? "?"}、画像 ${r.imageBytes} バイト`;
+      `入力 ${r.inputTokens ?? "?"} / 出力 ${r.outputTokens ?? "?"}、画像 ${r.imageBytes} バイト` +
+      (r.usageError ? `（使用量を読めなかった: ${r.usageError}）` : "");
     out.push(head);
     if (r.result === null) continue;
     out.push(`  - 要約: ${r.result.summary}`);

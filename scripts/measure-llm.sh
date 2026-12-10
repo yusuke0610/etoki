@@ -55,7 +55,12 @@ fi
 # Playwright は WEB_DIR で回すので、渡すパスは絶対にしておく。
 OUT_DIR=$(cd "$OUT_DIR" && pwd) || exit 1
 results="$OUT_DIR/results.jsonl"
-: >"$results"
+# 空にできないまま進むと、本物の LLM を呼んで課金したあとの追記で初めて落ちる。
+if ! : >"$results"; then
+	echo "measure-llm: $results を書けません" >&2
+	rm -rf "$tmp"
+	exit 1
+fi
 
 etoki_pid=""
 # trap からだけ呼ぶので、shellcheck には呼び出しが見えない。
@@ -74,12 +79,16 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 failed=0
+run=0
 for model in $MODELS; do
 	for effort in $EFFORTS; do
+		run=$((run + 1))
 		label="$model-$effort"
-		log="$OUT_DIR/$label.log"
-		db="$tmp/$label.db"
-		echo "measure-llm: $label"
+		# **ファイルの名前に組の名前を使わない。** モデル ID は `/` を含みうる
+		# （`org/model`）。名前は連番にし、組との対応はここで出す。
+		log="$OUT_DIR/run-$run.log"
+		db="$tmp/run-$run.db"
+		echo "measure-llm: $label（ログは $log）"
 
 		ETOKI_DB_PATH="$db" "$BIN_DIR/etoki" migrate || exit 1
 

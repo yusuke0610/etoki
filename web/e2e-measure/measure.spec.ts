@@ -59,7 +59,9 @@ function readUsage(log: string, annotationId: string): Usage | undefined {
   };
 }
 
-test.describe.configure({ mode: "serial" });
+// serial にしない。ボードは互いに独立で、serial だと 1 枚が測れなかっただけで
+// 残りが飛ばされ、その組の比べる材料が欠ける。順に走らせるのは設定の
+// `workers: 1` が受け持つ。
 
 for (const board of MEASURE_BOARDS) {
   test(board.name, async ({ page }, testInfo) => {
@@ -116,14 +118,21 @@ for (const board of MEASURE_BOARDS) {
 
     // 使用量の行は、ジョブが終わる直前に書かれる。画面が終わりを読んだ時点で
     // まだ出ていないことがあるので、少し待つ。
+    // **読めなくても、終わったジョブの結果は控えてから落とす。** 先に落とすと、
+    // 課金して得た答えと待ち時間ごと消え、集計にも欠けたことが出ない。
     let usage: Usage | undefined;
-    await expect
-      .poll(
-        async () =>
-          (usage = readUsage(await readFile(LOG, "utf8"), started!.annotationId)),
-        { timeout: 10_000 },
-      )
-      .toBeDefined();
+    let usageError: string | undefined;
+    try {
+      await expect
+        .poll(
+          async () =>
+            (usage = readUsage(await readFile(LOG, "utf8"), started!.annotationId)),
+          { timeout: 10_000 },
+        )
+        .toBeDefined();
+    } catch (e) {
+      usageError = (e instanceof Error ? e.message : String(e)).split("\n")[0];
+    }
 
     // LLM に渡った画像を 1 枚ずつ控える。どの組でも同じボードなので、上書きしてよい。
     if (started.image !== undefined) {
@@ -144,9 +153,13 @@ for (const board of MEASURE_BOARDS) {
       elapsedMs: finished.at - started.at,
       imageBytes: started.image?.length ?? 0,
       ...usage,
+      usageError: usageError ?? "",
       result: job.result ?? null,
       error: job.error ?? null,
     };
     await appendFile(OUT, `${JSON.stringify(row)}\n`);
+    if (usageError !== undefined) {
+      throw new Error(`使用量の行を読めなかった（結果は控えた）: ${usageError}`);
+    }
   });
 }
