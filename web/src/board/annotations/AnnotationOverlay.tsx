@@ -1,9 +1,15 @@
+import type { Granularity } from "../../api/types";
 import type { AnnotationBox } from "../../excalidraw/annotationOverlay";
 import { GRANULARITY_LABEL } from "./annotationLabel";
 
 type Props = {
   /** 重ねる枠。いまの見え方に合わせて算出済みのもの（annotationOverlay.ts）。 */
   boxes: AnnotationBox[];
+  /**
+   * 札に出す見出し（`annotationLabels`）。保存済みの一覧に在る注釈だけ引ける。
+   * 引けない注釈（絵にしてまだ保存していないもの）は番号を持たない。
+   */
+  labels: ReadonlyMap<string, string>;
 };
 
 /**
@@ -21,7 +27,7 @@ type Props = {
  * 追記）。ここに操作を
  * 足すと、キャンバス上のクリックが Excalidraw と取り合いになる。
  */
-export function AnnotationOverlay({ boxes }: Props) {
+export function AnnotationOverlay({ boxes, labels }: Props) {
   return (
     // 読み上げには出さない。同じ情報はパネルが一覧として持っており、
     // こちらは位置を見せるためだけの飾り。二重に読み上げると、注釈の数だけ
@@ -40,13 +46,19 @@ export function AnnotationOverlay({ boxes }: Props) {
         >
           <span className="annotation-overlay-badge">
             {/*
-              一覧の「絵N」と同じ語にする（#248）。**番号は付けない。** 一覧の番号は
-              一覧の中の位置で、キャンバスの並びとは一致しない（ADR 0022）。
+              一覧と同じ見出しにする（#517、ADR 0022 の追記）。名前が無ければ一覧の
+              「絵N」。**番号はキャンバスの並びではなく、一覧の中の位置**で、注釈ごとに
+              1 つに決まる。カードの「絵1」がキャンバスのどれかを、選ばずに見て
+              分かるようにするため。保存するまで一覧に無い注釈は番号なしの「絵」。
             */}
-            {box.granularity === "" ? "絵" : `絵 ${GRANULARITY_LABEL[box.granularity]}`}
+            {badgeText(labels.get(box.id) ?? "絵", box.granularity)}
           </span>
         </div>
       ))}
     </div>
   );
+}
+
+function badgeText(label: string, granularity: Granularity): string {
+  return granularity === "" ? label : `${label} ${GRANULARITY_LABEL[granularity]}`;
 }

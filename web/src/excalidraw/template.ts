@@ -146,10 +146,14 @@ const STICKY_SIZE = 180;
  * その意味を読むコードを書きたくなる。構造は座標や色から推測せず LLM に
  * 解釈させる（中核思想 2）ので、etoki 側が色から何かを決めることはない。
  * 人が塗り分けたければ Excalidraw の既存の操作でできる。
+ *
+ * **線の色は字の色でもある。** 付箋の字と、あとから書き足した字は線の色で
+ * 描かれるので、地との比が AA（4.5:1）を切らない色にする（#517）。黄色の線
+ * （#e8b339）では約 1.7:1 で読めなかった。いまの組で約 5.0:1。
  */
 const STICKY_STYLE = {
   backgroundColor: "#fff3bf",
-  strokeColor: "#e8b339",
+  strokeColor: "#8a6100",
   fillStyle: "solid",
   strokeWidth: 1,
 } as const;

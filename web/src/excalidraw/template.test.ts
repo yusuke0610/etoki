@@ -127,6 +127,27 @@ describe("templateElements", () => {
     }
   });
 
+  // #517: 付箋の字が線の色（黄色）で描かれ、地との比が約 1.7:1 だった。字は
+  // 地（入れ物の背景、無ければキャンバスの白）との比が AA（4.5:1）を切らない。
+  // 全種別を見る。
+  it("字は地との比が AA を切らない", () => {
+    for (const kind of diagramKinds()) {
+      const elements = templateElements(kind) as (SceneElement &
+        Record<string, unknown>)[];
+      const byId = new Map(elements.map((el) => [el.id, el]));
+      for (const text of elements.filter((el) => el.type === "text")) {
+        const container =
+          typeof text.containerId === "string" ? byId.get(text.containerId) : undefined;
+        const bg = container?.backgroundColor;
+        const ground = typeof bg === "string" && bg !== "transparent" ? bg : "#ffffff";
+        expect(
+          contrast(text.strokeColor as string, ground),
+          `${kind}: ${String(text.text)}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   // ブレストフェーズに etoki の構造（epic / issue）を持ち込まない（中核思想 1）。
   // ひな形が与えるのは設計の構造までで、構造化は解釈と開発者フェーズの仕事。
   it("ひな形に etoki の構造語を置かない", () => {
@@ -176,4 +197,20 @@ function wrappedTemplate(kind: ReturnType<typeof diagramKinds>[number]): SceneEl
   });
 
   return markAsAnnotation([...wrapped, frame], annotationID, "epic");
+}
+
+/** WCAG の相対輝度の比。`#rrggbb` だけを受ける。 */
+function contrast(a: string, b: string): number {
+  const [la, lb] = [luminance(a), luminance(b)];
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+function luminance(hex: string): number {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!m) throw new Error(`#rrggbb でない色: ${hex}`);
+  const [r, g, b] = m.slice(1).map((h) => {
+    const c = parseInt(h, 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 }
