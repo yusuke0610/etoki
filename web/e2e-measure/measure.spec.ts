@@ -34,8 +34,10 @@ const LABEL = process.env.MEASURE_LABEL ?? "";
 /**
  * Go の `time.ParseDuration` が読む形（`5m`・`1h30m`・`1.5m`・`90s`）をミリ秒にする。
  * etoki が読めない値なら etoki が起動を断るので、ここでも読めなければ落とす。
+ * 先頭の `+` は Go も読むので外す（`-` は etoki が正の長さでないとして断る）。
  */
 function goDurationMs(raw: string): number {
+  const text = raw.startsWith("+") ? raw.slice(1) : raw;
   const unit: Record<string, number> = {
     h: 3_600_000,
     m: 60_000,
@@ -49,12 +51,12 @@ function goDurationMs(raw: string): number {
   let total = 0;
   let read = 0;
   let m: RegExpExecArray | null;
-  while ((m = part.exec(raw)) !== null) {
+  while ((m = part.exec(text)) !== null) {
     total += Number(m[1]) * unit[m[2]!]!;
     read = part.lastIndex;
   }
   // 読み切れなかった（単位の無い数や知らない文字が残った）なら、読めていない。
-  if (raw === "" || read !== raw.length) {
+  if (text === "" || read !== text.length) {
     throw new Error(`ETOKI_LLM_TIMEOUT を読めない: ${raw}`);
   }
   return total;
