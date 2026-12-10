@@ -18,6 +18,8 @@ export type NotifyApi = {
   dismiss: (id: number) => void;
   /** その key の通知を消す。直ったことが分かったときに、古い失敗を下げる。 */
   dismissKey: (key: string) => void;
+  /** その画面（`NotifyOptions.scope`）の通知を全部消す。画面を離れるときに使う。 */
+  dismissScope: (scope: string) => void;
 };
 
 /*
@@ -51,10 +53,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     (key: string) => dispatch({ type: "dismissKey", key }),
     [],
   );
+  const dismissScope = useCallback(
+    (scope: string) => dispatch({ type: "dismissScope", scope }),
+    [],
+  );
 
   const api = useMemo(
-    () => ({ notify, dismiss, dismissKey }),
-    [notify, dismiss, dismissKey],
+    () => ({ notify, dismiss, dismissKey, dismissScope }),
+    [notify, dismiss, dismissKey, dismissScope],
   );
 
   return (

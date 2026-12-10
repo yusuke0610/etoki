@@ -20,7 +20,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/yusuke0610/etoki/internal/baseurl"
 	"github.com/yusuke0610/etoki/internal/loopback"
@@ -52,6 +54,10 @@ const anthropicVersion = "2023-06-01"
 // ThinkingDisabled は Config.Thinking に置ける唯一の値。思考を切らせる（ADR 0104）。
 const ThinkingDisabled = "disabled"
 
+// Efforts は Config.Effort に置ける値。Messages API の output_config.effort が
+// 受ける段階を、低いほうから並べる（ADR 0121）。
+var Efforts = []string{"low", "medium", "high", "xhigh", "max"}
+
 // maxResponseBytes は応答ボディを読む上限。
 const maxResponseBytes = 10 << 20 // 10 MiB
 
@@ -68,6 +74,7 @@ const (
 	EnvAPIKey   = "ETOKI_LLM_API_KEY" //nolint:gosec // 環境変数の名前で、資格情報の値ではない（G101）
 	envModel    = "ETOKI_LLM_MODEL"
 	envThinking = "ETOKI_LLM_THINKING"
+	envEffort   = "ETOKI_LLM_EFFORT"
 )
 
 // Config は Client の設定。
@@ -97,6 +104,13 @@ type Config struct {
 	// New が断る。
 	Thinking string
 
+	// Effort は思考の深さ（output_config.effort）。空なら送らない（既定）。
+	//
+	// 置けるのは Efforts のどれか。ほかの値は New が断る。空のときにモデルの既定へ
+	// 任せるのは、Anthropic 互換の口（Ollama など）が知らない項目で弾かないように
+	// するため（ADR 0121）。
+	Effort string
+
 	// HTTPClient は差し替え用。nil なら待つ上限を持たないものを作る。
 	//
 	// 1 回の呼び出しを待つ上限はユースケース層が ctx で掛ける（ADR 0104）。ここに
@@ -116,6 +130,7 @@ func ConfigFromEnv() Config {
 		APIKey:   os.Getenv(EnvAPIKey),
 		Model:    os.Getenv(envModel),
 		Thinking: os.Getenv(envThinking),
+		Effort:   os.Getenv(envEffort),
 	}
 }
 
@@ -127,7 +142,9 @@ type Client struct {
 	maxTokens int
 	// thinking は送る thinking。nil なら送らない。
 	thinking *thinkingParam
-	http     *http.Client
+	// effort は送る output_config.effort。空なら送らない。
+	effort string
+	http   *http.Client
 }
 
 // New は Config を検証して Client を作る。
@@ -163,12 +180,20 @@ func New(cfg Config) (*Client, error) {
 		return nil, err
 	}
 
+	if cfg.Effort != "" && !slices.Contains(Efforts, cfg.Effort) {
+		// 知らない値を送らないに倒すと、深くしたつもりの思考が黙ってモデルの
+		// 既定のまま残る（thinkingFor と同じ理由）。
+		return nil, fmt.Errorf("etoki: unknown llm effort %q: one of %s is accepted",
+			cfg.Effort, strings.Join(Efforts, ", "))
+	}
+
 	c := &Client{
 		baseURL:   strings.TrimRight(base, "/"),
 		apiKey:    cfg.APIKey,
 		model:     orDefault(cfg.Model, DefaultModel),
 		maxTokens: cfg.MaxTokens,
 		thinking:  thinking,
+		effort:    cfg.Effort,
 		http:      cfg.HTTPClient,
 	}
 	if c.maxTokens <= 0 {
@@ -277,7 +302,7 @@ func (c *Client) Complete(ctx context.Context, req port.VisionRequest) (port.Vis
 	httpResp, err := c.http.Do(httpReq)
 	if err != nil {
 		// url.Error は URL を含むが、鍵はヘッダにしか無いので漏れない。
-		return port.VisionResponse{}, fmt.Errorf("call messages api: %w", err)
+		return port.VisionResponse{}, transportError(ctx, "call messages api", err)
 	}
 	defer func() { _ = httpResp.Body.Close() }()
 
@@ -286,7 +311,7 @@ func (c *Client) Complete(ctx context.Context, req port.VisionRequest) (port.Vis
 	// 十分な余裕があり、正常な応答で当たることはない。
 	raw, err := io.ReadAll(io.LimitReader(httpResp.Body, maxResponseBytes))
 	if err != nil {
-		return port.VisionResponse{}, fmt.Errorf("read response: %w", err)
+		return port.VisionResponse{}, transportError(ctx, "read response", err)
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
@@ -329,13 +354,17 @@ func (c *Client) buildRequest(req port.VisionRequest) apiRequest {
 	}
 	blocks = append(blocks, contentBlock{Type: "text", Text: req.Text})
 
-	return apiRequest{
+	r := apiRequest{
 		Model:     c.model,
 		MaxTokens: c.maxTokens,
 		System:    req.System,
 		Messages:  []apiMessage{{Role: "user", Content: blocks}},
 		Thinking:  c.thinking,
 	}
+	if c.effort != "" {
+		r.OutputConfig = &outputConfig{Effort: c.effort}
+	}
+	return r
 }
 
 // extractText は応答から本文テキストを取り出す。
@@ -428,6 +457,37 @@ func statusError(status int, raw []byte) error {
 	return errors.New(detail)
 }
 
+// transportError は送り受けの途中の失敗を包む。
+//
+// **繋がったあとで向こうが接続を切ったら port.ErrLLMOverloaded を名乗る**（#444）。
+// 応答の前に閉じられた（EOF）・リセットされた・本文の途中で切れた、のどれも、
+// 向こうが落ちたか間の何かが切ったもので、打ち手は 5xx と同じ（時間をおいて試し、
+// 続くなら接続先の状態を確かめる）。port の sentinel を増やさないのは ADR 0087 の
+// 「増やすのは打ち手が違う原因が出てきたときだけ」による。
+//
+// **繋がらない失敗（接続を拒まれた・名前が引けない）は名乗らない。** 接続先の
+// 設定の誤りが先に疑われる。**こちらが切ったときも名乗らない。** ctx の取り消しや
+// 期限（1 回の上限、ADR 0104）で切れた接続も EOF やリセットに見えうるが、時間切れを
+// 見分けるのは上限を掛けたユースケース層で、ここで「切れた」と読むと取り違える。
+func transportError(ctx context.Context, what string, err error) error {
+	if ctx.Err() == nil && droppedByPeer(err) {
+		return fmt.Errorf("%w: connection dropped: %s: %w", port.ErrLLMOverloaded, what, err)
+	}
+	return fmt.Errorf("%s: %w", what, err)
+}
+
+// droppedByPeer は、向こうが接続を切ったことを表すエラーかを返す。
+//
+// EPIPE は、送っている途中で向こうが閉じたとき（大きな画像を送っている途中など）。
+func droppedByPeer(err error) bool {
+	for _, target := range []error{io.EOF, io.ErrUnexpectedEOF, syscall.ECONNRESET, syscall.EPIPE} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
+}
+
 // truncate は s を n 文字（バイトではなくルーン）までに切る。
 func truncate(s string, n int) string {
 	r := []rune(s)
@@ -449,6 +509,13 @@ type apiRequest struct {
 	System    string         `json:"system,omitempty"`
 	Messages  []apiMessage   `json:"messages"`
 	Thinking  *thinkingParam `json:"thinking,omitempty"`
+	// OutputConfig は Config.Effort を設定したときだけ送る（ADR 0121）。
+	OutputConfig *outputConfig `json:"output_config,omitempty"`
+}
+
+// outputConfig はリクエストの output_config。載せるのは effort だけ。
+type outputConfig struct {
+	Effort string `json:"effort"`
 }
 
 // thinkingParam はリクエストの thinking。送るのは思考を切るときだけ。

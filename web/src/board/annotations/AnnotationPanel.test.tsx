@@ -15,9 +15,12 @@ function props(): ComponentProps<typeof AnnotationPanel> {
       unmarkable: [],
       canvasIds: ["frame-1"],
       selectedIds: [],
+      metas: null,
+      names: null,
       onMark: vi.fn(),
       onUnmark: vi.fn(),
     },
+    listed: true,
     runs: { states: {}, onLoad: vi.fn() },
     stale: false,
     projectLink: null,
@@ -67,5 +70,123 @@ describe("AnnotationPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "使い方を見る" }));
 
     expect(panelProps.onOpenGuide).toHaveBeenCalledTimes(1);
+  });
+
+  // #517: 詳細で選び直した値はキャンバスに書かれる。カードもキャンバスの値を
+  // 出す。3 状態のバッジは保存済みの判定のまま。
+  // 切れると: 選んだ粒度・種別・名前が、保存するまでカードに出ない。
+  it("名前と粒度・種別は、キャンバスの値を出す", () => {
+    const panelProps = props();
+    render(
+      <AnnotationPanel
+        {...panelProps}
+        frames={{
+          ...panelProps.frames,
+          metas: { "frame-1": { granularity: "issue", kind: "er" } },
+          names: { "frame-1": "サインイン" },
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "サインイン" }),
+    ).toHaveAccessibleDescription("変更あり 粒度 issue · 種別 ER 図");
+  });
+
+  // 種別を「指定なし」に戻したら、保存済みの種別ではなく「未指定」を出す。
+  // 切れると: キャンバスで種別を外しても、カードに前の種別が残る。
+  it("キャンバスで種別を外したら、保存済みの種別を出さない", () => {
+    const panelProps = props();
+    render(
+      <AnnotationPanel
+        {...panelProps}
+        annotations={[{ ...panelProps.annotations[0]!, kind: "sequence" }]}
+        frames={{ ...panelProps.frames, metas: { "frame-1": { granularity: "epic" } } }}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "ログイン" })).toHaveAccessibleDescription(
+      "変更あり 粒度 epic · 種別 未指定",
+    );
+  });
+
+  // 名前の無い注釈は、キャンバスの名前を空にしても一覧の位置で採番する。
+  it("キャンバスで名前を消したら、一覧の番号で出す", () => {
+    const panelProps = props();
+    render(
+      <AnnotationPanel
+        {...panelProps}
+        frames={{ ...panelProps.frames, names: { "frame-1": "" } }}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "絵1" })).toBeInTheDocument();
+  });
+
+  // #517: 絵にしたばかりの注釈は保存するまで一覧に出ない。数と、並ぶ条件を言う。
+  // 切れると: 絵にできたのかがパネルから読めない。
+  it("保存していない絵があれば、数と並ぶ条件を出す", () => {
+    const panelProps = props();
+    render(
+      <AnnotationPanel
+        {...panelProps}
+        frames={{
+          ...panelProps.frames,
+          metas: {
+            "frame-1": { granularity: "epic" },
+            "frame-2": { granularity: "" },
+            "frame-3": { granularity: "issue" },
+          },
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText("保存していない絵が 2 件あります。保存するとここに並びます。"),
+    ).toBeInTheDocument();
+  });
+
+  // 一覧が空でも、保存していない絵があれば「保存済みの絵はありません」の代わりに
+  // 数を出す。保存済みの一覧に在るものは数えない。
+  it("一覧が空なら、保存済みの絵が無いことの代わりに数を出す", () => {
+    const panelProps = props();
+    const { rerender } = render(
+      <AnnotationPanel
+        {...panelProps}
+        annotations={[]}
+        frames={{ ...panelProps.frames, metas: {} }}
+      />,
+    );
+    expect(screen.getByText("保存済みの絵はありません。")).toBeInTheDocument();
+
+    rerender(
+      <AnnotationPanel
+        {...panelProps}
+        annotations={[]}
+        frames={{ ...panelProps.frames, metas: { "frame-2": { granularity: "" } } }}
+      />,
+    );
+    expect(screen.queryByText("保存済みの絵はありません。")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("保存していない絵が 1 件あります。保存するとここに並びます。"),
+    ).toBeInTheDocument();
+  });
+
+  // 一覧を引けるまでの空の一覧は「保存済みの絵が無い」ではなく「まだ分からない」。
+  // 保存済みの絵まで保存していない絵として数えない（#546）。
+  // 切れると: 開いた直後や一覧の取得に失敗したとき、何も変えていないのに
+  // 「保存していない絵が N 件あります」と出る。
+  it("保存済みの一覧を引けるまでは、保存していない絵を数えない", () => {
+    const panelProps = props();
+    render(
+      <AnnotationPanel
+        {...panelProps}
+        annotations={[]}
+        listed={false}
+        frames={{ ...panelProps.frames, metas: { "frame-1": { granularity: "" } } }}
+      />,
+    );
+
+    expect(screen.queryByText(/保存していない絵が/)).not.toBeInTheDocument();
   });
 });

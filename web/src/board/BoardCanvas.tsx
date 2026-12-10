@@ -59,6 +59,8 @@ type Props = {
    */
   children: ReactNode;
   overlayBoxes: AnnotationBox[];
+  /** 印の札に出す見出し。保存済みの一覧に在る注釈だけ引ける（#517）。 */
+  overlayLabels: ReadonlyMap<string, string>;
 };
 
 /**
@@ -78,6 +80,7 @@ export function BoardCanvas({
   renderTopRightUI,
   children,
   overlayBoxes,
+  overlayLabels,
 }: Props) {
   /**
    * mermaid らしい文字列の貼り付けを、Excalidraw が描く前に止める（ADR 0067）。
@@ -103,6 +106,12 @@ export function BoardCanvas({
         onChange={onChange}
         langCode="ja-JP"
         theme={theme}
+        // 開いた直後の焦点をキャンバスの枠へ置く（#517）。押したもの（一覧の
+        // カード・作成先の確定）は画面ごと外れ、置かないと body に落ちて、Tab が
+        // ページの頭からやり直しになる。枠に置けば、開いてすぐ矢印キーでの移動
+        // （ADR 0080）と描くショートカットが効く。外すほうが悪くなるので規則を外す。
+        // eslint-disable-next-line jsx-a11y/no-autofocus
+        autoFocus
         // 持ち出しと取り込みの口は etoki のメニューに寄せてある（ADR 0045）。
         UIOptions={UI_OPTIONS}
         // Excalidraw の AI の口を閉じる（ADR 0067）。コマンドパレットの
@@ -124,7 +133,7 @@ export function BoardCanvas({
         キャンバスごと外れて未保存のブレストが消える（ADR 0027）。
       */}
       <ErrorBoundary name="絵の枠" recovery="remount">
-        <AnnotationOverlay boxes={overlayBoxes} />
+        <AnnotationOverlay boxes={overlayBoxes} labels={overlayLabels} />
       </ErrorBoundary>
     </div>
   );

@@ -12,11 +12,9 @@ import {
   type CreationProps,
   type InterpretationProps,
 } from "./annotations/AnnotationDetail";
+import { markLabels } from "./annotations/annotationLabel";
 import { useAnnotationDetail } from "./annotations/useAnnotationDetail";
-import {
-  ANNOTATIONS_FAILED,
-  useAnnotationStates,
-} from "./annotations/useAnnotationStates";
+import { useAnnotationStates } from "./annotations/useAnnotationStates";
 import { useExclusion } from "./exclusion";
 import { useEditedDrafts } from "./annotations/useEditedDrafts";
 import { useInterpretations } from "./annotations/useInterpretations";
@@ -51,12 +49,12 @@ import {
 import { useConfirmLeave, useDirtyScene } from "./useDirtyScene";
 import { useCanvasAnnotations } from "./useCanvasAnnotations";
 import { useEkidoki } from "./useEkidoki";
-import { SCENE_UNREADABLE, useInitialScene } from "./useInitialScene";
+import { useInitialScene } from "./useInitialScene";
 import { useMenuTriggerName } from "./useMenuTriggerName";
 import { usePanelLayout } from "./usePanelLayout";
 import { useProjectAccess } from "./useProjectAccess";
 import { useSaveShortcut } from "./useSaveShortcut";
-import { SAVE_FAILED, useSceneSave } from "./useSceneSave";
+import { useSceneSave } from "./useSceneSave";
 import { useSceneSize } from "./useSceneSize";
 
 /**
@@ -168,12 +166,17 @@ export function BoardPage({
 }: Props) {
   // 画面全体に出す失敗は通知へ（`useBoardNotify`、ADR 0058）。**束のまま
   // 持たない。** 中の関数を依存に置くフックが多い。
-  const { onError, dismissHere, dismissKey } = useBoardNotify();
+  const { onError, dismissHere, dismissBoard } = useBoardNotify();
 
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   // 保存済みの注釈の状態（`useAnnotationStates`）。開いたら 1 度引き、保存と作成の
   // あとに取り直す。`detached` は `annotations` と混ぜない（#111）。
-  const { annotations, detached, refreshAnnotations } = useAnnotationStates({
+  const {
+    annotations,
+    detached,
+    loaded: annotationsLoaded,
+    refreshAnnotations,
+  } = useAnnotationStates({
     boardId: board.id,
     onError,
     dismiss: dismissHere,
@@ -434,7 +437,11 @@ export function BoardPage({
   });
 
   // **ボードを変えたら、そのボードについての通知は全部下げる。** 通知は
-  // キャンバスより上に生きているので、残すと別のボードの画面に並ぶ。
+  // キャンバスより上に生きているので、残すと別のボードの画面や一覧に並ぶ。
+  // **key の有無で選ばない**（#517）。ボードの画面から出した通知には印が付いて
+  // いる（`useBoardNotify`）ので、印で下げる。key で数え上げていたころは、key の
+  // 無い通知（取り込み・改名・削除・作成先の名前の取り直し・mermaid の貼り付けの
+  // 失敗）が一覧にも別のボードにも残った。とくに残せないのは次のもの。
   //
   // - `SAVE_FAILED` — 「再試行」が呼ぶのは押した時点の save、つまり**いま開いて
   //   いるボードの保存**なので、読んでいる文と起きることが食い違う。
@@ -444,14 +451,9 @@ export function BoardPage({
   //   残る。
   //
   // 次のボードが出す通知は消さない。前のボードの cleanup は、次のボードの effect
-  // より先に走る。
-  useEffect(
-    () => () => {
-      for (const key of [SAVE_FAILED, SCENE_UNREADABLE, ANNOTATIONS_FAILED])
-        dismissKey(key);
-    },
-    [board.id, dismissKey],
-  );
+  // より先に走る。App が出す通知（ログイン状態・ボード一覧など）は印を持たない
+  // ので残る。
+  useEffect(() => () => dismissBoard(), [board.id, dismissBoard]);
 
   // 未保存のあいだと、作成の実行中は離脱を確認する（ADR 0021 / 0051）。
   // ブレストは etoki の最初のフェーズなので、ここで失うと後段（注釈・解釈・
@@ -721,6 +723,14 @@ export function BoardPage({
    * ダイアログで開く（ADR 0078）。スマホの上の帯（`BoardBar`）も、同じタブから
    * 開くボタンを作る。中身と境界の包み方は `PanelTabContents`。
    */
+  // 印の札にも一覧と同じ見出しを出す（#517、ADR 0022 の追記）。名前はキャンバスの
+  // 値、番号は保存済みの一覧の位置で、カードと同じ規則。**パネルの境界の外で
+  // 引くので、壊れた一覧でも投げない形（`markLabels`）を使う。**
+  const overlayLabels = useMemo(
+    () => markLabels(annotations, canvasNames),
+    [annotations, canvasNames],
+  );
+
   const panelTabs: TabSpec[] = [
     {
       id: "annotations",
@@ -733,11 +743,14 @@ export function BoardPage({
         <AnnotationsTabContent
           annotations={annotations}
           detached={detached}
+          listed={annotationsLoaded}
           frames={{
             markable,
             unmarkable,
             canvasIds: canvasFrameIds,
             selectedIds: selectedFrames.map((f) => f.id),
+            metas: canvasMetas,
+            names: canvasNames,
             onMark: handleMark,
             onUnmark: handleUnmark,
           }}
@@ -854,6 +867,7 @@ export function BoardPage({
                 onError={onError}
                 renderTopRightUI={renderTopRightUI}
                 overlayBoxes={overlayBoxes}
+                overlayLabels={overlayLabels}
               >
                 {canvasChildren}
               </BoardCanvas>

@@ -55,6 +55,15 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
     if (mock.interpretJobRunning) {
       return { id, annotationId, status: "running", startedAt: "2026-10-19T09:00:00Z" };
     }
+    if (mock.interpretJobError !== null) {
+      return {
+        id,
+        annotationId,
+        status: "failed",
+        startedAt: "2026-10-19T09:00:00Z",
+        error: mock.interpretJobError,
+      };
+    }
     return {
       id,
       annotationId,

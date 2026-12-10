@@ -25,7 +25,7 @@
 | [0019](0019-group-boards-by-target.md)                           | ボードは作成先でまとめて見せ、Project の表示名はスナップショットで持つ       | 採用                 |
 | [0020](0020-detect-scene-save-conflicts.md)                      | シーンの保存は版を照合し、衝突を検知だけする                                 | 採用                 |
 | [0021](0021-warn-before-leaving-with-unsaved-changes.md)         | 未保存のまま離れる直前に確認を出す（自動保存も下書きも持たない）             | 採用                 |
-| [0022](0022-link-panel-items-to-frames.md)                       | パネルの項目とキャンバスのフレームは選択で結ぶ                               | 採用                 |
+| [0022](0022-link-panel-items-to-frames.md)                       | パネルの項目とキャンバスのフレームは選択で結ぶ                               | 採用（追記で改めた） |
 | [0023](0023-record-created-issue-body.md)                        | 作成した draft issue の本文を記録する（作成時に控えなければ取れない）        | 採用                 |
 | [0024](0024-select-and-edit-before-creating.md)                  | 作る前に選ばせ、手直しさせる（足す・親の付け替えも。構造の変更は画面に出す） | 採用                 |
 | [0025](0025-link-to-created-drafts.md)                           | 作成先の URL は組み立てず、GitHub が返したものを控える                       | 採用                 |
@@ -110,3 +110,5 @@
 | [0110](0110-check-public-url-and-origins-at-startup.md)          | 公開 URL と許すオリジンを起動時に検査し、外では https の公開 URL を求める    | 採用                 |
 | [0111](0111-split-claude-md-by-directory.md)                     | 1 つのディレクトリで閉じる約束は、そのディレクトリの `CLAUDE.md` に置く      | 採用                 |
 | [0120](0120-split-images-across-save-requests.md)                | 保存で送る画像は何回かに分け、基盤の JSON でない 413 も「大きすぎる」と読む  | 採用                 |
+| [0121](0121-llm-effort-setting.md)                               | 思考の深さ（effort）は設定にし、未設定なら送らない                           | 採用                 |
+| [0127](0127-name-llm-timeouts-and-dropped-connections.md)        | LLM の時間切れは自分の code で返し、途中で切れた接続は混雑に寄せる           | 採用                 |

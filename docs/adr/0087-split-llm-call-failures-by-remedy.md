@@ -33,6 +33,9 @@ code を分けた理由（ステータスだけでは打ち手が決まらない
 | 上流が混んでいる・5xx      | `llm_overloaded`  | 502        |
 | それ以外（認証・接続など） | `llm_unavailable` | 502        |
 
+（ADR 0127 で、1 回の呼び出しの時間切れを `llm_timed_out` に分けた。繋がった
+あとで切れた接続は `llm_overloaded` に寄せた。）
+
 `llm_truncated` には `stop_reason` が `model_context_window_exceeded` の応答も
 入れる。出力の上限ではなくモデルのコンテキスト長が尽きたときに返るもので、打ち手は
 同じ（広げるか、一度に頼む量を減らす）。以前はこれを打ち切りと見ておらず、途中までの
