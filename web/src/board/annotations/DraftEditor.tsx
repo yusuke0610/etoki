@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type {
   CreatedRun,
@@ -16,7 +16,9 @@ import { groupByEpic } from "./interpretation";
 import { creationNotice, leftBehindParentNote } from "./itemSummary";
 import { ItemLink } from "./panelParts";
 import {
+  addItem,
   blockingReasons,
+  canRemove,
   canResend,
   buildInterpretation,
   createDraft,
@@ -24,12 +26,16 @@ import {
   leftBehindItemIds,
   markCreated,
   orphanedLocalIds,
+  parentCandidates,
+  removeItem,
   renamedEpics,
   selectedActions,
   setBody,
   setKind,
+  setParent,
   setTitle,
   setUpdatesPrevious,
+  shownParentOf,
   toggleItem,
 } from "./interpretationDraft";
 import type { CreationState } from "./panelShared";
@@ -151,6 +157,10 @@ export function DraftEditor({
   const lockedItems = new Set(
     draft.items.filter((d) => !canResend(d)).map((d) => d.item.localId),
   );
+  // 取り除ける項目（#436）。足した項目で、まだ送っていないものだけ。
+  const removableItems = new Set(
+    draft.items.filter(canRemove).map((d) => d.item.localId),
+  );
   const orphans = orphanedLocalIds(draft);
   const reasons = blockingReasons(draft, granularity);
   // 今回の作成で GitHub 側に置き去りになるもの（ADR 0026）。
@@ -159,6 +169,39 @@ export function DraftEditor({
   // 作成中と保存中は入力も止める。ボタンだけ止めても、押せないあいだに
   // 編集できるのでは何を作っているのかが定まらない。
   const frozen = creation?.status === "running" || saving;
+  // 止めている理由（#436）。項目を足す・取り除くボタンも止まるので、押せない
+  // 理由を本文に出す（ADR 0039）。**排他の表（`exclusion.ts`）からは引かない。**
+  // あちらは操作どうしの排他で、ここで止めているのはこの下書きの入力。止める
+  // 条件も違う（ほかの注釈の作成中は止めない）。
+  const frozenReason = !frozen
+    ? null
+    : saving
+      ? "保存が終わるまで下書きは直せません。"
+      : "作成が終わるまで下書きは直せません。";
+  const frozenId = `draft-frozen-${annotationId}`;
+
+  // 描き直したあとに焦点を置く先（#436）。
+  //
+  // - 足したら、その項目のタイトル。足したあとに打つのはタイトルなので、一覧の
+  //   中から探させない。
+  // - 親か種別を選び直したら、同じ項目のその欄。項目は別の epic の下へ移って
+  //   描き直されるので、置かないと焦点が文書の先頭へ飛ぶ。
+  //
+  // **毎回新しいオブジェクトで頼む。** 同じ欄をもう一度選び直したときも効かせる。
+  const [focusOn, setFocusOn] = useState<{ id: string } | null>(null);
+  useEffect(() => {
+    if (focusOn === null) return;
+    document.getElementById(focusOn.id)?.focus();
+  }, [focusOn]);
+  // 取り除いたら「項目を足す」へ戻す。押したボタンが消えると、焦点が文書の先頭へ
+  // 飛ぶ。
+  const addButton = useRef<HTMLButtonElement>(null);
+
+  // 親の候補（#436）。いま epic の項目すべて。粒度が issue の注釈では空になる。
+  const candidates = parentCandidates(draft).map((d) => ({
+    localId: d.item.localId,
+    label: `${d.item.title.trim() || "タイトル未入力"}（${d.ordinal} 件目）`,
+  }));
 
   // 粒度に issue を指定した注釈では epic を 1 件も作れない（サーバーの
   // Validate が弾く）。選ばせる理由が無いので種別は変えさせない。
@@ -181,8 +224,24 @@ export function DraftEditor({
       orphan={orphans.has(item.localId)}
       frozen={frozen}
       editableKind={editableKind}
+      frozenId={frozenReason !== null ? frozenId : undefined}
+      parent={shownParentOf(draft, item.localId)}
+      parentCandidates={candidates}
+      removable={removableItems.has(item.localId)}
+      onParent={(parentLocalId) => {
+        setDraft((d) => setParent(d, item.localId, parentLocalId));
+        setFocusOn({ id: draftParentId(annotationId, item.localId) });
+      }}
+      onRemove={() => {
+        setDraft((d) => removeItem(d, item.localId));
+        setFocusOn(null);
+        addButton.current?.focus();
+      }}
       onToggle={() => setDraft((d) => toggleItem(d, item.localId))}
-      onKind={(kind) => setDraft((d) => setKind(d, item.localId, kind))}
+      onKind={(kind) => {
+        setDraft((d) => setKind(d, item.localId, kind));
+        setFocusOn({ id: draftKindId(annotationId, item.localId) });
+      }}
       onTitle={(title) => setDraft((d) => setTitle(d, item.localId, title))}
       onBody={(body) => setDraft((d) => setBody(d, item.localId, body))}
       onUpdatesPrevious={(updates) =>
@@ -233,6 +292,33 @@ export function DraftEditor({
             ))}
           </ul>
         )}
+
+        {/*
+          LLM が取りこぼしたものを、絵解き直さずに足す（#436）。足したものは
+          LLM の答えと区別して記録しない（タイトルや本文の手直しと同じ、ADR 0024）。
+        */}
+        <div className="draft-add">
+          <button
+            ref={addButton}
+            type="button"
+            disabled={frozen}
+            onClick={() => {
+              const next = addItem(draft);
+              setDraft(next);
+              const added = next.items.at(-1)?.item.localId;
+              if (added !== undefined)
+                setFocusOn({ id: draftTitleId(annotationId, added) });
+            }}
+            aria-describedby={frozenReason !== null ? frozenId : undefined}
+          >
+            項目を足す
+          </button>
+          {frozenReason !== null && (
+            <p className="hint" id={frozenId}>
+              {frozenReason}
+            </p>
+          )}
+        </div>
       </div>
 
       <LeftBehind
@@ -278,11 +364,17 @@ function DraftItemFields({
   orphan,
   frozen,
   editableKind,
+  frozenId,
+  parent,
+  parentCandidates,
+  removable,
   onToggle,
   onKind,
   onTitle,
   onBody,
   onUpdatesPrevious,
+  onParent,
+  onRemove,
 }: {
   item: InterpretedItem;
   /** 読み上げの名前に使う番号（`DraftItem.ordinal`）。 */
@@ -342,11 +434,21 @@ function DraftItemFields({
   orphan: boolean;
   frozen: boolean;
   editableKind: boolean;
+  /** 止めている理由の要素の id。止めていなければ undefined（#436）。 */
+  frozenId: string | undefined;
+  /** 親の欄に出す epic の localId。なしなら undefined（`shownParentOf`）。 */
+  parent: string | undefined;
+  /** 親の候補。いま epic の項目すべて（`parentCandidates`）。 */
+  parentCandidates: { localId: string; label: string }[];
+  /** 取り除けるか（`canRemove`）。足した項目で、まだ送っていないものだけ。 */
+  removable: boolean;
   onToggle: () => void;
   onKind: (kind: ItemKind) => void;
   onTitle: (title: string) => void;
   onBody: (body: string) => void;
   onUpdatesPrevious: (updatesPrevious: boolean) => void;
+  onParent: (parentLocalId: string | undefined) => void;
+  onRemove: () => void;
 }) {
   const unconfirmedId = `draft-unconfirmed-${annotationId}-${item.localId}`;
 
@@ -366,6 +468,7 @@ function DraftItemFields({
 
         {editableKind ? (
           <select
+            id={draftKindId(annotationId, item.localId)}
             className="draft-kind"
             value={item.kind}
             disabled={frozen}
@@ -383,6 +486,7 @@ function DraftItemFields({
         )}
 
         <input
+          id={draftTitleId(annotationId, item.localId)}
           className="draft-title"
           value={item.title}
           disabled={frozen}
@@ -476,14 +580,81 @@ function DraftItemFields({
       )}
 
       {/*
+        親の epic を選び直す（#436）。LLM がつなぎ違えた親子を、絵解き直さずに
+        直す。**見出しの行に置かない**（「更新する / 新しく作る」と同じ理由）。
+
+        **選択の外れた epic も候補に出す。** 選び直せば親子がつながる。選んだ
+        epic を勝手に選び直しはしない（ADR 0052）。そのあいだは下の文が、親なしで
+        作られることを言う。候補が無い（粒度が issue の注釈など）なら欄ごと出さない。
+      */}
+      {item.kind === "issue" && parentCandidates.length > 0 && (
+        <div className="draft-parent">
+          <span aria-hidden="true">親の epic</span>
+          <select
+            id={draftParentId(annotationId, item.localId)}
+            value={parent ?? ""}
+            disabled={frozen}
+            onChange={(e) => onParent(e.target.value === "" ? undefined : e.target.value)}
+            aria-label={`${ordinal} 件目の親の epic`}
+            aria-describedby={frozenId}
+          >
+            <option value="">なし</option>
+            {parentCandidates.map((c) => (
+              <option key={c.localId} value={c.localId}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {/*
         親が消えたことを黙って起こさない（ADR 0024）。作られるものが変わって
         いるので、押す前に見えている必要がある。
       */}
       {orphan && <p className="hint">epic に属さない issue として作られます。</p>}
 
       <DraftItemBody ordinal={ordinal} body={item.body} frozen={frozen} onBody={onBody} />
+
+      {/*
+        **取り除けるのは足した項目だけ**（#436）。絵解いた答えの項目は選択を
+        外して薄く残す。何を外したかが見えなくなる（ADR 0024）。
+      */}
+      {removable && (
+        <div className="draft-remove">
+          <button
+            type="button"
+            className="quiet"
+            disabled={frozen}
+            onClick={onRemove}
+            aria-label={`${ordinal} 件目を取り除く`}
+            aria-describedby={frozenId}
+          >
+            取り除く
+          </button>
+        </div>
+      )}
     </div>
   );
+}
+
+/**
+ * タイトルの入力欄の id。足した項目へ焦点を移すのに使う（#436）。
+ *
+ * 注釈ごとに分ける。`localId` は解釈の中でしか一意でない（`annotationId` の説明）。
+ */
+function draftTitleId(annotationId: string, localId: string): string {
+  return `draft-title-${annotationId}-${localId}`;
+}
+
+/** 種別の欄の id。選び直したあとに焦点を戻すのに使う（#436）。 */
+function draftKindId(annotationId: string, localId: string): string {
+  return `draft-kind-${annotationId}-${localId}`;
+}
+
+/** 親の欄の id。選び直したあとに焦点を戻すのに使う（#436）。 */
+function draftParentId(annotationId: string, localId: string): string {
+  return `draft-parent-${annotationId}-${localId}`;
 }
 
 /**

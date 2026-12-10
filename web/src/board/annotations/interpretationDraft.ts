@@ -22,6 +22,7 @@ export type DraftItem = {
    * **絵解いた時点の、画面に並ぶ順で振り、手直しでは変えない。** 編集の途中で
    * 名前が変わらないこと（ADR 0024）が先にある。種別を変えると画面の並びは
    * 組み直される（`groupByEpic`）ので、そのあとは番号と並びがずれうる。
+   * 下書きで足した項目（#436）は、足した時点の最大の次。取り除いても詰めない。
    */
   ordinal: number;
 
@@ -72,6 +73,15 @@ export type DraftItem = {
    * 選び直せる。同じ item への書き直しは重複を作らない。
    */
   unconfirmed?: boolean;
+
+  /**
+   * 開発者が下書きで足した項目か（#436）。絵解いた答えにあった項目は undefined。
+   *
+   * **取り除けるのは足した項目だけ**（`removeItem`）。絵解いた答えの項目は選択を
+   * 外して薄く残す。何を外したかが見えなくなるため（ADR 0024）。LLM の答えと
+   * 区別して記録はしない。送れば、ほかの項目と同じく `sync_items` に控えられる。
+   */
+  added?: boolean;
 };
 
 /**
@@ -91,6 +101,22 @@ export type Draft = {
    */
   baseRunId?: number;
   items: DraftItem[];
+  /**
+   * これまでに足した項目の数（#436）。足した項目の localId をここから振る。
+   *
+   * **取り除いても減らさない。** 取り除いた epic を親に指したままの子が残る
+   * （`removeItem`）ので、同じ ID を使い回すと、その子が新しい項目にぶら下がる。
+   */
+  addedCount: number;
+  /**
+   * これまでに振った番号の最大（`DraftItem.ordinal`、#552）。足した項目の番号は
+   * この次から振る。
+   *
+   * **取り除いても減らさない。** 残っている項目の最大から振ると、取り除いた
+   * 項目の番号を次に足した項目が使い回し、読み上げの名前が取り除く前と同じに
+   * なる（「5 件目」を取り除いて足すと、また「5 件目」）。
+   */
+  lastOrdinal: number;
 };
 
 /** 解釈結果をそのまま下書きにする。既定は全件作る。 */
@@ -112,6 +138,8 @@ export function createDraft(result: Interpretation): Draft {
       ordinal: ordinal.get(item.localId) ?? 0,
       updatesPrevious: Boolean(item.previousItemId),
     })),
+    addedCount: 0,
+    lastOrdinal: shown.length,
   };
 }
 
@@ -276,6 +304,106 @@ export function setTitle(draft: Draft, localId: string, title: string): Draft {
 
 export function setBody(draft: Draft, localId: string, body: string): Draft {
   return editItem(draft, localId, (item) => ({ ...item, body }));
+}
+
+/**
+ * 空の項目を足す（#436）。LLM が取りこぼしたものを、絵解き直さずに足せるようにする。
+ *
+ * 中身は人が書くので空から始める。種別は issue、親なし、新しく作る。番号はこれまでに
+ * 振った最大の次で、取り除いた項目の番号も使い回さない（`Draft.lastOrdinal`）。
+ * localId は絵解いた答えの ID とも重ならないように振る（サーバーが一意を確かめる）。
+ */
+export function addItem(draft: Draft): Draft {
+  const taken = new Set(draft.items.map((d) => d.item.localId));
+  let addedCount = draft.addedCount;
+  let localId: string;
+  do {
+    addedCount += 1;
+    localId = `added-${addedCount}`;
+  } while (taken.has(localId));
+
+  const ordinal = draft.lastOrdinal + 1;
+  return {
+    ...draft,
+    addedCount,
+    lastOrdinal: ordinal,
+    items: [
+      ...draft.items,
+      {
+        item: { localId, kind: "issue", title: "", body: "" },
+        selected: true,
+        ordinal,
+        updatesPrevious: false,
+        added: true,
+      },
+    ],
+  };
+}
+
+/** 下書きから取り除けるか（#436）。足した項目で、まだ送っていないものだけ。 */
+export function canRemove(d: DraftItem): boolean {
+  return Boolean(d.added) && !isSent(d);
+}
+
+/**
+ * 足した項目を取り除く（#436）。取り除けない項目なら、下書きをそのまま返す。
+ *
+ * **絵解いた答えの項目は取り除かない。** 選択を外して薄く残す（ADR 0024）。
+ * **送った項目も取り除かない。** GitHub にあるものが下書きから見えなくなる。
+ *
+ * **取り除いた epic を親に指す子の親は消さない。** 子は親なしで作られ、それを
+ * 画面に出す（`orphanedLocalIds`）。黙って親を外すと、構造が変わったことが
+ * 見えない（ADR 0024）。
+ */
+export function removeItem(draft: Draft, localId: string): Draft {
+  const target = draft.items.find((d) => d.item.localId === localId);
+  if (!target || !canRemove(target)) return draft;
+  return { ...draft, items: draft.items.filter((d) => d !== target) };
+}
+
+/**
+ * 親の epic を付け替える（#436）。undefined なら親なし。
+ *
+ * **送るときの規則は変えない**（`effectiveParentOf`）。選択の外れた epic を
+ * 選んでも、その epic を選び直すまでは親なしで作られる（親は同じリクエストに
+ * 載った epic のタイトルで指す、ADR 0006）。**epic を勝手に選び直さない**
+ * （ADR 0052）。
+ */
+export function setParent(
+  draft: Draft,
+  localId: string,
+  parentLocalId: string | undefined,
+): Draft {
+  return editItem(draft, localId, (item) => {
+    // なしはキーごと落とす。絵解いた答えで親の無い項目と同じ形にする。
+    const next = { ...item };
+    delete next.parentLocalId;
+    return parentLocalId === undefined ? next : { ...next, parentLocalId };
+  });
+}
+
+/**
+ * 親の候補（#436）。いま epic の項目すべて。
+ *
+ * **作成済みで選択の外れた epic も出す。** 選び直せば親子がつながる。候補から
+ * 消すと、つなぐ道が画面から見えなくなる。
+ */
+export function parentCandidates(draft: Draft): DraftItem[] {
+  return draft.items.filter((d) => d.item.kind === "epic");
+}
+
+/**
+ * 親の欄に出す epic の localId。指す先がいま epic でなければ undefined（なし）。
+ *
+ * 選択は見ない。選択の外れた epic を親にした子は、欄にはその epic を出し、
+ * 親なしで作られることを別に出す（`orphanedLocalIds`）。
+ */
+export function shownParentOf(draft: Draft, localId: string): string | undefined {
+  const parentLocalId = draft.items.find((d) => d.item.localId === localId)?.item
+    .parentLocalId;
+  if (parentLocalId === undefined) return undefined;
+  const parent = draft.items.find((d) => d.item.localId === parentLocalId);
+  return parent?.item.kind === "epic" ? parentLocalId : undefined;
 }
 
 /**
@@ -489,8 +617,8 @@ function isSent(d: DraftItem): boolean {
  * 確認を出すかを、これで決める（ADR 0021 の追記）。`original` は絵解いた答えを
  * そのまま下書きにしたもの（`createDraft`）。
  *
- * 数えるのは、まだ送っていない項目のタイトル・本文・種別・「更新する / 新しく
- * 作る」。**選択は、この下書きからまだ何も送っていないあいだだけ数える。** 作る
+ * 数えるのは、まだ送っていない項目のタイトル・本文・種別・親の epic・「更新する /
+ * 新しく作る」と、足した項目（#436）。**選択は、この下書きからまだ何も送っていないあいだだけ数える。** 作る
  * ものを選ぶのも手間の一部だが、作ったあとに残る選択は作った残りで、失っても
  * 困らない。**送った項目は数えない。** 手直しは GitHub に届いているか、送った
  * ところまで記録に残っている。
@@ -502,13 +630,13 @@ export function draftEdited(draft: Draft, original: Draft): boolean {
   return draft.items.some((d) => {
     if (isSent(d)) return false;
     const o = before.get(d.item.localId);
-    // 絵解いた答えに無い項目は無い（下書きは項目を足させない）が、在ったなら
-    // 手で足したもので、失えば戻らない。
+    // 絵解いた答えに無い項目は、下書きで足したもの（#436）。失えば戻らない。
     if (o === undefined) return true;
     return (
       d.item.title !== o.item.title ||
       d.item.body !== o.item.body ||
       d.item.kind !== o.item.kind ||
+      d.item.parentLocalId !== o.item.parentLocalId ||
       d.updatesPrevious !== o.updatesPrevious ||
       (!sentAny && d.selected !== o.selected)
     );
