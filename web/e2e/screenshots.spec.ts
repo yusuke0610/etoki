@@ -172,6 +172,30 @@ test.describe("スクリーンショット", () => {
     await shot(page, "18-creation-blocked");
   });
 
+  // 項目を足し、親の epic を付け替えた下書き（#436）。足した epic の下に足した
+  // issue が入り、親を外した issue が親なしのまとまりへ移ったことを見る。
+  test("項目を足して親を付け替えた下書きを撮る", async ({ page }) => {
+    await openBoardWithMock(page, baseMock());
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+
+    await detail.getByRole("button", { name: "項目を足す" }).click();
+    await detail.getByLabel("4 件目のタイトル").fill("通知");
+    await detail.getByLabel("4 件目の種別").selectOption("epic");
+    await detail.getByRole("button", { name: "項目を足す" }).click();
+    await detail.getByLabel("5 件目のタイトル").fill("ログインを知らせる");
+    await detail
+      .getByLabel("5 件目の親の epic")
+      .selectOption({ label: "通知（4 件目）" });
+    await detail.getByLabel("3 件目の親の epic").selectOption({ label: "なし" });
+    await detail.getByText("作るもの（5 件を選択中）").waitFor();
+    // 親を外した issue は末尾の「epic に属さない issue」へ移る。そこまで見せる。
+    await detail.getByRole("button", { name: "項目を足す" }).scrollIntoViewIfNeeded();
+    await shot(page, "71-draft-added-and-reparented");
+  });
+
   // 作るものは無い、という答え（ADR 0103）。作成の口の代わりに読みを言う。
   test("作るものは無いという答えを撮る", async ({ page }) => {
     const mock = baseMock();
