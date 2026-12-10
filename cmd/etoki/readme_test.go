@@ -81,6 +81,7 @@ func TestREADME_EnvDefaultsMatchConstants(t *testing.T) {
 	want := map[string]string{
 		"ETOKI_ADDR":                etoki.DefaultAddr,
 		"ETOKI_DB_PATH":             defaultDBPath,
+		"ETOKI_LOG_FORMAT":          defaultLogFormat,
 		"ETOKI_LLM_BASE_URL":        llm.DefaultBaseURL,
 		"ETOKI_LLM_MODEL":           llm.DefaultModel,
 		"ETOKI_LLM_TIMEOUT":         etoki.DefaultLLMCallTimeout.String(),

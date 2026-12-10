@@ -53,7 +53,12 @@ etoki は 1 人専用のツールで、クラウドに載せて使います
   足りなければ起動しません。
 - **止めるときは待たせる。** 作成の途中で止められると、作れたぶんを記録して
   から止まります。待つ上限は `etoki.go` の `shutdownTimeout` です。基盤の猶予が
-  それより短いと、記録が間に合わないことがあります。
+  それより短いと、記録が間に合わないことがあります。止める合図を受けると、その
+  時点でログに `shutting down` を 1 行出します。
+- **ログを基盤に読ませるなら JSON にする。** `ETOKI_LOG_FORMAT=json` で、1 行に
+  1 つの JSON を stderr に出します。panic も起動の失敗も 1 行に収まります。
+  キーは Go の `log/slog` の既定（`time`・`level`・`msg`）で、基盤が重さを読むかは
+  まだ確かめていません（[ADR 0128](docs/adr/0128-log-format-setting.md)）。
 - **1 回の要求は最大で約 22 MiB を受けられるようにする。** シーンの保存は、貼った
   画像を何回かのリクエストに分けて送ります
   （[ADR 0120](docs/adr/0120-split-images-across-save-requests.md)）。1 回は
@@ -115,6 +120,7 @@ direnv allow
 | `ETOKI_ALLOWED_ORIGINS`          | （なし）                    | 追加で許すオリジン（カンマ区切り）。ループバックと公開 URL は許す  |
 | `ETOKI_DB_PATH`                  | `etoki.db`                  | SQLite ファイルのパス                                              |
 | `ETOKI_WEB_DIR`                  | （なし）                    | ビルド済みフロントエンドの置き場所。未設定なら画面を配らない       |
+| `ETOKI_LOG_FORMAT`               | `text`                      | ログの形（`text` / `json`）。`json` は 1 行 1 JSON                 |
 | `ETOKI_LLM_BASE_URL`             | `https://api.anthropic.com` | LLM のエンドポイント。鍵を設定しているなら http はループバックだけ |
 | `ETOKI_LLM_API_KEY`              | （なし）                    | LLM の API キー。認証不要なら未設定でよい                          |
 | `ETOKI_LLM_MODEL`                | `claude-opus-5`             | モデル ID                                                          |

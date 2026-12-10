@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -54,6 +55,8 @@ environment:
   ETOKI_DB_PATH         SQLite ファイルのパス（既定: ` + defaultDBPath + `）
   ETOKI_WEB_DIR         ビルド済みフロントエンドの置き場所（例: web/dist）
                         未設定なら画面を配らない（make dev では Vite が配る）
+  ETOKI_LOG_FORMAT      ログの形（text / json、既定: ` + defaultLogFormat + `）
+                        json は 1 行 1 JSON。基盤のログの仕組みに読ませる向け
   ETOKI_LLM_BASE_URL    LLM のエンドポイント（既定: ` + llm.DefaultBaseURL + `）
                         鍵を設定しているなら、http はループバックだけ
   ETOKI_LLM_API_KEY     LLM の API キー（認証不要なら未設定でよい）
@@ -99,9 +102,25 @@ GitHub への読み書きは認証の有無によらず ETOKI_GITHUB_TOKEN の P
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintf(os.Stderr, "etoki: %v\n", err)
+		reportFailure(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// reportFailure は起動や管理用のコマンドが失敗した最後の 1 行を書く。
+//
+// **JSON の形を選んでいたら、ログと同じ形の ERROR の 1 行で出す**（#501）。設定の
+// 誤りで落ちたときこそ、基盤の側で重さを拾って気づきたい。形を読めなかった
+// ときは、その読めなかったことが err なので、テキストで出すしかない。
+//
+// 形は run の外で読む。`etoki version` は環境変数を見ずに版を出すので、run の
+// 頭で形を検査すると、起動できない構成で版を確かめられなくなる。
+func reportFailure(w io.Writer, err error) {
+	if format, ferr := logFormat(); ferr == nil && format == logFormatJSON {
+		newLogger(w, format).Error("etoki failed", slog.String("error", err.Error()))
+		return
+	}
+	_, _ = fmt.Fprintf(w, "etoki: %v\n", err)
 }
 
 func run() error {
@@ -110,9 +129,9 @@ func run() error {
 
 	// **最初のシグナルで既定の扱いに戻す。** 止めるまでの猶予は作成の後始末を
 	// 覆うので最長 75 秒あり（ADR 0056）、そのあいだ `Server.Run` は
-	// 「press Ctrl-C again to stop now」と案内する。**`defer stop()` だけだと
+	// 「send the stop signal again」と案内する。**`defer stop()` だけだと
 	// その案内が嘘になる。** `run` が返るまで stop が呼ばれず、2 回目の
-	// Ctrl-C もここが捕まえてしまうため（捕まえた先の ctx はもう
+	// シグナルもここが捕まえてしまうため（捕まえた先の ctx はもう
 	// キャンセル済みなので、何も起きずに待たされる）。
 	//
 	// stop は ctx をキャンセルしないので、シグナルが来ないまま終わる経路の
@@ -172,9 +191,14 @@ func serve(ctx context.Context) error {
 	// gin 既定のリクエストログは使わず slog に寄せるので、debug 出力も止める。
 	gin.SetMode(gin.ReleaseMode)
 
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
-	}))
+	format, err := logFormat()
+	if err != nil {
+		return err
+	}
+	logger := newLogger(os.Stderr, format)
+	// net/http が自分で書くもの（接続の受け付けや TLS の失敗など）は標準の log
+	// パッケージに出る。既定を差し替えて、それも同じ形の 1 行にする（#501）。
+	slog.SetDefault(logger)
 
 	db, path, err := openMigratedDB(ctx)
 	if err != nil {
@@ -287,7 +311,9 @@ func openMigratedDB(ctx context.Context) (*sql.DB, string, error) {
 			// イメージには make が無い（ADR 0109）。clone した手元では make migrate も
 			// 通じるので、括弧で添える。
 			return nil, path, fmt.Errorf(
-				"%w\n  先に `etoki migrate` を実行してください（clone した手元では `make migrate`） (%s)",
+				// **1 行に収める。** 1 行ずつ読む基盤のログでは、改行で別のエントリに
+				// 割れる（#501）。
+				"%w: 先に `etoki migrate` を実行してください（clone した手元では `make migrate`） (%s)",
 				err, path)
 		}
 		return nil, path, err
