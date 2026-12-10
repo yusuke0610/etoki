@@ -1,14 +1,18 @@
 package httpapi_test
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yusuke0610/etoki/internal/httpapi"
 	"github.com/yusuke0610/etoki/internal/httpapi/apitypes"
 	"github.com/yusuke0610/etoki/internal/usecase"
+	"github.com/yusuke0610/etoki/port"
 )
 
 // 設定の案内（何を設定すればよいか）は配線から受け取り、本文に載せる（ADR 0083）。
@@ -150,4 +154,77 @@ func requestUnconfigured(
 		t.Fatalf("code = %q, want %q", got.Code, code)
 	}
 	return got.Error
+}
+
+// 時間切れ（llm_timed_out）の本文には、待つ上限の設定の案内を添える（#444）。
+// 画面の主文は「起動する側で待つ上限を延ばす」と言葉で言い、設定の名前は配線が
+// 渡した案内として畳んだ詳細にだけ載る（ADR 0083 と同じ置き方）。
+//
+// **ほかの失敗には添えない。** 鍵の誤り（llm_unavailable）にまで「上限を延ばせ」と
+// 添えると、待っても直らない失敗で待つ上限を延ばしにいく。
+func TestSetupHints_LLMCallTimeoutOnTimedOutJobs(t *testing.T) {
+	t.Parallel()
+
+	hints := httpapi.SetupHints{LLM: "hint-for-llm", LLMCallTimeout: "hint-for-llm-timeout"}
+
+	tests := []struct {
+		name  string
+		llm   port.LLMClient
+		hints httpapi.SetupHints
+		code  apitypes.ErrorCode
+		hint  string // 空なら添えない
+	}{
+		{name: "時間切れ", llm: &blockingLLM{}, hints: hints,
+			code: apitypes.ErrorCodeLlmTimedOut, hint: hints.LLMCallTimeout},
+		{name: "時間切れで案内を渡していない", llm: &blockingLLM{}, hints: httpapi.SetupHints{},
+			code: apitypes.ErrorCodeLlmTimedOut},
+		{name: "時間切れでない失敗", llm: &stubLLM{err: errors.New("invalid x-api-key")}, hints: hints,
+			code: apitypes.ErrorCodeLlmUnavailable},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			boards, mappings := newRepos(t)
+			r := httpapi.NewRouter(httpapi.Deps{
+				Boards:      usecase.NewBoardService(boards, mappings, usecase.NewBoardLocks()),
+				Annotations: usecase.NewAnnotationService(boards, mappings),
+				Diagrams: usecase.NewDiagramService(boards, tt.llm, newLimiter(),
+					usecase.WithDiagramMaxAttempts(1), usecase.WithDiagramCallTimeout(30*time.Millisecond)),
+				SetupHints: tt.hints,
+			})
+			id := createBoard(t, r, "設計会")
+
+			job := generateAndWait(t, r, id, diagramBody("段取り"))
+			if job.Error == nil {
+				t.Fatalf("job = %+v, want failed with error", job)
+			}
+			if job.Error.Code != tt.code {
+				t.Fatalf("code = %q, want %q", job.Error.Code, tt.code)
+			}
+			body := job.Error.Error
+			if tt.hint != "" && !strings.HasSuffix(body, ": "+tt.hint) {
+				t.Errorf("error = %q, want suffix %q", body, ": "+tt.hint)
+			}
+			if tt.hint == "" && strings.Contains(body, hints.LLMCallTimeout) {
+				t.Errorf("error = %q, carries the timeout hint", body)
+			}
+			// 案内が無くても、上限の値は載る（どれだけ延ばせばよいかの手掛かり）。
+			if tt.code == apitypes.ErrorCodeLlmTimedOut && !strings.Contains(body, "no response within 30ms") {
+				t.Errorf("error = %q, want the limit", body)
+			}
+			if strings.Contains(body, "ETOKI_") {
+				t.Errorf("error = %q, names an environment variable by itself", body)
+			}
+		})
+	}
+}
+
+// blockingLLM は ctx が終わるまで応えない LLMClient。
+type blockingLLM struct{}
+
+func (blockingLLM) Complete(ctx context.Context, _ port.VisionRequest) (port.VisionResponse, error) {
+	<-ctx.Done()
+	return port.VisionResponse{}, ctx.Err()
 }

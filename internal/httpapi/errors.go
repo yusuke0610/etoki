@@ -119,6 +119,10 @@ var errorMappings = []errorMapping{
 	{usecase.ErrLLMTruncated, http.StatusBadGateway, apitypes.ErrorCodeLlmTruncated},
 	{usecase.ErrLLMRefused, http.StatusBadGateway, apitypes.ErrorCodeLlmRefused},
 	{usecase.ErrLLMOverloaded, http.StatusBadGateway, apitypes.ErrorCodeLlmOverloaded},
+	// 1 回の呼び出しを待つ上限に当たった（#444、ADR 0104）。待つのをやめたのは
+	// etoki の側なので 504。打ち手が「待つ上限を延ばす・速いモデルにする・頼む量を
+	// 減らす」で、設定を見直す llm_unavailable とは違う。
+	{usecase.ErrLLMTimedOut, http.StatusGatewayTimeout, apitypes.ErrorCodeLlmTimedOut},
 	{usecase.ErrInterpretationFailed, http.StatusBadGateway, apitypes.ErrorCodeInterpretationFailed},
 	{usecase.ErrDiagramFailed, http.StatusBadGateway, apitypes.ErrorCodeDiagramFailed},
 	{usecase.ErrCreationIncomplete, http.StatusBadGateway, apitypes.ErrorCodeCreationIncomplete},
@@ -136,13 +140,13 @@ func lookupError(err error) (errorMapping, bool) {
 
 // respondMapped は表に載っているエラーだけを応答にする。載っていなければ false を
 // 返し、既定に落とすかどうかは呼び出し側が決める。
-func respondMapped(c *gin.Context, err error) bool {
+func (h *handlers) respondMapped(c *gin.Context, err error) bool {
 	m, ok := lookupError(err)
 	if !ok {
 		return false
 	}
 
-	errorJSON(c, m.status, m.code, hintFor(m, err))
+	errorJSON(c, m.status, m.code, h.hintFor(m, err))
 	return true
 }
 
@@ -150,11 +154,20 @@ func respondMapped(c *gin.Context, err error) bool {
 //
 // **404 だけは err の文言を載せない。** 非メンバーのボードもここに来るので、
 // 本文の違いから存在を読み取れるようにしない（ADR 0016 / 0017）。
-func hintFor(m errorMapping, err error) string {
-	if m.code == apitypes.ErrorCodeNotFound {
+//
+// 時間切れ（llm_timed_out）には、待つ上限の設定の案内を添える（#444）。画面の
+// 主文は code から引く日本語で、設定の名前は出さない。名前を知っているのは配線
+// だけなので、ここで補わない（ADR 0083）。**ほかの code には添えない。** 鍵の誤りに
+// 「上限を延ばせ」と添えると、待っても直らない失敗で上限を延ばしにいく。
+func (h *handlers) hintFor(m errorMapping, err error) string {
+	switch m.code {
+	case apitypes.ErrorCodeNotFound:
 		return "not found"
+	case apitypes.ErrorCodeLlmTimedOut:
+		return withHint(err.Error(), h.hints.LLMCallTimeout)
+	default:
+		return err.Error()
 	}
-	return err.Error()
 }
 
 // errorJSON はエラー本文を 1 つの型に揃える。gin.H を直に書くと、契約に

@@ -514,6 +514,7 @@ export function baseMock(): ApiMock {
     interpret: { status: 200, body: interpretation() },
     interpretRequests: [],
     interpretJobRunning: false,
+    interpretJobError: null,
     jobDiscards: [],
     createRequests: [],
     diagramDraft: { status: 200, body: diagramDraft() },

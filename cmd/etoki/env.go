@@ -25,6 +25,10 @@ const envWebDir = "ETOKI_WEB_DIR"
 // envAllowedOrigins はループバック以外に追加で許すオリジン（カンマ区切り）。
 const envAllowedOrigins = "ETOKI_ALLOWED_ORIGINS"
 
+// envLLMTimeout は LLM の 1 回の呼び出しを待つ上限（ADR 0104）。時間切れの本文に
+// 添える案内（SetupHints.LLMCallTimeout、#444）も同じ名前を指す。
+const envLLMTimeout = "ETOKI_LLM_TIMEOUT"
+
 // defaultDBPath は ETOKI_DB_PATH が未設定のときに使う SQLite ファイル。
 const defaultDBPath = "etoki.db"
 
@@ -64,7 +68,7 @@ func llmLimits() (etoki.LLMLimits, error) {
 // llmCallTimeout は LLM の 1 回の呼び出しを待つ上限を読む（ADR 0104）。未設定なら
 // 0 で、既定（etoki.DefaultLLMCallTimeout）のままになる。
 func llmCallTimeout() (time.Duration, error) {
-	return positiveDuration("ETOKI_LLM_TIMEOUT")
+	return positiveDuration(envLLMTimeout)
 }
 
 // positiveInt は 1 以上の整数として環境変数を読む。未設定なら 0。
@@ -119,6 +123,7 @@ func setupHints() etoki.SetupHints {
 			githubauth.EnvClientID, githubauth.EnvClientSecret, githubauth.EnvAllowedUserID),
 		AllowedOrigins: fmt.Sprintf("set %s if etoki is also opened from another origin", envAllowedOrigins),
 		PublicURL:      "set " + envPublicURL,
+		LLMCallTimeout: fmt.Sprintf("set %s to wait longer for one call", envLLMTimeout),
 	}
 }
 
