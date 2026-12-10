@@ -110,4 +110,5 @@
 | [0110](0110-check-public-url-and-origins-at-startup.md)          | 公開 URL と許すオリジンを起動時に検査し、外では https の公開 URL を求める    | 採用                 |
 | [0111](0111-split-claude-md-by-directory.md)                     | 1 つのディレクトリで閉じる約束は、そのディレクトリの `CLAUDE.md` に置く      | 採用                 |
 | [0120](0120-split-images-across-save-requests.md)                | 保存で送る画像は何回かに分け、基盤の JSON でない 413 も「大きすぎる」と読む  | 採用                 |
+| [0121](0121-llm-effort-setting.md)                               | 思考の深さ（effort）は設定にし、未設定なら送らない                           | 採用                 |
 | [0122](0122-check-base-run-on-creation.md)                       | 作成は、解釈が読んだ前回ぶんの run と照合する                                | 採用                 |

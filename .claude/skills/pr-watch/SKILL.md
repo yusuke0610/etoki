@@ -109,6 +109,31 @@ full review が終わってから書き直す。
    - `Full review finished` になったら走り終えた。
    - `Action not completed` / `Review rate limited` は枠切れ（`枠切れ`）。
      その依頼では走らないので、`available in N minutes` の後に**依頼し直す。**
+
+   **返信が付かないこともある**（#551 は 2 回とも返信が無く、要約と review だけが
+   付いた）。そのときは、依頼のあとに CodeRabbit が付けた review のうち、本文に
+   レビューの状態の印（`CodeRabbit for review status` で終わる HTML コメント）を
+   持つ最初のものを、走り終えた印として読む。走り終えた時刻はその review の
+   `submitted_at` で、要約が書き換わった時刻との 5 分の比べと、まとめとの前後も
+   この時刻で見る。
+   - **本文が空の review は数えない。** スレッドへの返信や push でも、CodeRabbit
+     は本文の無い review を付ける。これを full review と読むと、走り終える前に
+     0 件と出る。本文の言い回し（`Actionable comments posted` など）は版ごとに
+     変わってきたので、印で見る。
+   - 印は増分のレビューの本文にも付き、見分けられない。依頼のあとの
+     `@coderabbitai review` は `status.sh` が見つけるが、「Trigger review」の欄を
+     押したことは見えない（欄を押さないのは「やらないこと」）。
+   - 本文が分けて送られるとき（印 `coderabbit-review-publication … batch=k/n`）は、
+     k が n に届くまで `走行中`。
+   - その review が読んだ commit（`commit_id`）も、いまの head と比べる
+     （`review が読んだのは …`）。
+   - **返信があるときは返信だけを見る。** `triggered` のまま review が付いても、
+     返信が変わるのを待つ。
+   - 返信も、印を持つ review も無ければ `返信待ち` のまま。指摘 0 件の full review
+     が review を付けずに終わったときもこの形になり、`status.sh` は見分けられない。
+     要約の `coveredCommitId` が動いたことでは読まない（下の「要約の `updated_at`
+     だけでは判定しない」と同じで、増分のレビューでも動く）。
+
 3. **走り終えたら、要約が読んだ commit を見る**（`読んだのは …`）。
    要約の「between A and B」の B が、full review が読んだ head。**B がいまの
    head と一致しなければ、そのレビューは古い。** 要約がこの行を持たず、読んだ
@@ -172,9 +197,10 @@ PR は表で下の段が先に来るので、この順で回せば下の段か�
 gh api -X POST "repos/{owner}/{repo}/issues/<番号>/comments" -f body='@coderabbitai full review'
 ```
 
-1. **依頼したら、返信が `Full review finished` か `rate limited` になるまで待つ。**
-   `status.sh <番号>` の `fr` が `走行中` から変わるのを見る。
-2. **`Full review finished` が出たら、`status.sh` の `=>` と `fr` で判定する。**
+1. **依頼したら、返信が `Full review finished` か `rate limited` になるか、
+   返信が無いまま full review の本文を持つ review が付くまで待つ。**
+   `status.sh <番号>` の `fr` が `返信待ち` や `走行中` から変わるのを見る。
+2. **走り終えたら、`status.sh` の `=>` と `fr` で判定する。**
    `=>` に出るのは決着したときの `full review 決着` だけで、決着していなければ
    空になる。そのときは `fr` と `threads` で次を選ぶ。
    - `=>` が `full review 決着` → 「決着したら」へ。
