@@ -33,6 +33,7 @@ var llmFailureSentinels = map[string]error{
 	"usecase.ErrLLMTruncated":         usecase.ErrLLMTruncated,
 	"usecase.ErrLLMRefused":           usecase.ErrLLMRefused,
 	"usecase.ErrLLMOverloaded":        usecase.ErrLLMOverloaded,
+	"usecase.ErrLLMTimedOut":          usecase.ErrLLMTimedOut,
 	"usecase.ErrInterpretationFailed": usecase.ErrInterpretationFailed,
 	"usecase.ErrDiagramFailed":        usecase.ErrDiagramFailed,
 	"port.ErrLLMTruncated":            port.ErrLLMTruncated,
@@ -78,6 +79,14 @@ func TestLLMCallError_MapsCauseWithoutNesting(t *testing.T) {
 				Err:   fmt.Errorf("%w: reached our limit of 16000 output tokens", port.ErrLLMTruncated),
 			},
 			want: "usecase.ErrLLMTruncated",
+		},
+		{
+			// 差し込んだ実装が自前の上限（HTTP クライアントの Timeout など）で切れた。
+			// 時間切れ（llm_timed_out）はユースケース層が掛けた上限に当たったとき
+			// だけで、実装の時間切れは名乗らない失敗と同じに落ちる（#444）。
+			name:  "実装の自前の時間切れ",
+			cause: fmt.Errorf("call messages api: %w", context.DeadlineExceeded),
+			want:  "usecase.ErrLLMUnavailable",
 		},
 		{
 			// 外部の LLMClient 実装は sentinel を返さなくてよい。返さなければ

@@ -108,4 +108,7 @@
 | [0108](0108-single-user-cloud-tool.md)                           | 1 人専用のツールにしてクラウドで使い、手元は開発のために残す                 | 採用                 |
 | [0109](0109-container-image-on-main.md)                          | イメージは linux/amd64 だけを main に入るたびに作り、GHCR に公開する         | 採用                 |
 | [0110](0110-check-public-url-and-origins-at-startup.md)          | 公開 URL と許すオリジンを起動時に検査し、外では https の公開 URL を求める    | 採用                 |
+| [0111](0111-split-claude-md-by-directory.md)                     | 1 つのディレクトリで閉じる約束は、そのディレクトリの `CLAUDE.md` に置く      | 採用                 |
 | [0120](0120-split-images-across-save-requests.md)                | 保存で送る画像は何回かに分け、基盤の JSON でない 413 も「大きすぎる」と読む  | 採用                 |
+| [0121](0121-llm-effort-setting.md)                               | 思考の深さ（effort）は設定にし、未設定なら送らない                           | 採用                 |
+| [0127](0127-name-llm-timeouts-and-dropped-connections.md)        | LLM の時間切れは自分の code で返し、途中で切れた接続は混雑に寄せる           | 採用                 |

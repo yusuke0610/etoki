@@ -18,3 +18,9 @@ func InterpretationJobTimeout(j *InterpretationJobs) time.Duration { return j.ta
 
 // DiagramJobTimeout は図のドラフト生成のジョブが走り続けてよい上限を返す。
 func DiagramJobTimeout(j *DiagramJobs) time.Duration { return j.table.timeout }
+
+// SetInterpretationJobTimeout はジョブの上限を差し替える。Start より前に呼ぶ。
+//
+// 既定は 1 回の上限から導くので、1 回の上限より先にジョブの上限で切れる形を
+// 作るにはこれしかない。
+func SetInterpretationJobTimeout(j *InterpretationJobs, d time.Duration) { j.table.timeout = d }

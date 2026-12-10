@@ -1,12 +1,6 @@
----
-paths:
-  - "internal/httpapi/**"
----
+# internal/httpapi/ の規約
 
-# Gin ハンドラと境界の防御
-
-`internal/httpapi/` を触るときの約束。3 状態判定などコアのデータフローは
-`internal/CLAUDE.md` にあり、ここには書かない。
+Gin ハンドラと境界の防御（境界の DTO・エラーの写し方・Origin 検証など）の約束。
 
 ## 境界の DTO とエラー
 
@@ -39,7 +33,9 @@ paths:
   （`cmd/etoki`）が `Deps.SetupHints` で渡し、`withHint` が添える（ADR 0083）。
   渡されていなければ何も足さない。ハンドラで名前を補うと置き場所が 2 つになり、
   配線で名前を変えた日に存在しない設定を案内し続ける。`*_not_configured` を
-  足したら `setuphints_test.go` の表にも足す。
+  足したら `setuphints_test.go` の表にも足す。**設定不足でない code に案内を
+  添えるのは `llm_timed_out` だけ**（待つ上限の設定、ADR 0127）。添える先は
+  `hintFor` の 1 箇所で、ジョブの失敗もそこを通る。
 - **`GET /api/capabilities` は `Deps` の nil をそのまま返す**（ADR 0030）。
   押す前に「いまできないこと」を見せるための口で、**判定材料は各エンドポイントと
   同じ nil**。別の材料で組み立てると、案内と 503 が食い違う。
