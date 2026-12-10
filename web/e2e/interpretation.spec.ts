@@ -882,6 +882,37 @@ test.describe("解釈と作成", () => {
     await expect(detail.getByText("before our limit", { exact: false })).toBeVisible();
   });
 
+  // 1 回の呼び出しを待つ上限に当たった時間切れも、鍵の問題ではない（#444）。
+  // 主文は「起動する側で待つ上限を延ばす」と言葉で言い、何という設定かは畳んだ
+  // 詳細にだけ置く（ADR 0083）。
+  test("時間切れなら、鍵ではなく待つ上限を延ばすよう案内し、設定の名前は詳細に置く", async ({
+    page,
+  }) => {
+    const mock = baseMock();
+    // 時間切れは始めたジョブの失敗で届く（202 のあとの `failed`）。始める時点の
+    // 504 にすると、失敗したジョブの code と詳細を画面へ渡す経路を通らない。
+    mock.interpretJobError = {
+      code: "llm_timed_out",
+      error:
+        "etoki: llm call timed out (attempt 1): no response within 5m0s (the limit for one call): " +
+        "call messages api: context deadline exceeded: set ETOKI_LLM_TIMEOUT to wait longer for one call",
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+
+    await expect(
+      detail.getByText("待ちきれませんでした", { exact: false }),
+    ).toBeVisible();
+    await expect(detail.getByText("待つ上限を延ばす", { exact: false })).toBeVisible();
+    await expect(detail.getByText("API キー", { exact: false })).toHaveCount(0);
+    await expect(detail.getByText("ETOKI_LLM_TIMEOUT", { exact: false })).toBeHidden();
+    await detail.getByText("詳細", { exact: true }).click();
+    await expect(detail.getByText("ETOKI_LLM_TIMEOUT", { exact: false })).toBeVisible();
+  });
+
   test("解釈時点とシーンが食い違うと、作成は 409 で止まる", async ({ page }) => {
     const mock = baseMock();
     mock.createItems = {

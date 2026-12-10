@@ -358,12 +358,14 @@ func TestJobs_LogsEveryLLMCallFailure(t *testing.T) {
 
 	tests := []struct {
 		name string
-		err  error
+		llm  port.LLMClient
 	}{
-		{"cause unknown", errors.New("connection refused")},
-		{"truncated", fmt.Errorf("stop: %w", port.ErrLLMTruncated)},
-		{"refused", fmt.Errorf("stop: %w", port.ErrLLMRefused)},
-		{"overloaded", fmt.Errorf("529: %w", port.ErrLLMOverloaded)},
+		{"cause unknown", &fakeLLM{err: errors.New("connection refused")}},
+		{"truncated", &fakeLLM{err: fmt.Errorf("stop: %w", port.ErrLLMTruncated)}},
+		{"refused", &fakeLLM{err: fmt.Errorf("stop: %w", port.ErrLLMRefused)}},
+		{"overloaded", &fakeLLM{err: fmt.Errorf("529: %w", port.ErrLLMOverloaded)}},
+		// 1 回の上限（下の 30ms）まで応えない。
+		{"timed out", &causeLLM{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -372,8 +374,9 @@ func TestJobs_LogsEveryLLMCallFailure(t *testing.T) {
 			buf, logger := captureLogs()
 			svc := usecase.NewInterpretationService(
 				&fakeBoards{board: newBoard(interpretScene), owner: "u1"}, &fakeMappings{},
-				&fakeLLM{err: tt.err}, newLimiter(),
-				usecase.WithMaxAttempts(1), usecase.WithLogger(logger))
+				tt.llm, newLimiter(),
+				usecase.WithMaxAttempts(1), usecase.WithCallTimeout(30*time.Millisecond),
+				usecase.WithLogger(logger))
 			jobs := usecase.NewInterpretationJobs(svc)
 			ctx := asUser(t.Context(), "u1")
 

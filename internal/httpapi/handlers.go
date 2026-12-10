@@ -57,7 +57,8 @@ type handlers struct {
 	// Host から組む。
 	publicURL string
 	logger    *slog.Logger
-	// hints は「設定されていない」ときに本文へ添える案内（Deps.SetupHints）。
+	// hints は「設定されていない」ときと時間切れのときに本文へ添える案内
+	// （Deps.SetupHints）。
 	hints SetupHints
 }
 
@@ -66,7 +67,7 @@ type handlers struct {
 // 写し替えの表は errors.go に 1 つだけ置いてある。ここが決めるのは、表に無かった
 // ときにどこへ落とすかだけ。
 func (h *handlers) fail(c *gin.Context, err error) {
-	if respondMapped(c, err) {
+	if h.respondMapped(c, err) {
 		return
 	}
 
