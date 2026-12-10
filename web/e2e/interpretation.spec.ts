@@ -888,14 +888,13 @@ test.describe("解釈と作成", () => {
     page,
   }) => {
     const mock = baseMock();
-    mock.interpret = {
-      status: 504,
-      body: {
-        code: "llm_timed_out",
-        error:
-          "etoki: llm call timed out (attempt 1): no response within 5m0s (the limit for one call): " +
-          "call messages api: context deadline exceeded: set ETOKI_LLM_TIMEOUT to wait longer for one call",
-      },
+    // 時間切れは始めたジョブの失敗で届く（202 のあとの `failed`）。始める時点の
+    // 504 にすると、失敗したジョブの code と詳細を画面へ渡す経路を通らない。
+    mock.interpretJobError = {
+      code: "llm_timed_out",
+      error:
+        "etoki: llm call timed out (attempt 1): no response within 5m0s (the limit for one call): " +
+        "call messages api: context deadline exceeded: set ETOKI_LLM_TIMEOUT to wait longer for one call",
     };
     await openBoardWithMock(page, mock);
 
