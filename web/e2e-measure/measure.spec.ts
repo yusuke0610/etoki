@@ -32,10 +32,53 @@ const OUT = process.env.MEASURE_OUT;
 const LABEL = process.env.MEASURE_LABEL ?? "";
 
 /**
- * 1 回の解釈を待つ上限。etoki のジョブの上限（既定で解釈 16 分、ADR 0104）より
- * 長く取り、etoki の側で切れたことを結果として控える。
+ * Go の `time.ParseDuration` が読む形（`5m`・`1h30m`・`1.5m`・`90s`）をミリ秒にする。
+ * etoki が読めない値なら etoki が起動を断るので、ここでも読めなければ落とす。
  */
-const WAIT_MS = 20 * 60_000;
+function goDurationMs(raw: string): number {
+  const unit: Record<string, number> = {
+    h: 3_600_000,
+    m: 60_000,
+    s: 1_000,
+    ms: 1,
+    us: 1e-3,
+    µs: 1e-3,
+    ns: 1e-6,
+  };
+  const part = /(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|ms|s|m|h)/y;
+  let total = 0;
+  let read = 0;
+  let m: RegExpExecArray | null;
+  while ((m = part.exec(raw)) !== null) {
+    total += Number(m[1]) * unit[m[2]!]!;
+    read = part.lastIndex;
+  }
+  // 読み切れなかった（単位の無い数や知らない文字が残った）なら、読めていない。
+  if (raw === "" || read !== raw.length) {
+    throw new Error(`ETOKI_LLM_TIMEOUT を読めない: ${raw}`);
+  }
+  return total;
+}
+
+/**
+ * etoki の解釈のジョブが走り続けてよい上限（ADR 0104）。etoki と同じ式で、
+ * 呼ぶ回数 × 1 回の上限 + 1 分。1 回の上限は `scripts/measure-llm.sh` が etoki に
+ * そのまま継ぐ `ETOKI_LLM_TIMEOUT` から取る。
+ *
+ * 写した値: 1 回の上限の既定 5 分（`usecase.DefaultLLMCallTimeout`）、呼ぶ回数 3
+ * （`usecase.defaultMaxAttempts`）、余白 1 分（`usecase.jobTimeoutMargin`）。
+ */
+const JOB_LIMIT_MS =
+  // 空は etoki も未設定と読む（`cmd/etoki` の positiveDuration）。
+  3 * goDurationMs(process.env.ETOKI_LLM_TIMEOUT || "5m") + 60_000;
+
+/**
+ * 1 回の解釈を待つ上限。etoki のジョブの上限より長く取り、etoki の側で切れた
+ * ことを結果として控える。**固定の値にしない。** `ETOKI_LLM_TIMEOUT` を延ばすと、
+ * etoki はまだ待っているのにここが先に諦め、結果を控えないまま次のボードが
+ * 同時実行の枠で断られる。既定（ジョブ 16 分）では 20 分。
+ */
+const WAIT_MS = JOB_LIMIT_MS + 4 * 60_000;
 
 /** etoki が解釈 1 回ぶんの使用量を残す 1 行（`internal/usecase/llmcall.go`）。 */
 type Usage = { attempts: number; inputTokens: number; outputTokens: number; ok: boolean };
