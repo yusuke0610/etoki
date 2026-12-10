@@ -189,6 +189,52 @@ describe("useCreation", () => {
     expect(hook.result.current.exclusive.running).toBeNull();
   });
 
+  // etoki の手前（プロキシ）の時間切れも、応答が届かなかったのと同じ（ADR 0122）。
+  // サーバーは作って記録したあとかもしれない。手前の本文は契約の外なので、code は
+  // `internal` のまま届く（`boards.ts`）。
+  //
+  // 切れると: 「内部エラー」とだけ出て、作れたかもしれないことを言わず、カードも
+  // 未作成のまま残る。
+  it.each([502, 503, 504])(
+    "etoki の手前が %i を返したら、作られているかもしれないと言い、状態を取り直す",
+    async (status) => {
+      vi.spyOn(boardsApi, "createItems").mockRejectedValue(
+        new ApiError(status, "internal", "<html>Gateway Timeout</html>"),
+      );
+      const { hook, recordCreated, discardRuns, refreshAnnotations, onRunRecorded } =
+        setup();
+
+      await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+
+      const state = hook.result.current.creation.states.a1;
+      expect(state?.status).toBe("error");
+      const failure = state?.status === "error" ? state.failure : undefined;
+      expect(failure?.message).toContain("GitHub に作られているかもしれません。");
+      // 手前が返した本文は、手掛かりとして畳んだ側にだけ置く。
+      expect(failure?.detail).toBe("<html>Gateway Timeout</html>");
+      expect(refreshAnnotations).toHaveBeenCalledTimes(1);
+      expect(discardRuns).toHaveBeenCalledWith("a1");
+      expect(recordCreated).not.toHaveBeenCalled();
+      expect(onRunRecorded).not.toHaveBeenCalled();
+    },
+  );
+
+  // etoki 自身の 5xx は契約の code を載せ、作っていないと答えている。手前の時間切れと
+  // 取り違えて取り直さない。
+  it("etoki 自身が返した 500 の internal は、作られているかもしれないとは言わない", async () => {
+    vi.spyOn(boardsApi, "createItems").mockRejectedValue(
+      new ApiError(500, "internal", "etoki: internal error"),
+    );
+    const { hook, refreshAnnotations } = setup();
+
+    await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+
+    const state = hook.result.current.creation.states.a1;
+    const message = state?.status === "error" ? state.failure.message : "";
+    expect(message).not.toContain("作られているかもしれません");
+    expect(refreshAnnotations).not.toHaveBeenCalled();
+  });
+
   // 解釈のあとに作成が記録されていた（ADR 0122）。記録は確かにあるので、状態を
   // 取り直し、作成先の固定も伝える。
   it("解釈のあとに作成が記録されていたら、状態を取り直し、run があるボードを伝える", async () => {

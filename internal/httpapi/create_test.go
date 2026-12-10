@@ -262,12 +262,20 @@ func TestCreateItems_KeepsPastRuns(t *testing.T) {
 	id := createTargetedBoard(t, r, "設計会")
 	saveAnnotatedScene(t, r, id)
 
-	first := decode[map[string]any](t, do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(currentHash(t, r, id))))
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(currentHash(t, r, id)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("1 回目の status = %d, want 201 (%s)", rec.Code, rec.Body)
+	}
+	first := decode[map[string]any](t, rec)
 	// 2 回目は 1 回目の run を前提にする（画面が作成の応答の runId を次の前提に
 	// するのと同じ、ADR 0122）。
 	body := createBody(currentHash(t, r, id))
 	body["baseRunId"] = first["runId"]
-	second := decode[map[string]any](t, do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body))
+	rec = do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("2 回目の status = %d, want 201 (%s)", rec.Code, rec.Body)
+	}
+	second := decode[map[string]any](t, rec)
 
 	if first["runId"] == second["runId"] {
 		t.Errorf("2 回目が同じ run を上書きしている: %v", first["runId"])

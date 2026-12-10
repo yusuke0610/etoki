@@ -1,7 +1,10 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { ApiError, boardsApi } from "../../api/boards";
-import { describeCreationFailure } from "../../api/errorMessage";
+import {
+  describeCreationFailure,
+  isCreationOutcomeUnknown,
+} from "../../api/errorMessage";
 import type { CreatedRun, Interpretation } from "../../api/types";
 import type { Exclusion } from "../exclusion";
 import { createGenerations } from "../generation";
@@ -114,7 +117,8 @@ export function useCreation({
           }));
         } catch (e) {
           // **作られているかもしれない失敗では、状態を取り直す**（ADR 0122）。
-          // 応答が届かなかった作成は、サーバーが記録しているかもしれない。
+          // 応答が届かなかった作成（プロキシの時間切れを含む。分類は
+          // `isCreationOutcomeUnknown`）は、サーバーが記録しているかもしれない。
           // 解釈のあとに作成が記録されていた（`creation_conflict`）なら、記録は
           // 確かにある。どちらも取り直せば、作られていたらカードが作成済みになり、
           // 「GitHub にある」から確かめられる。取り直しの失敗は自分で出す。
@@ -125,7 +129,7 @@ export function useCreation({
           // 409 はこの注釈に run があるという答えなので、作成先も固定されている
           // （ADR 0014）。成功と同じく世代を見る前に伝える。
           if (conflict) onRunRecorded(boardId);
-          if (conflict || !(e instanceof ApiError)) {
+          if (conflict || isCreationOutcomeUnknown(e)) {
             discardRuns(annotationId);
             await refreshAnnotations();
           }

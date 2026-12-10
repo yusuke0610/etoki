@@ -279,6 +279,27 @@ export function describeFailure(
 const CREATION_NO_RESPONSE =
   "作成の応答が届きませんでした。GitHub に作られているかもしれません。作成済みになっていたら、GitHub にあるものを確かめてから、絵解きからやり直してください。";
 
+/** etoki の手前（プロキシなど）が、応答を待ちきれずに返すステータス。 */
+const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
+
+/**
+ * 作成が GitHub に届いたかどうか分からない失敗か（ADR 0122）。
+ *
+ * etoki の応答が届かなかったとき。fetch そのものが落ちた場合と、etoki の手前
+ * （プロキシの時間切れなど）が 502〜504 を返した場合がある。後者はサーバーが
+ * 作って記録したあとでも起きる。**etoki 自身が返す 502・503 は必ず契約の code を
+ * 載せる**ので、`internal`（契約の外から来た応答の既定、`boards.ts`）のまま届いた
+ * 502〜504 は手前から来たものと読める。
+ *
+ * 状態の取り直し（`useCreation`）と文言（`describeCreationFailure`）は、この
+ * 1 つの分類で決める。別々に決めると、取り直したのに「作れなかった」と言う、
+ * またはその逆が起きる。
+ */
+export function isCreationOutcomeUnknown(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return true;
+  return e.code === "internal" && GATEWAY_STATUSES.has(e.status);
+}
+
 /**
  * 作成の失敗を画面に出せる形にする。
  *
@@ -291,6 +312,10 @@ export function describeCreationFailure(e: unknown): Failure {
   if (!(e instanceof ApiError)) {
     log.error(action, e);
     return { message: `${action}: ${CREATION_NO_RESPONSE}`, detail: "" };
+  }
+  if (isCreationOutcomeUnknown(e)) {
+    // 手前が返した本文（HTML のことが多い）は、何が返ったかの手掛かりとして畳む。
+    return { message: `${action}: ${CREATION_NO_RESPONSE}`, detail: e.message };
   }
   return describeFailure(action, e);
 }
