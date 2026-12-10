@@ -83,7 +83,8 @@ export default tseslint.config(
     },
   },
   /*
-    通しの E2E（e2e-stack/、ADR 0097）にモックを持ち込ませない。相手は実物の
+    通しの E2E（e2e-stack/、ADR 0097）と本物の LLM で測る手順（e2e-measure/、
+    #505）にモックを持ち込ませない。相手は実物の
     etoki で、モックを 1 つ差すとその口だけ本物を通らずに緑になる。どこが本物で
     どこがモックかは、spec を読んでも分からない。
 
@@ -92,7 +93,7 @@ export default tseslint.config(
     import させない。route はブラウザの文脈でも張れるので、呼び出しの側でも落とす。
   */
   {
-    files: ["e2e-stack/**/*.ts"],
+    files: ["e2e-stack/**/*.ts", "e2e-measure/**/*.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
