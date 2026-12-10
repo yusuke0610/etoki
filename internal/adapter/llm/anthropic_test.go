@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -298,6 +299,11 @@ func TestComplete_SendsAnthropicShape(t *testing.T) {
 	if _, ok := gotBody["thinking"]; ok {
 		t.Error("thinking を送っている")
 	}
+	// effort も既定では送らない。Anthropic 互換の口が知らない項目で弾かないように
+	// するため（ADR 0121、TestComplete_SendsEffortWhenConfigured）。
+	if _, ok := gotBody["output_config"]; ok {
+		t.Error("output_config を送っている")
+	}
 
 	messages, _ := gotBody["messages"].([]any)
 	if len(messages) != 1 {
@@ -348,6 +354,92 @@ func TestComplete_SendsThinkingDisabledWhenConfigured(t *testing.T) {
 	}
 	if len(thinking) != 1 || thinking["type"] != "disabled" {
 		t.Errorf("thinking = %v, want {type: disabled}", thinking)
+	}
+}
+
+// 思考の深さの設定（ADR 0121）。設定したときだけ output_config.effort を送る。
+// 段階ごとに、選んだ値がそのまま載ることを見る。1 つの値だけだと、常に同じ値を
+// 送る実装でも通る。
+func TestComplete_SendsEffortWhenConfigured(t *testing.T) {
+	t.Parallel()
+
+	for _, effort := range llm.Efforts {
+		t.Run(effort, func(t *testing.T) {
+			t.Parallel()
+
+			var gotBody map[string]any
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				if err := json.Unmarshal(raw, &gotBody); err != nil {
+					t.Errorf("リクエストが JSON ではない: %v", err)
+				}
+				_, _ = io.WriteString(w, okResponse)
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := llm.New(llm.Config{BaseURL: srv.URL, Effort: effort})
+			if err != nil {
+				t.Fatalf("New() = %v", err)
+			}
+			if _, err := c.Complete(t.Context(), port.VisionRequest{Text: "x"}); err != nil {
+				t.Fatalf("Complete() = %v", err)
+			}
+
+			cfg, ok := gotBody["output_config"].(map[string]any)
+			if !ok {
+				t.Fatalf("output_config = %#v, want an object", gotBody["output_config"])
+			}
+			if len(cfg) != 1 || cfg["effort"] != effort {
+				t.Errorf("output_config = %v, want {effort: %s}", cfg, effort)
+			}
+			// effort は思考を切る設定とは別の口。thinking を一緒に送らない。
+			if _, ok := gotBody["thinking"]; ok {
+				t.Error("thinking を送っている")
+			}
+		})
+	}
+}
+
+// 知らない effort は起動時に断る（ADR 0121）。送らないに倒すと、深くしたつもりの
+// 思考が黙ってモデルの既定のまま残る。**受ける側も固定する**（段階の全部は
+// TestComplete_SendsEffortWhenConfigured が見る）。接続先によらず受けるので、
+// Anthropic の接続先でも受けることを見る。
+func TestNew_RejectsUnknownEffort(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		effort string
+		// reject は断るなら true。
+		reject bool
+	}{
+		{name: "Anthropic でも受ける", effort: "high"},
+		{name: "大文字は受けない", effort: "High", reject: true},
+		{name: "none は段階ではない", effort: "none", reject: true},
+		{name: "前後の空白は受けない", effort: " medium", reject: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := llm.New(llm.Config{APIKey: testAPIKey, Effort: tt.effort})
+			if !tt.reject {
+				if err != nil {
+					t.Fatalf("New() = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("New() = nil, want an error")
+			}
+			// 何が悪く、何なら受けるのかを言う。
+			for _, want := range []string{strconv.Quote(tt.effort), "low, medium, high, xhigh, max"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error = %q, want it to contain %q", err, want)
+				}
+			}
+		})
 	}
 }
 
@@ -1028,10 +1120,12 @@ func TestConfigFromEnv(t *testing.T) {
 		t.Setenv("ETOKI_LLM_API_KEY", "key-1")
 		t.Setenv("ETOKI_LLM_MODEL", "claude-opus-4-8")
 		t.Setenv("ETOKI_LLM_THINKING", "disabled")
+		t.Setenv("ETOKI_LLM_EFFORT", "xhigh")
 
 		got := llm.ConfigFromEnv()
 		want := llm.Config{
 			BaseURL: "https://example.test", APIKey: "key-1", Model: "claude-opus-4-8", Thinking: "disabled",
+			Effort: "xhigh",
 		}
 		if got != want {
 			t.Errorf("ConfigFromEnv() = %+v, want %+v", got, want)
@@ -1043,6 +1137,7 @@ func TestConfigFromEnv(t *testing.T) {
 		t.Setenv("ETOKI_LLM_API_KEY", "key-1")
 		t.Setenv("ETOKI_LLM_MODEL", "")
 		t.Setenv("ETOKI_LLM_THINKING", "")
+		t.Setenv("ETOKI_LLM_EFFORT", "")
 
 		c, err := llm.New(llm.ConfigFromEnv())
 		if err != nil {
