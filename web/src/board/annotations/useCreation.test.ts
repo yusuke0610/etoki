@@ -226,6 +226,21 @@ describe("useCreation", () => {
     });
   });
 
+  // 失敗の知らせは残さない（`web/src/board/annotations/CLAUDE.md`）。保存の前の
+  // 作成の失敗で、残すと保存のあとも作成に失敗したままに見える。
+  it("保存のあと、残すと言われた注釈でも、作成の失敗は残さない", async () => {
+    vi.spyOn(boardsApi, "createItems").mockRejectedValue(
+      new ApiError(502, "test_unknown", "boom"),
+    );
+    const { hook } = setup();
+    await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+    expect(hook.result.current.creation.states.a1?.status).toBe("error");
+
+    act(() => hook.result.current.creation.keepOnly(new Set(["a1"])));
+
+    expect(hook.result.current.creation.states).toEqual({});
+  });
+
   it("残す注釈で走っている作成の結果は、遅れて届いても受け取る", async () => {
     const pending = deferred<CreatedRun>();
     vi.spyOn(boardsApi, "createItems").mockReturnValue(pending.promise);

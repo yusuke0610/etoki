@@ -217,6 +217,7 @@ export function BoardPage({
     cancel: cancelInterpretation,
     recordCreated,
     captureImages,
+    noteSaved: noteInterpretationsSaved,
     keepUnchanged: keepInterpretations,
   } = useInterpretations({
     api,
@@ -401,11 +402,21 @@ export function BoardPage({
    */
   const discardAfterSave = useCallback(
     async (complete: boolean) => {
+      // 保存が済んだ時点に印を付ける。比べ終えるまでのあいだに始めた解釈は、
+      // 保存のあとのシーンを読んでいるので捨てない（`noteSaved`）。
+      noteInterpretationsSaved();
       const images = complete && !isDirty() ? captureImages() : null;
       const listed = await refreshAnnotations();
       keepCreations(keepInterpretations(listed, images ? await images : null));
     },
-    [captureImages, isDirty, keepCreations, keepInterpretations, refreshAnnotations],
+    [
+      captureImages,
+      isDirty,
+      keepCreations,
+      keepInterpretations,
+      noteInterpretationsSaved,
+      refreshAnnotations,
+    ],
   );
 
   /**

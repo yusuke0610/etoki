@@ -125,8 +125,13 @@ export function annotationsOfScene(scene: string): AnnotationStatus[] {
           el.name ?? "",
           meta.granularity ?? "",
           meta.kind ?? "",
+          // 集めるのは文字の要素だけ（`domain.Scene.AnnotationTexts` と同じ絞り方）。
+          // 図形まで並べると、文字の無い図形を足しただけの保存を文字側の変更と読む。
           (parsed.elements ?? [])
-            .filter((child) => child.frameId === el.id && !child.isDeleted)
+            .filter(
+              (child) =>
+                child.frameId === el.id && !child.isDeleted && child.type === "text",
+            )
             .map((child) => child.text ?? ""),
         ]),
         state: "uncreated" as const,

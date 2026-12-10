@@ -778,9 +778,24 @@ describe("保存のあとに残す", () => {
 
   // 書き出しは呼んだその場でキャンバスを読む。比べる画像を書き出したのは保存した
   // シーンなので、保存のあとに描き足しても比べる相手は変わらない。
+  //
+  // **書き出しは待たずに全部始める。** 1 つ目を待ってから 2 つ目を書き出すと、
+  // 待つあいだの描き足しを 2 つ目が写す。切れると: 1 つ目が終わる前に 2 つ目が
+  // 呼ばれない。
   it("書き出す画像は、呼んだ時点の画像を比べる", async () => {
     const { hook } = await interpretedTwo();
-    await expect(hook.current.captureImages()).resolves.toEqual(
+    const first = deferred<AnnotationImage>();
+    vi.mocked(exportAnnotationImage)
+      .mockClear()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(image);
+
+    const capturing = hook.current.captureImages();
+    // 1 つ目の書き出しがまだ終わっていないうちに、2 つ目も呼ばれている。
+    expect(exportAnnotationImage).toHaveBeenCalledTimes(2);
+
+    first.resolve(image);
+    await expect(capturing).resolves.toEqual(
       new Map([
         ["a1", await imageDigest(image)],
         ["a2", await imageDigest(image)],
@@ -861,6 +876,43 @@ describe("保存のあとに残す", () => {
 
     expect(s.discard).toHaveBeenCalledWith("b1", "j1");
     expect(hook.current.states.a1).toBeUndefined();
+  });
+
+  // 保存が済んでから比べ終えるまでのあいだにも、解釈は始められる（保存の前に
+  // 押した「絵解く」が、保存のあとの一覧を受け取って始める、`useEkidoki`）。その
+  // 解釈は保存のあとのシーンを読んでいるので、比べ終えたときに捨てない（#545）。
+  //
+  // 切れると: 押した絵解きの結果が届かず、何も出ないまま消える。
+  it("保存が済んでから比べ終えるまでに始めた解釈は、捨てずに結果を受け取る", async () => {
+    const { s, hook } = await interpretedTwo();
+    act(() => {
+      hook.current.noteSaved();
+    });
+    const images = hook.current.captureImages();
+
+    const starting = deferred<InterpretationJob>();
+    s.interpret.mockReturnValue(starting.promise);
+    let running!: Promise<void>;
+    act(() => {
+      running = hook.current.interpret("a1");
+    });
+    await waitFor(() => expect(s.interpret).toHaveBeenCalledTimes(3));
+
+    // a1 は文字側が変わった。印の前からの結果は捨て、印のあとに始めたものは残す。
+    const captured = await images;
+    act(() => {
+      hook.current.keepUnchanged(listedAfterSave(["a1", "a2"], ["a1"]), captured);
+    });
+    expect(hook.current.states.a1?.running).toBe(true);
+    expect(hook.current.states.a1?.runs).toHaveLength(0);
+    expect(hook.current.states.a2?.runs).toHaveLength(1);
+
+    await act(async () => {
+      starting.resolve(job("j-new", "running", { interpretationInput: "changed-a1" }));
+      await running;
+    });
+    await waitFor(() => expect(hook.current.states.a1?.runs).toHaveLength(1));
+    expect(hook.current.states.a1?.runs[0]?.result.summary).toBe("j-new の結果");
   });
 
   it("始めている途中に保存を挟んだら、何を読むか分からないので止める", async () => {

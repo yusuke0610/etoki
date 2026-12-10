@@ -412,6 +412,9 @@ type AnnotationStatus struct {
 	// **値に意味は無い。等しいかだけを比べる。** 画面は保存のあと、引いた
 	// 解釈が読んだ値（`InterpretationJob.interpretationInput`）と比べ、
 	// 変わっていない注釈の解釈を残す。
+	//
+	// 矢印の節が上限を超えて解釈できない注釈は空文字（組み立てずに返す）。
+	// どの解釈が読んだ値とも一致しない。
 	InterpretationInput string `json:"interpretationInput"`
 
 	// Items この注釈が GitHub に在らしめている draft issue（ADR 0026）。

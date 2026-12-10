@@ -126,9 +126,20 @@ func (j *InterpretationJobs) Discard(ctx context.Context, boardID, jobID string)
 // キャンバスから取る（ADR 0018）ので、サーバーは知らない。比べるのは画面。
 //
 // 値に意味は無い。等しいかだけを比べる。
+//
+// **矢印の節が上限（MaxConnectionsSectionBytes）を超える絵は、組み立てずに空文字を
+// 返す。** 節は矢印ごとに結び先の文字を書き出すので、保存の上限の中のシーンでも
+// 桁違いに膨らみうる。注釈の一覧は取得のたびにすべての絵でこれを呼ぶので、測る
+// 前に組み立てると一覧の取得がメモリを食い潰す（#545）。その絵は解釈を始められ
+// ない（prepare が弾く）ので、どのジョブの入力とも一致せず、保存のあとに残る
+// 解釈も無い。
 func interpretationInput(scene domain.Scene, a domain.Annotation) string {
+	conns := scene.AnnotationConnections(a.ID)
+	if connectionsSectionMaxLen(conns) > MaxConnectionsSectionBytes {
+		return ""
+	}
 	h := sha256.Sum256([]byte(string(domain.ComputeContentHash(
 		promptTexts(scene.AnnotationTexts(a.ID)), a.Granularity, a.Kind)) +
-		"\x00" + connectionsSection(scene.AnnotationConnections(a.ID))))
+		"\x00" + connectionsSection(conns)))
 	return hex.EncodeToString(h[:])
 }

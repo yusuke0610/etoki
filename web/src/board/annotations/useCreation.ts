@@ -142,7 +142,9 @@ export function useCreation({
       setStates((prev) => {
         const next: Record<string, CreationState> = {};
         for (const [id, state] of Object.entries(prev)) {
-          if (kept.has(id)) next[id] = state;
+          // **失敗の知らせは残さない**（`CLAUDE.md`）。保存の前の作成の失敗で、
+          // いまの絵についての知らせかどうかが分からない（解釈の失敗と同じ扱い）。
+          if (kept.has(id) && state.status !== "error") next[id] = state;
         }
         return next;
       });

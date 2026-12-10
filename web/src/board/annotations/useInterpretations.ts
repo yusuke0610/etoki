@@ -14,6 +14,7 @@ import {
   failInterpretation,
   keepUnchanged as keepUnchangedIn,
   recordCreated as recordCreatedIn,
+  sameBasis,
   selectInterpretation,
   startCancel,
   startInterpretation,
@@ -82,6 +83,12 @@ export type Interpretations = {
    */
   captureImages: () => Promise<ReadonlyMap<string, string | null | undefined>>;
   /**
+   * 保存が済んだ時点に印を付ける。保存が済んだその場で、`keepUnchanged` より先に
+   * 呼ぶ。印のあとに始めた解釈は保存のあとのシーンを読むので、`keepUnchanged` が
+   * 捨てない（#545）。
+   */
+  noteSaved: () => void;
+  /**
    * 保存のあと、入力が変わっていない注釈の解釈だけを残す（ADR 0123）。走って
    * いるジョブも同じ条件で残し、残さないものはサーバーでも止める。
    *
@@ -135,6 +142,13 @@ export function useInterpretations({
   // 保存で捨てた回数。始めたあと、応答が返る前に保存が挟まったかを見る。世代は
   // 「同じ注釈の新しい要求」でも進むので、そちらでは区別できない。
   const epoch = useRef(0);
+  // 保存が済んだ時点の印（`noteSaved`）。比べ終える（`keepUnchanged`）まで持つ。
+  // `before` は印を付けた時点の状態、`startedAfter` は印のあとに解釈を始めた注釈。
+  // 印のあとに始めた解釈は保存のあとのシーンを読むので、比べる対象から外す。
+  const savedMark = useRef<{
+    before: Readonly<Record<string, InterpretationState>>;
+    startedAfter: Set<string>;
+  } | null>(null);
   // いま手元で追っているジョブ。保存で捨てるときに、サーバーのジョブも止める。
   const jobIds = useRef(new Set<string>());
   // 注釈ごとに、いま見に行っているジョブ。取り消すときに引く。state の `jobId` と
@@ -270,6 +284,8 @@ export function useInterpretations({
       // 履歴に積むかどうかもこれで決める。
       const generation = generations.start(annotationId);
       const startedEpoch = epoch.current;
+      // 保存が済んでから比べ終えるまでのあいだに始めた（`noteSaved`）。
+      savedMark.current?.startedAfter.add(annotationId);
       // 実行したときの粒度を控える。並べて見比べるとき、同じ指定で引き直した
       // のか指定を変えたのかが読めないと選ぶ理由が無い。判定に使う粒度は
       // これまでどおり保存済みシーン側（AnnotationStatus）のもの。
@@ -464,15 +480,21 @@ export function useInterpretations({
     [apply],
   );
 
-  const discardAll = useCallback(() => {
+  /**
+   * 保存が済んだ時点に印を付ける（ADR 0123）。**保存が済んだその場で呼ぶ。**
+   *
+   * 保存のあと、比べる画像の書き出しと一覧の取り直しを待つあいだにも、解釈は
+   * 始められる（保存の前に押した「絵解く」が、保存のあとの一覧を受け取って始める、
+   * `useEkidoki`）。その解釈は保存のあとのシーンを読んでいるので、比べ終えたときに
+   * 捨ててはいけない。印のあとに始めたものは `keepUnchanged` が触らない（#545）。
+   *
+   * 印の前に始め、ジョブがまだ分からないものは、何を読んだか分からないので捨てる
+   * （応答が届いたときに保存が挟まったと気づく、`interpret`）。
+   */
+  const noteSaved = useCallback(() => {
     epoch.current += 1;
-    generations.invalidateAll();
-    apply(() => ({}));
-    tracked.current.clear();
-    // サーバーで走っているものも止める。残すと、保存前のシーンを解釈した結果が
-    // 開き直したときに戻り、走っているあいだ枠を握り続ける。
-    for (const jobId of [...jobIds.current]) discardJob(jobId);
-  }, [apply, discardJob, generations]);
+    savedMark.current = { before: statesRef.current, startedAfter: new Set() };
+  }, []);
 
   const captureImages = useCallback(() => {
     const ids = Object.keys(statesRef.current);
@@ -496,22 +518,39 @@ export function useInterpretations({
       listed: readonly AnnotationStatus[] | null,
       images: ReadonlyMap<string, string | null | undefined> | null,
     ): ReadonlySet<string> => {
-      if (!listed || !images) {
-        discardAll();
-        return new Set();
-      }
-
+      const mark = savedMark.current;
+      savedMark.current = null;
+      // 印が無ければ（保存が済んだ時点を知らされていない）、いまを保存の時点にする。
       // 始めている途中のもの（ジョブがまだ分からない）は何を読んだか分からない。
       // 始め終えたときに、保存が挟まったことに気づいて捨てる（`interpret`）。
-      epoch.current += 1;
-      const inputs = new Map(listed.map((a) => [a.id, a.interpretationInput]));
+      if (!mark) epoch.current += 1;
+      // 一覧か画像が無ければ比べられない。印の前からのものは全部捨てる。
+      const comparable = listed !== null && images !== null;
+      const inputs = new Map((listed ?? []).map((a) => [a.id, a.interpretationInput]));
       const intact = new Set<string>();
       const keptJobs = new Set<string>();
       const next: Record<string, InterpretationState> = {};
 
       for (const [id, state] of Object.entries(statesRef.current)) {
-        const input = inputs.get(id);
-        const now = input === undefined ? undefined : { input, image: images.get(id) };
+        const input = comparable ? inputs.get(id) : undefined;
+        const now = input === undefined ? undefined : { input, image: images?.get(id) };
+        if (mark?.startedAfter.has(id)) {
+          // 印のあとに始めた解釈は保存のあとのシーンを読んでいる。比べるのは印の
+          // 前からあった結果だけで、走っているものと、印のあとに積んだ結果には
+          // 触らない。
+          const earlier = new Set(mark.before[id]?.runs.map((r) => r.id) ?? []);
+          const runs = state.runs.filter(
+            (r) => !earlier.has(r.id) || sameBasis(r.basis, now),
+          );
+          const selectedId = runs.some((r) => r.id === state.selectedId)
+            ? state.selectedId
+            : (runs[0]?.id ?? null);
+          next[id] = { ...state, runs, selectedId };
+          if (runs.length === state.runs.length) intact.add(id);
+          const jobId = tracked.current.get(id);
+          if (jobId !== undefined) keptJobs.add(jobId);
+          continue;
+        }
         const kept = keepUnchangedIn(state, now);
         if (kept.state) next[id] = kept.state;
         if (kept.intact) intact.add(id);
@@ -530,9 +569,9 @@ export function useInterpretations({
       for (const jobId of [...jobIds.current]) {
         if (!keptJobs.has(jobId)) discardJob(jobId);
       }
-      return intact;
+      return comparable ? intact : new Set<string>();
     },
-    [apply, discardAll, discardJob, generations],
+    [apply, discardJob, generations],
   );
 
   return useMemo(
@@ -543,8 +582,18 @@ export function useInterpretations({
       cancel,
       recordCreated,
       captureImages,
+      noteSaved,
       keepUnchanged,
     }),
-    [states, interpret, select, cancel, recordCreated, captureImages, keepUnchanged],
+    [
+      states,
+      interpret,
+      select,
+      cancel,
+      recordCreated,
+      captureImages,
+      noteSaved,
+      keepUnchanged,
+    ],
   );
 }
