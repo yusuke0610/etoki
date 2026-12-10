@@ -20,6 +20,7 @@ function props(): ComponentProps<typeof AnnotationPanel> {
       onMark: vi.fn(),
       onUnmark: vi.fn(),
     },
+    listed: true,
     runs: { states: {}, onLoad: vi.fn() },
     stale: false,
     projectLink: null,
@@ -169,5 +170,23 @@ describe("AnnotationPanel", () => {
     expect(
       screen.getByText("保存していない絵が 1 件あります。保存するとここに並びます。"),
     ).toBeInTheDocument();
+  });
+
+  // 一覧を引けるまでの空の一覧は「保存済みの絵が無い」ではなく「まだ分からない」。
+  // 保存済みの絵まで保存していない絵として数えない（#546）。
+  // 切れると: 開いた直後や一覧の取得に失敗したとき、何も変えていないのに
+  // 「保存していない絵が N 件あります」と出る。
+  it("保存済みの一覧を引けるまでは、保存していない絵を数えない", () => {
+    const panelProps = props();
+    render(
+      <AnnotationPanel
+        {...panelProps}
+        annotations={[]}
+        listed={false}
+        frames={{ ...panelProps.frames, metas: { "frame-1": { granularity: "" } } }}
+      />,
+    );
+
+    expect(screen.queryByText(/保存していない絵が/)).not.toBeInTheDocument();
   });
 });

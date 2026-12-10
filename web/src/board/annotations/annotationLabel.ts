@@ -97,6 +97,23 @@ export function numberedLabel(index: number): string {
 }
 
 /**
+ * キャンバスでの名前。キャンバスに無い注釈は undefined（保存済みの名前に戻る）。
+ *
+ * **自分のキーで、文字列のときだけ使う。** 注釈 ID は人が書けるので `toString`
+ * のような名前もありうる。`names[id]` と引くと、キャンバスから消えたその注釈で
+ * 継承した関数が返り、見出しを作るところで投げる（#546）。空文字は名前を消した
+ * というキャンバスの値なので、そのまま使う。
+ */
+function canvasName(
+  names: Record<string, string> | null,
+  id: string,
+): string | undefined {
+  if (names === null || !Object.hasOwn(names, id)) return undefined;
+  const name: unknown = names[id];
+  return typeof name === "string" ? name : undefined;
+}
+
+/**
  * 注釈 ID から見出しを引ける対応。
  *
  * 「選択中のフレーム」欄と「状態」欄、キャンバスの印の札で同じ注釈に同じ見出しを
@@ -112,7 +129,10 @@ export function annotationLabels(
   names: Record<string, string> | null = null,
 ): Map<string, string> {
   return new Map(
-    annotations.map((a, i) => [a.id, annotationLabel(names?.[a.id] ?? a.name, i)]),
+    annotations.map((a, i) => [
+      a.id,
+      annotationLabel(canvasName(names, a.id) ?? a.name, i),
+    ]),
   );
 }
 
@@ -135,7 +155,7 @@ export function markLabels(
   (annotations as readonly (Partial<AnnotationStatus> | null)[]).forEach((a, i) => {
     if (typeof a?.id !== "string") return;
     const saved = typeof a.name === "string" ? a.name : "";
-    labels.set(a.id, annotationLabel(names?.[a.id] ?? saved, i));
+    labels.set(a.id, annotationLabel(canvasName(names, a.id) ?? saved, i));
   });
   return labels;
 }

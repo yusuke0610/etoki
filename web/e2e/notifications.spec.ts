@@ -275,7 +275,14 @@ test.describe("通知", () => {
 
     await chooseFromMenu(page, "名前を変更");
     await page.getByLabel("ボードの名前").fill("改名できない");
+    // モックはどちらのボードの改名にも同じ失敗を返す。開いているボードへ送ったかは
+    // リクエストで見る。
+    const renaming = page.waitForRequest(
+      (r) =>
+        r.method() === "PATCH" && new URL(r.url()).pathname === `/api/boards/${BOARD_ID}`,
+    );
     await page.getByRole("button", { name: "名前を保存" }).click();
+    await renaming;
     await expect(page.getByRole("alert")).toContainText("名前を変更できませんでした");
 
     // 書きかけの名前は離れると捨てるので、確認が出うる。

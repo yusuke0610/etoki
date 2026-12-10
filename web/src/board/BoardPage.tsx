@@ -171,7 +171,12 @@ export function BoardPage({
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   // 保存済みの注釈の状態（`useAnnotationStates`）。開いたら 1 度引き、保存と作成の
   // あとに取り直す。`detached` は `annotations` と混ぜない（#111）。
-  const { annotations, detached, refreshAnnotations } = useAnnotationStates({
+  const {
+    annotations,
+    detached,
+    loaded: annotationsLoaded,
+    refreshAnnotations,
+  } = useAnnotationStates({
     boardId: board.id,
     onError,
     dismiss: dismissHere,
@@ -738,6 +743,7 @@ export function BoardPage({
         <AnnotationsTabContent
           annotations={annotations}
           detached={detached}
+          listed={annotationsLoaded}
           frames={{
             markable,
             unmarkable,

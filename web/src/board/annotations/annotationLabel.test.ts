@@ -58,6 +58,14 @@ describe("annotationLabels", () => {
   it("空の一覧では何も引けない", () => {
     expect(annotationLabels([]).size).toBe(0);
   });
+
+  // 注釈 ID は人が書けるので、`toString` のような名前もありうる。キャンバスから
+  // 消えたその注釈で、継承した関数をキャンバスの名前と読まない（#546）。
+  // 切れると: 見出しを作るところで投げ、画面ごと落ちる。
+  it("キャンバスに無い注釈は、ID が継承したキーの名前でも保存済みの名前に戻る", () => {
+    const got = annotationLabels([status("toString", "保存名")], {});
+    expect(got.get("toString")).toBe("保存名");
+  });
 });
 
 describe("markLabels", () => {
@@ -82,6 +90,13 @@ describe("markLabels", () => {
     const broken = [null, status("b", "")] as unknown as AnnotationStatus[];
     expect(markLabels(broken, null).get("b")).toBe("絵2");
     expect(markLabels(null as unknown as AnnotationStatus[], null).size).toBe(0);
+  });
+
+  // パネルの境界の外で引くので、ここで投げると画面ごと落ちる（#546）。
+  it("キャンバスに無い注釈は、ID が継承したキーの名前でも保存済みの名前に戻る", () => {
+    const got = markLabels([status("toString", ""), status("constructor", "保存名")], {});
+    expect(got.get("toString")).toBe("絵1");
+    expect(got.get("constructor")).toBe("保存名");
   });
 });
 

@@ -70,6 +70,11 @@ type Props = {
    * カードと同じ形では出せない。
    */
   detached: DetachedAnnotation[];
+  /**
+   * 保存済みの一覧を一度でも引けたか。引けるまでの `annotations` は「無い」では
+   * なく「まだ分からない」ので、保存していない絵を数えない（#546）。
+   */
+  listed: boolean;
   frames: FramesProps;
   runs: RunsProps;
   /** 未保存の変更があるとき、状態表示は古い可能性がある。 */
@@ -93,6 +98,7 @@ type Props = {
 export function AnnotationPanel({
   annotations,
   detached,
+  listed,
   frames,
   runs,
   stale,
@@ -103,7 +109,7 @@ export function AnnotationPanel({
   // 見出しは 2 つの欄で共有する。同じ注釈が片方は名前、もう片方は番号で
   // 出ると、同じものが 2 つあるように見える。
   const labels = annotationLabels(annotations, frames.names);
-  const unsaved = unsavedCount(annotations, frames.metas);
+  const unsaved = listed ? unsavedCount(annotations, frames.metas) : 0;
 
   return (
     <aside className="panel">
@@ -263,7 +269,7 @@ export function AnnotationPanel({
 
 /**
  * キャンバスに在って、保存済みの一覧にまだ無い注釈の数（#517）。キャンバスを
- * まだ読めていなければ 0。
+ * まだ読めていなければ 0。一覧を引けているかは呼ぶ側が見る（`listed`）。
  */
 function unsavedCount(
   annotations: AnnotationStatus[],
