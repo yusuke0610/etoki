@@ -101,6 +101,15 @@ export type Draft = {
    * （`removeItem`）ので、同じ ID を使い回すと、その子が新しい項目にぶら下がる。
    */
   addedCount: number;
+  /**
+   * これまでに振った番号の最大（`DraftItem.ordinal`、#552）。足した項目の番号は
+   * この次から振る。
+   *
+   * **取り除いても減らさない。** 残っている項目の最大から振ると、取り除いた
+   * 項目の番号を次に足した項目が使い回し、読み上げの名前が取り除く前と同じに
+   * なる（「5 件目」を取り除いて足すと、また「5 件目」）。
+   */
+  lastOrdinal: number;
 };
 
 /** 解釈結果をそのまま下書きにする。既定は全件作る。 */
@@ -122,6 +131,7 @@ export function createDraft(result: Interpretation): Draft {
       updatesPrevious: Boolean(item.previousItemId),
     })),
     addedCount: 0,
+    lastOrdinal: shown.length,
   };
 }
 
@@ -286,8 +296,8 @@ export function setBody(draft: Draft, localId: string, body: string): Draft {
 /**
  * 空の項目を足す（#436）。LLM が取りこぼしたものを、絵解き直さずに足せるようにする。
  *
- * 中身は人が書くので空から始める。種別は issue、親なし、新しく作る。番号は今ある
- * 最大の次で、読み上げの名前がほかの項目と重ならない（`DraftItem.ordinal`）。
+ * 中身は人が書くので空から始める。種別は issue、親なし、新しく作る。番号はこれまでに
+ * 振った最大の次で、取り除いた項目の番号も使い回さない（`Draft.lastOrdinal`）。
  * localId は絵解いた答えの ID とも重ならないように振る（サーバーが一意を確かめる）。
  */
 export function addItem(draft: Draft): Draft {
@@ -299,10 +309,11 @@ export function addItem(draft: Draft): Draft {
     localId = `added-${addedCount}`;
   } while (taken.has(localId));
 
-  const ordinal = Math.max(0, ...draft.items.map((d) => d.ordinal)) + 1;
+  const ordinal = draft.lastOrdinal + 1;
   return {
     ...draft,
     addedCount,
+    lastOrdinal: ordinal,
     items: [
       ...draft.items,
       {

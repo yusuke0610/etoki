@@ -927,6 +927,18 @@ describe("項目を足す・取り除く（#436）", () => {
     expect(draft.items.map((d) => d.ordinal)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
+  // 取り除いた項目の番号も使い回さない（#552）。使い回すと、取り除いて足し直した
+  // 項目が取り除く前と同じ名前（「5 件目」）で読み上げられる。
+  // 切れると: 足し直した項目の番号が 5 に戻る。
+  it("取り除いたあとに足しても、取り除いた項目の番号を使い回さない", () => {
+    let draft = addItem(createDraft(sample()));
+    const removed = last(draft);
+    expect(removed.ordinal).toBe(5);
+
+    draft = addItem(removeItem(draft, removed.item.localId));
+    expect(draft.items.map((d) => d.ordinal)).toEqual([1, 2, 3, 4, 6]);
+  });
+
   // localId はサーバーが一意を確かめる。LLM の localId とも、前に足した項目とも
   // 重ならない。取り除いたあとに足しても、取り除いたものの ID を使い回さない
   // （その ID を親に指したまま残っている子が、新しい項目にぶら下がる）。

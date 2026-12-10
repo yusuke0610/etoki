@@ -37,7 +37,7 @@
 
 - **取り除けるのは足した項目だけ**（`canRemove`）。LLM が出した項目は選択を外して
   薄く残す。送った項目も取り除かない。
-- **足した項目の `localId` と番号は使い回さない**（`Draft.addedCount`）。取り除いた
+- **足した項目の `localId` と番号は使い回さない**（`Draft.addedCount` と `Draft.lastOrdinal`）。取り除いた
   epic を指したままの子が、同じ ID の新しい項目にぶら下がる。
 - **親の候補に選択の外れた epic も出し、選んでも選び直さない**（ADR 0052）。親なしで
   作られることは `orphanedLocalIds` の文が言う。送る親を決めるのは
