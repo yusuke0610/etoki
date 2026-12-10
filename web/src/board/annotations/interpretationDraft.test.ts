@@ -1082,7 +1082,10 @@ describe("項目を足す・取り除く（#436）", () => {
   it("送った項目は、足したものでも取り除けない", () => {
     let draft = addItem(createDraft(sample()));
     const id = last(draft).item.localId;
-    draft = markCreated(setTitle(draft, id, "足した"), [created(id, "PVTI_added")]);
+    draft = markCreated(
+      setTitle(draft, id, "足した"),
+      createdRun([created(id, "PVTI_added")]),
+    );
 
     expect(removeItem(draft, id)).toBe(draft);
   });
@@ -1109,7 +1112,10 @@ describe("親の epic を付け替える（#436）", () => {
       items: [epic("e1"), epic("e2"), epic("e3"), issue("i1", "e1"), issue("i2")],
     });
     draft = setKind(draft, "e2", "issue");
-    draft = markCreated(draft, [{ ...created("e3", "PVTI_e3"), kind: "epic" }]);
+    draft = markCreated(
+      draft,
+      createdRun([{ ...created("e3", "PVTI_e3"), kind: "epic" }]),
+    );
     return draft;
   }
 
