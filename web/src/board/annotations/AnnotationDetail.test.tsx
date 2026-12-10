@@ -41,6 +41,7 @@ function props(): ComponentProps<typeof AnnotationDetail> {
       unavailable: null,
     },
     runs: { states: {}, onLoad: vi.fn() },
+    resolution: { states: {}, onResolve: vi.fn() },
     stale: false,
     projectLink: null,
     targetLabel: "acme/web › #1 ロードマップ",

@@ -1,9 +1,11 @@
 package github_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/yusuke0610/etoki/internal/adapter/github"
 	"github.com/yusuke0610/etoki/port"
 )
 
@@ -461,5 +463,172 @@ func TestCanWriteProject_RequiresProjectID(t *testing.T) {
 
 	if _, err := c.CanWriteProject(t.Context(), ""); err == nil {
 		t.Fatal("CanWriteProject(\"\") = nil, want error")
+	}
+}
+
+// itemsPage は Project の item の 1 ページぶんの応答。
+func itemsPage(hasNext bool, cursor string, nodes ...string) string {
+	next := "false"
+	if hasNext {
+		next = "true"
+	}
+	return `{"data":{"node":{"items":{
+		"pageInfo":{"hasNextPage":` + next + `,"endCursor":"` + cursor + `"},
+		"nodes":[` + strings.Join(nodes, ",") + `]}}}}`
+}
+
+func itemNode(id, databaseID, typename string) string {
+	return `{"id":"` + id + `","fullDatabaseId":"` + databaseID + `",` +
+		`"content":{"__typename":"` + typename + `"}}`
+}
+
+// 数値の識別子で item を引く。見つけたらそこで辿るのをやめる（ADR 0126）。
+func TestFindProjectItem(t *testing.T) {
+	t.Parallel()
+
+	c, got := newClient(t,
+		itemsPage(true, "cursor-1",
+			itemNode("PVTI_1", "101", "DraftIssue"),
+			itemNode("PVTI_2", "102", "Issue")),
+		itemsPage(true, "cursor-2",
+			itemNode("PVTI_3", "103", "DraftIssue")),
+		// ここまで来たら辿りすぎ。
+		itemsPage(false, "cursor-3",
+			itemNode("PVTI_x", "103", "DraftIssue")),
+	)
+
+	res, err := c.FindProjectItem(t.Context(), "PVT_1", 103)
+	if err != nil {
+		t.Fatalf("FindProjectItem() = %v", err)
+	}
+	want := port.ProjectItem{ItemID: "PVTI_3", DatabaseID: 103, DraftIssue: true}
+	if res.Item == nil || *res.Item != want || res.Truncated {
+		t.Fatalf("FindProjectItem() = %+v / %+v, want %+v", res, res.Item, want)
+	}
+
+	if len(*got) != 2 {
+		t.Fatalf("呼び出し回数 = %d, want 2（見つけたら止める）", len(*got))
+	}
+	first := (*got)[0]
+	if first.Variables["projectId"] != "PVT_1" || first.Variables["after"] != nil {
+		t.Errorf("1 回目の変数 = %v", first.Variables)
+	}
+	if (*got)[1].Variables["after"] != "cursor-1" {
+		t.Errorf("2 回目の after = %v, want cursor-1", (*got)[1].Variables["after"])
+	}
+	// draft issue かどうかを決める材料と、照合する識別子を取っている。
+	for _, w := range []string{"items(first: $first, after: $after)", "fullDatabaseId", "__typename"} {
+		if !strings.Contains(first.Query, w) {
+			t.Errorf("query に %q が無い: %s", w, first.Query)
+		}
+	}
+}
+
+// 中身が draft issue でない item も、見つかったものとして返す。弾くかどうかは
+// 呼び出し側が決める。
+func TestFindProjectItem_NotDraftIssue(t *testing.T) {
+	t.Parallel()
+
+	for _, node := range []string{
+		itemNode("PVTI_1", "101", "Issue"),
+		itemNode("PVTI_1", "101", "PullRequest"),
+		// 中身を読めない item は content が null で届く。
+		`{"id":"PVTI_1","fullDatabaseId":"101","content":null}`,
+	} {
+		c, _ := newClient(t, itemsPage(false, "c", node))
+
+		res, err := c.FindProjectItem(t.Context(), "PVT_1", 101)
+		if err != nil {
+			t.Fatalf("FindProjectItem(%s) = %v", node, err)
+		}
+		if res.Item == nil || res.Item.ItemID != "PVTI_1" || res.Item.DraftIssue {
+			t.Errorf("FindProjectItem(%s) = %+v, want 見つかったが draft issue ではない", node, res.Item)
+		}
+	}
+}
+
+// 最後まで辿って無ければ「無い」。Project を読めない（node: null）ときも同じ。
+func TestFindProjectItem_NotFound(t *testing.T) {
+	t.Parallel()
+
+	for name, responses := range map[string][]string{
+		"最後まで無い": {
+			itemsPage(true, "cursor-1", itemNode("PVTI_1", "101", "DraftIssue")),
+			itemsPage(false, "cursor-2", itemNode("PVTI_2", "102", "DraftIssue")),
+		},
+		"Project を読めない": {`{"data":{"node":null}}`},
+	} {
+		c, got := newClient(t, responses...)
+
+		res, err := c.FindProjectItem(t.Context(), "PVT_1", 999)
+		if err != nil {
+			t.Fatalf("%s: FindProjectItem() = %v", name, err)
+		}
+		if res.Item != nil || res.Truncated {
+			t.Errorf("%s: FindProjectItem() = %+v, want 無い（打ち切りでもない）", name, res)
+		}
+		if len(*got) != len(responses) {
+			t.Errorf("%s: 呼び出し回数 = %d, want %d", name, len(*got), len(responses))
+		}
+	}
+}
+
+// 上限まで辿って無ければ、「無い」ではなく「そこまでしか見ていない」と返す。
+//
+// **上限ちょうどで辿り終えたときは打ち切りではない。** 片側だけを見ると、常に
+// 打ち切ったと返す実装が素通りする（.claude/rules/test-effectiveness.md）。
+func TestFindProjectItem_StopsAtPageLimit(t *testing.T) {
+	t.Parallel()
+
+	pages := make([]string, github.MaxItemPages)
+	for i := range pages {
+		pages[i] = itemsPage(true, fmt.Sprintf("cursor-%d", i+1),
+			itemNode(fmt.Sprintf("PVTI_%d", i), fmt.Sprint(i+1), "DraftIssue"))
+	}
+
+	c, got := newClient(t, append(pages, itemsPage(false, "last", itemNode("PVTI_z", "999999", "DraftIssue")))...)
+	res, err := c.FindProjectItem(t.Context(), "PVT_1", 999999)
+	if err != nil {
+		t.Fatalf("FindProjectItem() = %v", err)
+	}
+	if res.Item != nil || !res.Truncated {
+		t.Errorf("FindProjectItem() = %+v, want 打ち切り", res)
+	}
+	if len(*got) != github.MaxItemPages {
+		t.Errorf("呼び出し回数 = %d, want %d", len(*got), github.MaxItemPages)
+	}
+
+	// 最後のページがちょうど上限の回で終わるなら、全部見ている。
+	pages[len(pages)-1] = itemsPage(false, "last", itemNode("PVTI_last", "1", "Issue"))
+	c, _ = newClient(t, pages...)
+	res, err = c.FindProjectItem(t.Context(), "PVT_1", 999999)
+	if err != nil {
+		t.Fatalf("FindProjectItem(ちょうど) = %v", err)
+	}
+	if res.Item != nil || res.Truncated {
+		t.Errorf("FindProjectItem(ちょうど) = %+v, want 無い（打ち切りではない）", res)
+	}
+}
+
+func TestFindProjectItem_Errors(t *testing.T) {
+	t.Parallel()
+
+	c, got := newClient(t, itemsPage(false, "c"))
+
+	if _, err := c.FindProjectItem(t.Context(), "", 1); err == nil {
+		t.Error("FindProjectItem(projectID なし) = nil, want error")
+	}
+	if _, err := c.FindProjectItem(t.Context(), "PVT_1", 0); err == nil {
+		t.Error("FindProjectItem(識別子 0) = nil, want error")
+	}
+	// 入力で弾けるものは GitHub に問い合わせない。
+	if len(*got) != 0 {
+		t.Errorf("呼び出し回数 = %d, want 0", len(*got))
+	}
+
+	// 進まないカーソルは辿り続けずにエラーにする。
+	c, _ = newClient(t, itemsPage(true, "stuck"))
+	if _, err := c.FindProjectItem(t.Context(), "PVT_1", 1); err == nil {
+		t.Error("FindProjectItem(進まないカーソル) = nil, want error")
 	}
 }

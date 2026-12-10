@@ -93,6 +93,10 @@ export type SyncItem = Schemas["SyncItem"];
 /** 1 回ぶんの実行の記録。畳み込み前の履歴（ADR 0007）。 */
 export type SyncRun = Schemas["SyncRun"];
 
+/** 届いたか分からない書き込みを確かめた結果（ADR 0126）。 */
+export type UnconfirmedResolution = Schemas["UnconfirmedResolution"];
+export type UnconfirmedResolutionRequest = Schemas["UnconfirmedResolutionRequest"];
+
 /** 注釈 1 つの状態。 */
 export type AnnotationStatus = Schemas["AnnotationStatus"];
 

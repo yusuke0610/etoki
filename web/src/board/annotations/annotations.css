@@ -622,3 +622,30 @@
 .run-history > summary {
   cursor: pointer;
 }
+
+/*
+ * 届いたか分からない書き込みを、確かめた結果で解く口（ADR 0126）。帯の色の中に
+ * 置くので、文字は帯と同じ色のまま。ボタンと入力欄は土台の規則に任せる。
+ */
+.unconfirmed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.unconfirmed-resolve {
+  margin-top: var(--space-2);
+}
+
+.unconfirmed-url {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.unconfirmed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}

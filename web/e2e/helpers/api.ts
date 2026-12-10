@@ -27,6 +27,7 @@ import type {
   SessionStatus,
   SetPremiseRequest,
   SyncRun,
+  UnconfirmedResolutionRequest,
 } from "../../src/api/types";
 
 import { installAnnotationRoutes } from "./routes/annotations";
@@ -234,6 +235,21 @@ export type ApiMock = {
    * 指定が無ければ空配列を返す。
    */
   runs?: Record<string, Reply<SyncRun[]>>;
+  /**
+   * 届いたか分からない書き込みを確かめた結果の記録（ADR 0126）を断らせたいときに
+   * 指定する。無ければ 204 で受け、注釈の状態をサーバーと同じ形で書き換える。
+   */
+  resolveUnconfirmedError?: Reply<never>;
+  /**
+   * 確かめた結果の記録で受け取ったもの。届いた順に積む。断ったものも積む。
+   *
+   * どの行に何を送ったか（URL を添えたか）は、ここにしか現れない。
+   */
+  resolutionRequests?: {
+    annotationId: string;
+    recordId: number;
+    body: UnconfirmedResolutionRequest;
+  }[];
   /**
    * MCP のクライアントへの許可（ADR 0076）。**無ければ扱えない構成**で、口は
    * 503 を返す。有効にするときは capabilities の `mcpConnections` も立てる

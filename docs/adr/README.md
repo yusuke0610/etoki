@@ -110,3 +110,4 @@
 | [0110](0110-check-public-url-and-origins-at-startup.md)          | 公開 URL と許すオリジンを起動時に検査し、外では https の公開 URL を求める    | 採用                 |
 | [0111](0111-split-claude-md-by-directory.md)                     | 1 つのディレクトリで閉じる約束は、そのディレクトリの `CLAUDE.md` に置く      | 採用                 |
 | [0120](0120-split-images-across-save-requests.md)                | 保存で送る画像は何回かに分け、基盤の JSON でない 413 も「大きすぎる」と読む  | 採用                 |
+| [0126](0126-resolve-unconfirmed-writes-by-hand.md)               | 届いたか分からない書き込みは、開発者が GitHub を見た結果で解く               | 採用                 |

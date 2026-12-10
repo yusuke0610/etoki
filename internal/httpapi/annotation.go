@@ -16,6 +16,8 @@ import (
 // 注釈の状態と作成結果の両方で返すので 1 箇所に置く。
 func toSyncItem(it port.SyncItem) apitypes.SyncItem {
 	out := apitypes.SyncItem{
+		// 届いたか分からない書き込みを確かめる口が、これで 1 件を指す（ADR 0126）。
+		RecordID:       it.ID,
 		ItemID:         it.ItemID,
 		ItemDatabaseID: it.ItemDatabaseID,
 		Kind:           apitypes.ItemKind(it.Kind),

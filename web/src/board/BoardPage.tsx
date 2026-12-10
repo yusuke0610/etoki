@@ -37,6 +37,7 @@ import { usePremise } from "./premise/usePremise";
 import { SidePanel, type TabSpec } from "./SidePanel";
 import { useCreation } from "./annotations/useCreation";
 import { useRunHistories } from "./annotations/useRunHistories";
+import { useUnconfirmedResolution } from "./annotations/useUnconfirmedResolution";
 import { railBadgesOf } from "./panelState";
 import { projectLink } from "./target/projectLink";
 import { useBoardDeletion, useRename, useTargetRefresh } from "./useBoardManagement";
@@ -286,6 +287,12 @@ export function BoardPage({
     load: loadRuns,
     discard: discardRuns,
   } = useRunHistories(board.id);
+  // 届いたか分からない書き込みを、確かめた結果で解く（ADR 0126）。記録できたら
+  // 注釈の状態を取り直す。
+  const { states: resolutions, resolve: resolveUnconfirmed } = useUnconfirmedResolution(
+    board.id,
+    refreshAnnotations,
+  );
 
   // キャンバスに渡す最初のシーンと、開いた時点でサーバーが持っていた画像
   // （`useInitialScene`）。読めなかったら空で開いて通知する。
@@ -742,6 +749,10 @@ export function BoardPage({
             onUnmark: handleUnmark,
           }}
           runs={{ states: runHistories, onLoad: (id) => void loadRuns(id) }}
+          resolution={{
+            states: resolutions,
+            onResolve: (...args) => void resolveUnconfirmed(...args),
+          }}
           stale={dirty}
           projectLink={link}
           onOpenDetail={openDetail}
@@ -880,6 +891,10 @@ export function BoardPage({
                   interpretation={interpretation}
                   creation={creation}
                   runs={{ states: runHistories, onLoad: (id) => void loadRuns(id) }}
+                  resolution={{
+                    states: resolutions,
+                    onResolve: (...args) => void resolveUnconfirmed(...args),
+                  }}
                   stale={dirty}
                   projectLink={link}
                   targetLabel={targetLabel}

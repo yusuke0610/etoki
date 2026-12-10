@@ -33,6 +33,7 @@ import type {
   SaveSceneResponse,
   SetPremiseRequest,
   SyncRun,
+  UnconfirmedResolutionRequest,
 } from "./types";
 
 /**
@@ -257,6 +258,27 @@ export const boardsApi = {
    */
   runs: (boardId: string, annotationId: string) =>
     request<SyncRun[]>(`/api/boards/${boardId}/annotations/${annotationId}/runs`),
+
+  /**
+   * 届いたか分からない書き込み 1 件に、GitHub を見て確かめた結果を書く
+   * （ADR 0126）。`recordId` は `SyncItem.recordId`。
+   *
+   * **GitHub には何も書かない。** 在った作成のときだけ、貼った URL の item を
+   * サーバーが作成先の Project で引いて確かめる。取り消しの口は無い。
+   */
+  resolveUnconfirmed: (
+    boardId: string,
+    annotationId: string,
+    recordId: number,
+    body: UnconfirmedResolutionRequest,
+  ) =>
+    request<void>(
+      `/api/boards/${boardId}/annotations/${annotationId}/unconfirmed/${recordId}/resolution`,
+      {
+        method: "POST",
+        body: JSON.stringify(body satisfies UnconfirmedResolutionRequest),
+      },
+    ),
 
   /**
    * そのボードで何ができるかを返す。

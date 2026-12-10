@@ -39,6 +39,8 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrAnnotationNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 	"usecase.ErrJobNotFound": {
 		usecase.ErrJobNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
+	"usecase.ErrUnconfirmedItemNotFound": {
+		usecase.ErrUnconfirmedItemNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 	"port.ErrNotFound": {
 		port.ErrNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 
@@ -63,6 +65,8 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrContentHashMismatch, http.StatusConflict, apitypes.ErrorCodeContentHashMismatch},
 	"usecase.ErrPreviousItemUnknown": {
 		usecase.ErrPreviousItemUnknown, http.StatusConflict, apitypes.ErrorCodePreviousItemUnknown},
+	"usecase.ErrItemAlreadyRecorded": {
+		usecase.ErrItemAlreadyRecorded, http.StatusConflict, apitypes.ErrorCodeItemAlreadyRecorded},
 
 	// 413 の 3 つ。**畳まない。** 「貼った画像を減らす」「会話をやり直す」
 	// 「送っているものを見直す」で打ち手が違う。
@@ -94,6 +98,12 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrTargetNotSelected, http.StatusUnprocessableEntity, apitypes.ErrorCodeTargetNotSelected},
 	"usecase.ErrProjectFieldMissing": {
 		usecase.ErrProjectFieldMissing, http.StatusUnprocessableEntity, apitypes.ErrorCodeProjectFieldMissing},
+	"usecase.ErrItemNotInProject": {
+		usecase.ErrItemNotInProject, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemNotInProject},
+	"usecase.ErrItemLookupTruncated": {
+		usecase.ErrItemLookupTruncated, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemLookupTruncated},
+	"usecase.ErrItemNotDraftIssue": {
+		usecase.ErrItemNotDraftIssue, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemNotDraftIssue},
 
 	"usecase.ErrDiagramFailed": {
 		usecase.ErrDiagramFailed, http.StatusBadGateway, apitypes.ErrorCodeDiagramFailed},
@@ -112,6 +122,8 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrInterpretationFailed, http.StatusBadGateway, apitypes.ErrorCodeInterpretationFailed},
 	"usecase.ErrCreationIncomplete": {
 		usecase.ErrCreationIncomplete, http.StatusBadGateway, apitypes.ErrorCodeCreationIncomplete},
+	"usecase.ErrItemLookupFailed": {
+		usecase.ErrItemLookupFailed, http.StatusBadGateway, apitypes.ErrorCodeGithubUnavailable},
 }
 
 // notMapped は境界の本文に出てこないので表に載せない sentinel。

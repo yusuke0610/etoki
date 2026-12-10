@@ -19,6 +19,7 @@ function props(): ComponentProps<typeof AnnotationPanel> {
       onUnmark: vi.fn(),
     },
     runs: { states: {}, onLoad: vi.fn() },
+    resolution: { states: {}, onResolve: vi.fn() },
     stale: false,
     projectLink: null,
     onOpenDetail: vi.fn(),

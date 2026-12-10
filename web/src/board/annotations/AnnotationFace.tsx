@@ -11,7 +11,7 @@ import { AnnotationNameLabel } from "./AnnotationNameLabel";
 import { DIAGRAM_KIND_LABELS, diagramKinds } from "../diagram/diagramLabels";
 import { InterpretationSection } from "./InterpretationSection";
 import { ItemBody, ItemLink, ProjectLinkLine, UnconfirmedItems } from "./panelParts";
-import type { RunsProps } from "./panelShared";
+import type { ResolutionProps, RunsProps } from "./panelShared";
 import type { ProjectLink } from "../target/projectLink";
 import { RunHistory } from "./RunHistory";
 import { useNameDraft } from "./useNameDraft";
@@ -31,6 +31,7 @@ export function AnnotationFace({
   interpretation,
   creation,
   runs,
+  resolution,
   stale,
   projectLink,
   targetLabel,
@@ -45,6 +46,7 @@ export function AnnotationFace({
   interpretation: InterpretationProps;
   creation: CreationProps;
   runs: RunsProps;
+  resolution: ResolutionProps;
   stale: boolean;
   projectLink: ProjectLink | null;
   targetLabel: string | null;
@@ -300,7 +302,12 @@ export function AnnotationFace({
           </p>
         )}
         {/* 開発者が手を打つまで消えない（ADR 0056）。 */}
-        <UnconfirmedItems items={a.unconfirmedItems ?? []} link={projectLink} />
+        <UnconfirmedItems
+          items={a.unconfirmedItems ?? []}
+          link={projectLink}
+          annotationId={id}
+          resolution={resolution}
+        />
         {/*
           前回の実行が途中で失敗したこと（ADR 0043）。**状態（3 状態）は変えない。**
           作れたぶんは記録するので created のままであり、そこに件数以外の手掛かりが

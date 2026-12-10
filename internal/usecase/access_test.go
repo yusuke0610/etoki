@@ -76,6 +76,15 @@ func TestBoardGuard(t *testing.T) {
 				Create(ctx, "board-1", "annot-1", currentContentHash(t), interpretation())
 			return err
 		}},
+		// 未確定の書き込みを確かめる口（ADR 0126）。GitHub を引かない「無かった」で
+		// 通す。判定は GitHub に触る前に済む。
+		{"未確定の確かめ", func(ctx context.Context, boards *fakeBoards) error {
+			mappings := &fakeMappings{}
+			ids := seedUnconfirmed(t, mappings)
+			return usecase.NewCreationService(boards, mappings, &fakeGitHub{}, usecase.NewBoardLocks()).
+				ResolveUnconfirmed(ctx, "board-1", "annot-1", ids["c1"],
+					usecase.UnconfirmedAnswer{Resolution: usecase.ResolutionAbsent})
+		}},
 		{"作成先の変更", func(ctx context.Context, boards *fakeBoards) error {
 			return newBoardService(boards).SetTarget(ctx, "board-1", newTarget())
 		}},
