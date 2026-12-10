@@ -57,6 +57,14 @@ export function RepositoryPicker({ title, onSelected, onCancel }: Props) {
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState("");
 
+  // **入ったら焦点を見出しへ移す**（#517）。押したボタン（一覧の「次へ」や
+  // 「作成先を変更」）は画面ごと外れるので、移さないと焦点が body に落ち、
+  // Tab がページの頭からやり直しになる。読み上げは見出し（ボード名）から始まる。
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -187,7 +195,9 @@ export function RepositoryPicker({ title, onSelected, onCancel }: Props) {
 
   return (
     <div className="picker">
-      <h1>{title}</h1>
+      <h1 ref={heading} tabIndex={-1}>
+        {title}
+      </h1>
       <p className="hint">{"このボードの draft issue を作る先を選びます。"}</p>
       <p className="hint">
         {"最初の draft issue を作ると、以後は変更できなくなります。"}
