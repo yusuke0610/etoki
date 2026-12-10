@@ -915,6 +915,49 @@ describe("保存のあとに残す", () => {
     expect(hook.current.states.a1?.runs[0]?.result.summary).toBe("j-new の結果");
   });
 
+  // 印の前に始めたジョブの結果が印のあとに届き、そのあとで同じ注釈の解釈を
+  // 始めることがある。その結果は保存の前の入力を読んでいるので、比べる（#545）。
+  //
+  // 切れると（届いた時点で境界を引くと）: 変わる前の絵の結果が、比べられずに残る。
+  it("印の前に始め、印のあとに届いた結果は、印のあとに解釈を始めても比べる", async () => {
+    vi.mocked(exportAnnotationImage).mockResolvedValue(image);
+    const s = stubApi();
+    const finish = deferred<InterpretationJob>();
+    s.interpret.mockResolvedValueOnce(job("j1", "running"));
+    s.getJob.mockReturnValueOnce(finish.promise);
+    const { result: hook } = render([annotation("a1", "")], { api });
+
+    act(() => {
+      void hook.current.interpret("a1");
+    });
+    await waitFor(() => expect(hook.current.states.a1?.jobId).toBe("j1"));
+
+    act(() => {
+      hook.current.noteSaved();
+    });
+    const images = hook.current.captureImages();
+    await act(async () => {
+      finish.resolve(done("j1", "変わる前の絵の結果"));
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(hook.current.states.a1?.runs).toHaveLength(1);
+
+    const starting = deferred<InterpretationJob>();
+    s.interpret.mockReturnValueOnce(starting.promise);
+    act(() => {
+      void hook.current.interpret("a1");
+    });
+    await waitFor(() => expect(s.interpret).toHaveBeenCalledTimes(2));
+
+    const captured = await images;
+    act(() => {
+      hook.current.keepUnchanged(listedAfterSave(["a1"], ["a1"]), captured);
+    });
+    // 文字側が変わったので、印の前に始めた結果は捨てる。印のあとに始めたものは残す。
+    expect(hook.current.states.a1?.runs).toHaveLength(0);
+    expect(hook.current.states.a1?.running).toBe(true);
+  });
+
   it("始めている途中に保存を挟んだら、何を読むか分からないので止める", async () => {
     vi.mocked(exportAnnotationImage).mockResolvedValue(image);
     const s = stubApi();

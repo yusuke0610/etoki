@@ -143,12 +143,13 @@ export function useInterpretations({
   // 「同じ注釈の新しい要求」でも進むので、そちらでは区別できない。
   const epoch = useRef(0);
   // 保存が済んだ時点の印（`noteSaved`）。比べ終える（`keepUnchanged`）まで持つ。
-  // `before` は印を付けた時点の状態、`startedAfter` は印のあとに解釈を始めた注釈。
-  // 印のあとに始めた解釈は保存のあとのシーンを読むので、比べる対象から外す。
-  const savedMark = useRef<{
-    before: Readonly<Record<string, InterpretationState>>;
-    startedAfter: Set<string>;
-  } | null>(null);
+  // `startedAfter` は、印のあとに解釈を始めた注釈と、その最初の世代。印のあとに
+  // 始めた解釈は保存のあとのシーンを読むので、比べる対象から外す。
+  //
+  // **境界は始めた世代で引く。** 結果の ID は始めたときの世代なので、それより前の
+  // ID の結果は印の前に始めたもの。印のあとに届いても比べる。受け取った時点で
+  // 分けると、印の前に始めて印のあとに届いた結果を比べずに残す。
+  const savedMark = useRef<{ startedAfter: Map<string, number> } | null>(null);
   // いま手元で追っているジョブ。保存で捨てるときに、サーバーのジョブも止める。
   const jobIds = useRef(new Set<string>());
   // 注釈ごとに、いま見に行っているジョブ。取り消すときに引く。state の `jobId` と
@@ -284,8 +285,12 @@ export function useInterpretations({
       // 履歴に積むかどうかもこれで決める。
       const generation = generations.start(annotationId);
       const startedEpoch = epoch.current;
-      // 保存が済んでから比べ終えるまでのあいだに始めた（`noteSaved`）。
-      savedMark.current?.startedAfter.add(annotationId);
+      // 保存が済んでから比べ終えるまでのあいだに始めた（`noteSaved`）。最初の
+      // 世代だけを控える。それ以降の世代も印のあとに始めたもの。
+      const mark = savedMark.current;
+      if (mark && !mark.startedAfter.has(annotationId)) {
+        mark.startedAfter.set(annotationId, generation);
+      }
       // 実行したときの粒度を控える。並べて見比べるとき、同じ指定で引き直した
       // のか指定を変えたのかが読めないと選ぶ理由が無い。判定に使う粒度は
       // これまでどおり保存済みシーン側（AnnotationStatus）のもの。
@@ -493,7 +498,7 @@ export function useInterpretations({
    */
   const noteSaved = useCallback(() => {
     epoch.current += 1;
-    savedMark.current = { before: statesRef.current, startedAfter: new Set() };
+    savedMark.current = { startedAfter: new Map() };
   }, []);
 
   const captureImages = useCallback(() => {
@@ -534,13 +539,13 @@ export function useInterpretations({
       for (const [id, state] of Object.entries(statesRef.current)) {
         const input = comparable ? inputs.get(id) : undefined;
         const now = input === undefined ? undefined : { input, image: images?.get(id) };
-        if (mark?.startedAfter.has(id)) {
+        const firstAfter = mark?.startedAfter.get(id);
+        if (firstAfter !== undefined) {
           // 印のあとに始めた解釈は保存のあとのシーンを読んでいる。比べるのは印の
-          // 前からあった結果だけで、走っているものと、印のあとに積んだ結果には
-          // 触らない。
-          const earlier = new Set(mark.before[id]?.runs.map((r) => r.id) ?? []);
+          // 前に始めた結果（ID が境界より前）だけで、走っているものと、印のあとに
+          // 始めた結果には触らない。
           const runs = state.runs.filter(
-            (r) => !earlier.has(r.id) || sameBasis(r.basis, now),
+            (r) => r.id >= firstAfter || sameBasis(r.basis, now),
           );
           const selectedId = runs.some((r) => r.id === state.selectedId)
             ? state.selectedId

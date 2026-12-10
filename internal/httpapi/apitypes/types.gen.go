@@ -409,8 +409,8 @@ type AnnotationStatus struct {
 	ID          string      `json:"id"`
 
 	// InterpretationInput いまの保存済みシーンで、この注釈の解釈が読む入力の要約（ADR 0123）。
-	// frame の名前と中の文字・粒度・種別・人がつないだ矢印の結び先から
-	// 作る。ボードの背景と画像は入らない。
+	// frame の名前と中の文字・粒度・種別・人がつないだ矢印の結び先と、
+	// 作成が照合する content_hash から作る。ボードの背景と画像は入らない。
 	//
 	// **値に意味は無い。等しいかだけを比べる。** 画面は保存のあと、引いた
 	// 解釈が読んだ値（`InterpretationJob.interpretationInput`）と比べ、

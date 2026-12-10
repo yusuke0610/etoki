@@ -117,13 +117,19 @@ func (j *InterpretationJobs) Discard(ctx context.Context, boardID, jobID string)
 // interpretationInput は、解釈が保存済みシーンから読む入力の要約を返す。
 //
 // 入れるのは、プロンプトに載る形の文字（promptTexts、frame の名前と折り返す前の
-// 文字）・粒度・種別・人がつないだ矢印の結び先（ADR 0096）。**ジョブの鍵と、保存の
+// 文字）・粒度・種別・人がつないだ矢印の結び先（ADR 0096）と、作成が照合する
+// content_hash（AnnotationHash）。**ジョブの鍵と、保存の
 // あとに引いた解釈を残すかの判定（ADR 0123）が同じものを使う。** 別々に組むと、
 // 鍵には入れたのに判定に入れ忘れた入力の変わった保存で、古い解釈が残る。
 //
 // **ボードの背景は入れない。** 背景はシーンの保存では変わらず、書き換えても
 // 引いた解釈は捨てない（ADR 0093）。ジョブの鍵は背景を自分で足す。画像は
 // キャンバスから取る（ADR 0018）ので、サーバーは知らない。比べるのは画面。
+//
+// **content_hash も入れる。** 作成は解釈の content_hash といまのそれを照合する
+// （ADR 0010）。content_hash は折り返したあとの文字（Text）から作るので、描画に
+// 出ない文字の幅だけを変えた保存では、プロンプトの文字も画像も変わらずに
+// content_hash だけが変わる。入れないと、作成に使えない解釈が保存のあとに残る。
 //
 // 値に意味は無い。等しいかだけを比べる。
 //
@@ -140,6 +146,7 @@ func interpretationInput(scene domain.Scene, a domain.Annotation) string {
 	}
 	h := sha256.Sum256([]byte(string(domain.ComputeContentHash(
 		promptTexts(scene.AnnotationTexts(a.ID)), a.Granularity, a.Kind)) +
-		"\x00" + connectionsSection(conns)))
+		"\x00" + connectionsSection(conns) +
+		"\x00" + string(scene.AnnotationHash(a))))
 	return hex.EncodeToString(h[:])
 }

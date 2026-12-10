@@ -677,6 +677,13 @@ func TestJobs_StartWhileRunningComparesSavedInput(t *testing.T) {
 			from: `"text":"返金導線が無い",`,
 			to:   `"text":"返金導線が無い","originalText":"返金導線がない",`,
 		},
+		// 折り返したあとの文字は作成が照合する content_hash に入る（ADR 0010）。
+		// プロンプトに載る文字が同じでも、残すとその解釈では作れない（#545）。
+		{
+			name: "折り返したあとの文字だけ変えた",
+			from: `"text":"返金導線が無い",`,
+			to:   `"text":"返金導線が\n無い","originalText":"返金導線が無い",`,
+		},
 		// どこにもつないでいない線は、テキストにもつながりにも出ない。画像は鍵に
 		// 入れないので、同じ入力として扱う。
 		{

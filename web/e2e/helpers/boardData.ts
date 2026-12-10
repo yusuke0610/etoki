@@ -87,6 +87,80 @@ export function emptyScene(): string {
  *
  * 3 状態は必ず `uncreated`。作ったばかりのボードには run が無い。
  */
+type SceneElement = {
+  id: string;
+  type: string;
+  isDeleted?: boolean;
+  frameId?: string | null;
+  text?: string;
+  originalText?: string | null;
+  containerId?: string | null;
+  startBinding?: { elementId?: string } | null;
+  endBinding?: { elementId?: string } | null;
+  startArrowhead?: string | null;
+  endArrowhead?: string | null;
+};
+
+/**
+ * サーバーが返す解釈の入力の要約（`interpretationInput`、ADR 0123）の代わり。
+ *
+ * 値に意味は無く、等しいかだけが見られる。**変わるかどうかをサーバーと揃える。**
+ * 中身を並べるだけで、ハッシュにはしない。サーバーと同じく次を入れる。
+ *
+ * - 文字（`domain.Scene.childTexts` と同じ絞り方）。frame の直接の子の文字と、
+ *   直接の子の図形に `containerId` で付いたラベル。図形そのものは入れない。文字の
+ *   無い図形を足しただけの保存を、文字側の変更と読まない。
+ * - 文字ごとに、作成が照合する `text` と、プロンプトが読む折り返す前の文字
+ *   （空でない `originalText`、改行は空白）。どちらが変わっても要約が変わる。
+ * - 人がつないだ矢印（`domain.Scene.AnnotationConnections` と同じ）。結び先の名前、
+ *   矢じり、ラベル。どちらの端もつながっていない矢印は入れない。
+ */
+function interpretationInputOf(
+  elements: readonly SceneElement[],
+  frameId: string,
+  head: readonly string[],
+): string {
+  const live = elements.filter((e) => !e.isDeleted);
+  const children = new Set(live.filter((e) => e.frameId === frameId).map((e) => e.id));
+  // 折り返す前の文字（`Element.unwrapped`）。プロンプトに載せる文字は、さらに
+  // 改行を空白にする（`promptTexts`）。
+  const unwrapped = (e: SceneElement) => e.originalText || (e.text ?? "");
+  const promptText = (e: SceneElement) => unwrapped(e).replaceAll("\n", " ");
+  const inside = (e: SceneElement) =>
+    children.has(e.id) ||
+    (e.type === "text" && e.containerId != null && children.has(e.containerId));
+  const labels = new Map<string, string>();
+  for (const e of live) {
+    if (e.type === "text" && e.containerId != null && !labels.has(e.containerId)) {
+      labels.set(e.containerId, unwrapped(e));
+    }
+  }
+  const byId = new Map(live.map((e) => [e.id, e]));
+  const end = (binding: { elementId?: string } | null | undefined) => {
+    const target = binding?.elementId ? byId.get(binding.elementId) : undefined;
+    if (!target) return null;
+    if (!inside(target)) return { inside: false };
+    const name =
+      target.type === "text" ? unwrapped(target) : (labels.get(target.id) ?? "");
+    return { inside: true, name };
+  };
+
+  const texts = live
+    .filter((e) => e.type === "text" && inside(e))
+    .map((e) => [e.text ?? "", promptText(e)]);
+  const connections = live
+    .filter((e) => e.type === "arrow" && children.has(e.id))
+    .map((e) => ({
+      from: end(e.startBinding),
+      to: end(e.endBinding),
+      label: labels.get(e.id) ?? "",
+      fromHead: Boolean(e.startArrowhead),
+      toHead: Boolean(e.endArrowhead),
+    }))
+    .filter((c) => c.from !== null || c.to !== null);
+  return JSON.stringify([...head, texts, connections]);
+}
+
 export function annotationsOfScene(scene: string): AnnotationStatus[] {
   const parsed = JSON.parse(scene) as {
     elements?: {
@@ -96,9 +170,16 @@ export function annotationsOfScene(scene: string): AnnotationStatus[] {
       isDeleted?: boolean;
       frameId?: string | null;
       text?: string;
+      originalText?: string | null;
+      containerId?: string | null;
+      startBinding?: { elementId?: string } | null;
+      endBinding?: { elementId?: string } | null;
+      startArrowhead?: string | null;
+      endArrowhead?: string | null;
       customData?: { etoki?: unknown };
     }[];
   };
+  const elements = parsed.elements ?? [];
 
   return (parsed.elements ?? [])
     .filter((el) => {
@@ -121,18 +202,10 @@ export function annotationsOfScene(scene: string): AnnotationStatus[] {
         ...(meta.kind ? { kind: meta.kind as AnnotationStatus["kind"] } : {}),
         // サーバーは解釈の入力の要約を返す（ADR 0123）。値に意味は無く、等しいかだけが
         // 見られる。モックは中身（名前・粒度・種別と、中の文字）をそのまま並べる。
-        interpretationInput: JSON.stringify([
+        interpretationInput: interpretationInputOf(elements, el.id, [
           el.name ?? "",
           meta.granularity ?? "",
           meta.kind ?? "",
-          // 集めるのは文字の要素だけ（`domain.Scene.AnnotationTexts` と同じ絞り方）。
-          // 図形まで並べると、文字の無い図形を足しただけの保存を文字側の変更と読む。
-          (parsed.elements ?? [])
-            .filter(
-              (child) =>
-                child.frameId === el.id && !child.isDeleted && child.type === "text",
-            )
-            .map((child) => child.text ?? ""),
         ]),
         state: "uncreated" as const,
       };
