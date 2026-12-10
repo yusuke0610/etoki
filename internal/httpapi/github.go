@@ -102,7 +102,7 @@ func (h *handlers) checkProjectFields(c *gin.Context) {
 // 返るので、etoki が「無い」と断定できるのは owner / repo が空のときだけ。
 // 契約（api/openapi.yaml）にも 404 は無い。
 func (h *handlers) failCatalog(c *gin.Context, err error) {
-	if respondMapped(c, err) {
+	if h.respondMapped(c, err) {
 		return
 	}
 

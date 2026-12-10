@@ -192,6 +192,30 @@ test.describe("スクリーンショット", () => {
     await shot(page, "63-nothing-to-create");
   });
 
+  // 1 回の呼び出しを待つ上限に当たった時間切れ（#444）。鍵ではなく待つ上限を
+  // 延ばすよう言い、設定の名前は畳んだ詳細に置く。詳細を開いて撮る。
+  test("時間切れの案内を撮る", async ({ page }) => {
+    const mock = baseMock();
+    mock.interpret = {
+      status: 504,
+      body: {
+        code: "llm_timed_out",
+        error:
+          "etoki: llm call timed out (attempt 1): no response within 5m0s (the limit for one call): " +
+          "call messages api: context deadline exceeded: set ETOKI_LLM_TIMEOUT to wait longer for one call",
+      },
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByText("待ちきれませんでした", { exact: false }).waitFor();
+    await detail.getByText("詳細", { exact: true }).click();
+    await detail.getByText("ETOKI_LLM_TIMEOUT", { exact: false }).waitFor();
+    await shot(page, "91-llm-timed-out");
+  });
+
   // 複数フレームのとき、パネルの項目とキャンバスのフレームが対応して見える
   // ことを撮る（ADR 0022）。
   test("カードとフレームの対応を撮る", async ({ page }) => {
