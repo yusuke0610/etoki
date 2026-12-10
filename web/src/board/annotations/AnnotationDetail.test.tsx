@@ -1252,6 +1252,7 @@ describe("AnnotationDetail", () => {
             id: "frame-1",
             name: "ログイン",
             granularity,
+            interpretationInput: "input-frame-1",
             state: "uncreated" as const,
           },
         ],
@@ -1260,7 +1261,15 @@ describe("AnnotationDetail", () => {
           states: {
             "frame-1": {
               running: false,
-              runs: [{ id: 1, at: "2026-01-01T00:00:00Z", granularity, result }],
+              runs: [
+                {
+                  id: 1,
+                  at: "2026-01-01T00:00:00Z",
+                  granularity,
+                  result,
+                  basis: { input: "input-frame-1" },
+                },
+              ],
               selectedId: 1,
             },
           },
