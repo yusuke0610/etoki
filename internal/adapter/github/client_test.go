@@ -129,27 +129,50 @@ func TestHTTPErrors(t *testing.T) {
 		headers map[string]string
 		body    string
 		want    []string
+		// notAccepted は「受理していない」と名乗るか（ADR 0056 の追記、#438）。
+		notAccepted bool
 	}{
 		{
-			name:   "401 認証エラー",
-			status: http.StatusUnauthorized,
-			body:   `{"message":"Bad credentials"}`,
-			want:   []string{"401", "Bad credentials"},
+			name:        "401 認証エラー",
+			status:      http.StatusUnauthorized,
+			body:        `{"message":"Bad credentials"}`,
+			want:        []string{"401", "Bad credentials"},
+			notAccepted: true,
 		},
 		{
-			name:    "403 レート制限",
-			status:  http.StatusForbidden,
-			headers: map[string]string{"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1780000000"},
-			body:    `{"message":"API rate limit exceeded"}`,
-			want:    []string{"403", "rate limit resets at", "1780000000"},
+			name:        "403 レート制限",
+			status:      http.StatusForbidden,
+			headers:     map[string]string{"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1780000000"},
+			body:        `{"message":"API rate limit exceeded"}`,
+			want:        []string{"403", "rate limit resets at", "1780000000"},
+			notAccepted: true,
 		},
 		{
 			// 二次レート制限。残数は残ったまま retry-after だけが付く。
-			name:    "403 二次レート制限",
-			status:  http.StatusForbidden,
-			headers: map[string]string{"x-ratelimit-remaining": "4999", "retry-after": "60"},
-			body:    `{"message":"You have exceeded a secondary rate limit"}`,
-			want:    []string{"403", "retry-after: 60"},
+			name:        "403 二次レート制限",
+			status:      http.StatusForbidden,
+			headers:     map[string]string{"x-ratelimit-remaining": "4999", "retry-after": "60"},
+			body:        `{"message":"You have exceeded a secondary rate limit"}`,
+			want:        []string{"403", "retry-after: 60"},
+			notAccepted: true,
+		},
+		{
+			// REST の文書は 429 も挙げている。GraphQL でも同じに扱う。
+			name:        "429 レート制限",
+			status:      http.StatusTooManyRequests,
+			headers:     map[string]string{"retry-after": "30"},
+			body:        `{"message":"You have exceeded a secondary rate limit"}`,
+			want:        []string{"429", "retry-after: 30"},
+			notAccepted: true,
+		},
+		{
+			// レート制限の文書が挙げるステータスではない。retry-after が付いても、
+			// 受け付けたうえで落ちたのかは分からない。
+			name:    "503 retry-after つき",
+			status:  http.StatusServiceUnavailable,
+			headers: map[string]string{"retry-after": "120"},
+			body:    `{"message":"Service Unavailable"}`,
+			want:    []string{"503", "retry-after: 120"},
 		},
 		{
 			// レート制限ではない 403。GitHub を叩く資格情報にリポジトリの権限が
@@ -210,6 +233,102 @@ func TestHTTPErrors(t *testing.T) {
 			if got := errors.Is(err, port.ErrForbidden); got != wantForbidden {
 				t.Errorf("errors.Is(err, ErrForbidden) = %v, want %v: %v",
 					got, wantForbidden, err)
+			}
+
+			// 名乗らなければ、作成は「届いたか分からない」として記録する。
+			// 名乗り損ねは安全側、名乗りすぎは作った draft issue を記録から消す。
+			if got := errors.Is(err, port.ErrNotAccepted); got != tt.notAccepted {
+				t.Errorf("errors.Is(err, ErrNotAccepted) = %v, want %v: %v",
+					got, tt.notAccepted, err)
+			}
+		})
+	}
+}
+
+// HTTP 200 で errors が返ったとき、「受理していない」と名乗るのは data が無い
+// とき（GraphQL の request error）だけ（ADR 0056 の追記、#438）。
+//
+// GraphQL の仕様は、request error なら実行は始まらず data を返さない、field error
+// なら data を返す、と決めている。data があれば実行は始まっていて、mutation の
+// 副作用が起きていないとは言えない。
+func TestGraphQLErrorsNotAccepted(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		headers     map[string]string
+		body        string
+		notAccepted bool
+		forbidden   bool
+	}{
+		{
+			name:        "data が無い",
+			body:        `{"errors":[{"message":"Parse error on \"}\" (RCURLY)"}]}`,
+			notAccepted: true,
+		},
+		{
+			// 一次のレート制限は 200 で errors を返す。data は載らない。
+			name:        "data が無いレート制限",
+			headers:     map[string]string{"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1780000000"},
+			body:        `{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}`,
+			notAccepted: true,
+		},
+		{
+			// data が無いなら、権限の拒否でも実行は始まっていない。
+			name:        "data が無い FORBIDDEN",
+			body:        `{"errors":[{"type":"FORBIDDEN","message":"Resource not accessible"}]}`,
+			notAccepted: true,
+			forbidden:   true,
+		},
+		{
+			// data があるので field error。権限の判定が書き込みより先だとは、
+			// 文書のどこにも書かれていない。
+			name:      "data のある FORBIDDEN",
+			body:      `{"data":{"addProjectV2DraftIssue":null},"errors":[{"type":"FORBIDDEN","message":"Resource not accessible"}]}`,
+			forbidden: true,
+		},
+		{
+			// null も「data がある」。実行中のエラーで全体が null になりうる。
+			name: "data が null",
+			body: `{"data":null,"errors":[{"type":"INTERNAL","message":"Something went wrong"}]}`,
+		},
+		{
+			// 残数 0 は、この応答で最後の 1 点を使ったときにも付く。data が
+			// あるなら実行は済んでいる。
+			name:    "data があって残数 0",
+			headers: map[string]string{"x-ratelimit-remaining": "0"},
+			body:    `{"data":{"addProjectV2DraftIssue":null},"errors":[{"type":"UNPROCESSABLE","message":"Title is too long"}]}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				for k, v := range tt.headers {
+					w.Header().Set(k, v)
+				}
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := github.New(github.Config{BaseURL: srv.URL, Token: testToken})
+			if err != nil {
+				t.Fatalf("New() = %v", err)
+			}
+
+			_, err = c.CreateDraftIssue(t.Context(), "PVT_x", port.DraftIssue{Title: "t"})
+			if err == nil {
+				t.Fatal("CreateDraftIssue() = nil, want error")
+			}
+			if got := errors.Is(err, port.ErrNotAccepted); got != tt.notAccepted {
+				t.Errorf("errors.Is(err, ErrNotAccepted) = %v, want %v: %v",
+					got, tt.notAccepted, err)
+			}
+			if got := errors.Is(err, port.ErrForbidden); got != tt.forbidden {
+				t.Errorf("errors.Is(err, ErrForbidden) = %v, want %v: %v",
+					got, tt.forbidden, err)
 			}
 		})
 	}
