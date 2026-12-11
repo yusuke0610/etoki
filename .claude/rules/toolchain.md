@@ -44,6 +44,9 @@ paths:
   増えるのは `document-start` のような様式の指摘だけで、`line-length` は
   prettier の `printWidth` と食い違う。ワークフロー固有の検証（式、
   コンテキスト、`run:` の中のシェル）は actionlint の担当。
+- **`ci.yml` の job 名は、main のルールセット「Require CI」の必須の check 名。**
+  ルールセットはリポジトリの設定でコメントを書けないので、ここに置く。名前を
+  変える・job を足す・減らす手順は `CONTRIBUTING.md`「必須の check」（ADR 0133）。
 - **`.claude/settings.json` の `Bash(gh api:*)` は読み取りに限定できない。**
   許可のパターンはコマンドの前方一致なので、`gh api -X POST` も同じ許可に入る。
   `pr-review` の指摘取得とスレッド解決に要るので入れているが、**書き込みも
