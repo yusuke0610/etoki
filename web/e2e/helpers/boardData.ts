@@ -110,10 +110,12 @@ type SceneElement = {
  * - 文字（`domain.Scene.childTexts` と同じ絞り方）。frame の直接の子の文字と、
  *   直接の子の図形に `containerId` で付いたラベル。図形そのものは入れない。文字の
  *   無い図形を足しただけの保存を、文字側の変更と読まない。
- * - 文字ごとに、作成が照合する `text` と、プロンプトが読む折り返す前の文字
- *   （空でない `originalText`、改行は空白）。どちらが変わっても要約が変わる。
- * - 人がつないだ矢印（`domain.Scene.AnnotationConnections` と同じ）。結び先の名前、
- *   矢じり、ラベル。どちらの端もつながっていない矢印は入れない。
+ * - 文字ごとに、作成が照合する折り返す前の文字（空でない `originalText`）と、
+ *   プロンプトが読む形（その改行を空白にしたもの）。折り返したあとの `text` は
+ *   どちらにも入らない（ADR 0129）。
+ * - 人がつないだ矢印（`domain.Scene.AnnotationConnections` と同じ）。結び先の名前と
+ *   要素 ID、矢じり、ラベル。ID は作成が照合する `content_hash` が持つ（ADR 0129）。
+ *   どちらの端もつながっていない矢印は入れない。
  */
 function interpretationInputOf(
   elements: readonly SceneElement[],
@@ -142,12 +144,12 @@ function interpretationInputOf(
     if (!inside(target)) return { inside: false };
     const name =
       target.type === "text" ? unwrapped(target) : (labels.get(target.id) ?? "");
-    return { inside: true, name };
+    return { inside: true, id: target.id, name };
   };
 
   const texts = live
     .filter((e) => e.type === "text" && inside(e))
-    .map((e) => [e.text ?? "", promptText(e)]);
+    .map((e) => [unwrapped(e), promptText(e)]);
   const connections = live
     .filter((e) => e.type === "arrow" && children.has(e.id))
     .map((e) => ({
