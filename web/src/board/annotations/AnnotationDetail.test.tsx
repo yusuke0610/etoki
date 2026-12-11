@@ -1317,6 +1317,51 @@ describe("AnnotationDetail", () => {
       expect(screen.queryByText(/GitHub で直されています/)).toBeNull();
     });
 
+    // 書いたあとの状態の取り直しだけが失敗すると、畳み込みの控えは書く前のまま
+    // 残る。選び直した項目には、直前に書いた内容との差分を出す。
+    it("この下書きから書いた項目を選び直したら、畳み込みより書いた内容と比べる", () => {
+      const base = updating();
+      const sent: SyncItem = {
+        ...written,
+        title: "ログイン基盤の作り直し",
+        body: "今回の本文",
+        action: "updated",
+      };
+      const state = base.interpretation.states["frame-1"];
+      const run = state?.runs[0];
+      if (!state || !run) throw new Error("解釈が無い");
+      render(
+        <AnnotationDetail
+          {...base}
+          interpretation={{
+            ...base.interpretation,
+            states: {
+              "frame-1": {
+                ...state,
+                runs: [
+                  {
+                    ...run,
+                    created: [
+                      { runId: 2, createdAt: "2026-01-02T00:00:00Z", items: [sent] },
+                    ],
+                  },
+                ],
+              },
+            },
+          }}
+        />,
+      );
+
+      fireEvent.click(screen.getByLabelText("1 件目を作成する"));
+      const diff = screen
+        .getByText("前回 etoki が書いた内容 → 今回送る内容")
+        .closest("details");
+      if (!(diff instanceof HTMLElement)) throw new Error("差分が無い");
+      diff.setAttribute("open", "");
+      fireEvent(diff, new Event("toggle"));
+      expect(within(diff).queryByText("前に書いた本文")).toBeNull();
+    });
+
     it("止まったら GitHub のいまの内容を開いて見せ、上書きを選ぶまで押させない", () => {
       const onCreate = vi.fn();
       const base = updating(stopped);

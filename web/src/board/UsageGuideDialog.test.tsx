@@ -80,6 +80,7 @@ describe("UsageGuideBody", () => {
       steps.some(
         (s) =>
           s.includes("「GitHub で更新する」") &&
+          s.includes("「GitHub に作成・更新する」") &&
           s.includes("前回書いた内容との差分を項目ごとに見られます") &&
           s.includes("上書きするかを選ぶまで送りません"),
       ),
