@@ -42,8 +42,12 @@ type errorMapping struct {
 // GitHub 側の拒否で直す場所が違う。画面が打ち手を分けられるよう、ステータスと
 // 一緒に code を返す。
 //
-// 先に一致したものを採る。sentinel は互いに入れ子にならない（ユースケース層が
-// port のエラーを自分のものに写し替えて返す）ので、並び順に依存する組は無い。
+// 先に一致したものを採る。sentinel はふつう互いに入れ子にならない（ユースケース層が
+// port のエラーを自分のものに写し替えて返す）。**例外は作成の 1 件目を GitHub が
+// 断ったとき**（ADR 0056 の追記、#438）で、usecase.ErrCreationIncomplete が
+// port.ErrForbidden / port.ErrNotAuthenticated を包んだまま届く。何も作っていない
+// ので原因どおりに写す。**その 2 つを ErrCreationIncomplete より前に置く。**
+// 並びは TestCreateItems_RejectedFirstWriteCreatesNothing が固定している。
 var errorMappings = []errorMapping{
 	{usecase.ErrInvalidInput, http.StatusBadRequest, apitypes.ErrorCodeInvalidInput},
 

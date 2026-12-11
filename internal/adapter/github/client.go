@@ -173,13 +173,21 @@ func (c *Client) do(ctx context.Context, query string, vars map[string]any, out 
 	// GraphQL は HTTP 200 でもボディに errors を返す。ステータスコードだけを
 	// 見て成功と判断すると、何も作られていないのに成功として進んでしまう。
 	if len(envelope.Errors) > 0 {
+		err := fmt.Errorf("github graphql: %s", joinErrors(envelope.Errors))
 		// 権限不足は HTTP 200 のボディに載って返る。文字列のままだと呼び出し側が
 		// 「作れない相手だった」と判断できず、500 に落ちる（ADR 0017）。
 		if hasForbidden(envelope.Errors) {
-			return fmt.Errorf("%w: github graphql: %s",
-				port.ErrForbidden, joinErrors(envelope.Errors))
+			err = fmt.Errorf("%w: %w", port.ErrForbidden, err)
 		}
-		return fmt.Errorf("github graphql: %s", joinErrors(envelope.Errors))
+		// **data が無ければ実行は始まっていない**（GraphQL の request error）。
+		// 一次のレート制限もここに来る。data があれば field error で、仕様は
+		// それより前の副作用を否定しないので、FORBIDDEN でも名乗らない
+		// （ADR 0056 の追記、#438）。null も「ある」に数える。実行中のエラーで
+		// 全体が null になる形が仕様にある。
+		if len(envelope.Data) == 0 {
+			err = fmt.Errorf("%w: %w", port.ErrNotAccepted, err)
+		}
+		return err
 	}
 	if len(envelope.Data) == 0 {
 		return errors.New("github graphql: response had no data")
@@ -207,8 +215,12 @@ func statusError(resp *http.Response, raw []byte) error {
 
 	// 401 は sentinel に寄せる。文字列のままだと UI が「再ログインが要る」と
 	// 判断できない（ADR 0015）。ステータスは他と揃えて残す。
+	//
+	// 呼び出し手を特定できなければ書き込めないので、受理していないとも名乗る
+	// （ADR 0056 の追記、#438）。
 	if resp.StatusCode == http.StatusUnauthorized {
-		return fmt.Errorf("%w: github api: %d: %s", port.ErrNotAuthenticated, resp.StatusCode, detail)
+		return fmt.Errorf("%w: %w: github api: %d: %s",
+			port.ErrNotAuthenticated, port.ErrNotAccepted, resp.StatusCode, detail)
 	}
 
 	// **レート制限の判定を 403 より先に置く。** GitHub はレート制限も 403 で
@@ -217,13 +229,23 @@ func statusError(resp *http.Response, raw []byte) error {
 	//
 	// 二次レート制限は残数を減らさず、retry-after だけを付けて 403 を返す。
 	// 残数しか見ていないと、これが権限不足に化ける。
+	//
+	// **受理していないと名乗るのは 403 と 429 だけ。** GitHub の文書がレート制限に
+	// 挙げるステータスで、待ってから送り直せと指示している。5xx に retry-after が
+	// 付いても、受け付けたうえで落ちたのかは分からない（ADR 0056 の追記、#438）。
+	var err error
 	if after := resp.Header.Get("retry-after"); after != "" {
-		return fmt.Errorf("github api: %d: %s (rate limited, retry-after: %s)",
+		err = fmt.Errorf("github api: %d: %s (rate limited, retry-after: %s)",
 			resp.StatusCode, detail, after)
-	}
-	if remaining := resp.Header.Get("x-ratelimit-remaining"); remaining == "0" {
-		return fmt.Errorf("github api: %d: %s (rate limit resets at %s)",
+	} else if remaining := resp.Header.Get("x-ratelimit-remaining"); remaining == "0" {
+		err = fmt.Errorf("github api: %d: %s (rate limit resets at %s)",
 			resp.StatusCode, detail, resp.Header.Get("x-ratelimit-reset"))
+	}
+	if err != nil {
+		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+			return fmt.Errorf("%w: %w", port.ErrNotAccepted, err)
+		}
+		return err
 	}
 
 	// 403 も 401 と同じく sentinel に寄せる。ただし分けておく。ログインし直しても
