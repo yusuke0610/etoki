@@ -290,8 +290,12 @@ describe("useCreation", () => {
 
     await act(() => hook.result.current.creation.create("a1", 3, interpretation));
 
+    // 失敗の状態と、etoki の内部エラーという案内が残ること自体も見る。否定だけ
+    // では、状態を更新せずに終わる実装も通す。
     const state = hook.result.current.creation.states.a1;
+    expect(state?.status).toBe("error");
     const message = state?.status === "error" ? state.failure.message : "";
+    expect(message).toContain("etoki の内部でエラーが起きました。");
     expect(message).not.toContain("作られているかもしれません");
     expect(refreshAnnotations).not.toHaveBeenCalled();
   });
