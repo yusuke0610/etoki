@@ -65,4 +65,16 @@ describe("diffLines", () => {
     expect(lines.filter((l) => l.kind === "removed")).toHaveLength(30_000);
     expect(lines.filter((l) => l.kind === "added")).toHaveLength(30_000);
   });
+
+  // 突き合わせたあとに残った行は、行数がどれだけ多くても全部返す。関数の引数に
+  // 展開すると、エンジンの引数の上限（Node でおよそ 12 万）で RangeError になる。
+  // 本文の欄は画面では長さを止めないので、保存の上限より前にここへ届く。
+  it("突き合わせのあとに残った行が多くても、止まらずに全部返す", () => {
+    const rest = Array.from({ length: 200_000 }, (_, i) => `z${i}`);
+    const lines = diffLines("x", ["y", "x", ...rest].join("\n"));
+
+    expect(lines.slice(0, 2)).toEqual([added("y"), same("x")]);
+    expect(lines).toHaveLength(200_002);
+    expect(lines.at(-1)).toEqual(added("z199999"));
+  });
 });

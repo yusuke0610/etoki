@@ -194,6 +194,12 @@ type draftContent struct {
 func (c *Client) draftIssueContent(ctx context.Context, itemID string) (draftContent, error) {
 	var resp itemContentResponse
 	if err := c.do(ctx, queryItemContent, map[string]any{"itemId": itemID}, &resp); err != nil {
+		// 消された item を引くと、`node: null` に NOT_FOUND が添えて返る。
+		// エラーのままにすると「読めなかった」の 502 に落ち、消えたことと
+		// 項目ごとの出口が届かない（#434）。
+		if errors.Is(err, errNotFound) {
+			return draftContent{}, fmt.Errorf("github: item %s is not a draft issue (not found): %w: %w", itemID, port.ErrDraftGone, err)
+		}
 		return draftContent{}, err
 	}
 

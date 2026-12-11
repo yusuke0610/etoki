@@ -1061,6 +1061,43 @@ describe("draft issue でなくなっていた更新先（#434）", () => {
     expect(blockingReasons(setUpdatesPrevious(draft, "n1", false), "")).toEqual([reason]);
   });
 
+  // この下書きから送った項目は更新にしか送れない（`setUpdatesPrevious` が受け付け
+  // ない）。選べない出口を案内すると、帯の言うとおりにできない。
+  describe("この下書きから送った項目", () => {
+    function sentThenReselected(): Draft {
+      let draft = setUpdatesPrevious(updating(), "n1", false);
+      draft = markCreated(draft, [
+        {
+          localId: "n1",
+          itemId: "PVTI_new",
+          kind: "issue",
+          title: "t",
+          body: "",
+          action: "created",
+          confirmed: true,
+        },
+      ]);
+      return toggleItem(draft, "n1");
+    }
+    const sentGone = { itemId: "PVTI_new", reason: "deleted" } as const;
+
+    it("それだけが止まったなら、選択を外すことだけを案内する", () => {
+      const draft = markUnavailable(toggleItem(sentThenReselected(), "n2"), [sentGone]);
+
+      expect(blockingReasons(draft, "")).toEqual([
+        "GitHub で issue に変換されたか消された項目があります。選択を外してください。",
+      ]);
+    });
+
+    it("切り替えられる項目と並んだら、切り替えは切り替えられる項目にだけ案内する", () => {
+      const draft = markUnavailable(sentThenReselected(), [sentGone, deleted]);
+
+      expect(blockingReasons(draft, "")).toEqual([
+        "GitHub で issue に変換されたか消された項目があります。選択を外すか、切り替えられる項目は「新しく作る」に切り替えてください。",
+      ]);
+    });
+  });
+
   // 新しく作るに倒したら、変換された issue へは何も送らない。
   it("新しく作るに倒した項目は、更新先を送らない", () => {
     const draft = setUpdatesPrevious(
