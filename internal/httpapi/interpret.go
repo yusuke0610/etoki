@@ -75,10 +75,11 @@ func (h *handlers) discardInterpretationJob(c *gin.Context) {
 // 結果は載せない（一覧）。
 func (h *handlers) toInterpretationJobResponse(job usecase.InterpretationJob, withResult bool) apitypes.InterpretationJob {
 	out := apitypes.InterpretationJob{
-		ID:           job.ID,
-		AnnotationID: job.Input.AnnotationID,
-		Status:       apitypes.InterpretationJobStatus(job.Status),
-		StartedAt:    job.StartedAt,
+		ID:                  job.ID,
+		AnnotationID:        job.Input.AnnotationID,
+		InterpretationInput: job.Input.InterpretationInput,
+		Status:              apitypes.InterpretationJobStatus(job.Status),
+		StartedAt:           job.StartedAt,
 	}
 
 	if withResult && job.Result != nil {

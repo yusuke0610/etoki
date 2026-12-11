@@ -20,6 +20,10 @@ type AnnotationState struct {
 	// 判定に使うのはハッシュと実行時刻だけ。**中身を見せるのに使わない。**
 	// 何が GitHub に在るかは Items が持つ。
 	LatestRun *port.SyncRun
+	// InterpretationInput は、いまの保存済みシーンで解釈が読む入力の要約
+	// （interpretationInput）。画面は保存のあと、引いた解釈が読んだ値と比べ、
+	// 変わっていない注釈の解釈を残す（ADR 0123）。
+	InterpretationInput string
 	// Items はこの注釈が GitHub に在らしめているもの（ADR 0026）。
 	//
 	// **最新 run の Items ではなく、run 履歴を畳んだもの。** 最新 run だけを
@@ -169,11 +173,12 @@ func (s *AnnotationService) ListStates(
 		id := j.annotation.ID
 		inScene[id] = struct{}{}
 		states = append(states, AnnotationState{
-			Annotation:  j.annotation,
-			State:       j.state,
-			LatestRun:   j.latestRun,
-			Items:       itemsByAnnotation[id],
-			Unconfirmed: unconfirmedByAnnotation[id],
+			Annotation:          j.annotation,
+			State:               j.state,
+			InterpretationInput: interpretationInput(scene, j.annotation),
+			LatestRun:           j.latestRun,
+			Items:               itemsByAnnotation[id],
+			Unconfirmed:         unconfirmedByAnnotation[id],
 		})
 	}
 

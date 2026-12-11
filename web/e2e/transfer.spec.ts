@@ -164,10 +164,11 @@ function storedForm(content: string): { scene: string; files: Record<string, str
 function uncreatedMock(): ApiMock {
   const mock = baseMock();
   mock.annotations[BOARD_ID] = annotations().map(
-    ({ id, name, granularity, kind }): AnnotationStatus => ({
+    ({ id, name, granularity, kind, interpretationInput }): AnnotationStatus => ({
       id,
       name,
       granularity,
+      interpretationInput,
       kind,
       state: "uncreated",
     }),

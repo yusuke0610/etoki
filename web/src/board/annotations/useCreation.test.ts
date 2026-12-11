@@ -180,7 +180,7 @@ describe("useCreation", () => {
     act(() => {
       creating = hook.result.current.creation.create("a1", 3, interpretation);
     });
-    act(() => hook.result.current.creation.discardAll());
+    act(() => hook.result.current.creation.keepOnly(new Set()));
 
     await act(async () => {
       pending.resolve(created);
@@ -199,7 +199,7 @@ describe("useCreation", () => {
     act(() => {
       creating = hook.result.current.creation.create("a1", 3, interpretation);
     });
-    act(() => hook.result.current.creation.discardAll());
+    act(() => hook.result.current.creation.keepOnly(new Set()));
     expect(hook.result.current.creation.states).toEqual({});
 
     await act(async () => {
@@ -209,6 +209,58 @@ describe("useCreation", () => {
     expect(hook.result.current.creation.states).toEqual({});
     expect(recordCreated).not.toHaveBeenCalled();
     expect(discardRuns).not.toHaveBeenCalled();
+  });
+
+  // 保存のあと、入力が変わっていない注釈の作成の結果は残す（ADR 0123）。結果は
+  // 解釈から作ったもので、その解釈が残るなら結果も読める。
+  it("保存のあと、残すと言われた注釈の結果だけを残す", async () => {
+    vi.spyOn(boardsApi, "createItems").mockResolvedValue(created);
+    const { hook } = setup();
+    await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+    await act(() => hook.result.current.creation.create("a2", 4, interpretation));
+
+    act(() => hook.result.current.creation.keepOnly(new Set(["a1"])));
+
+    expect(hook.result.current.creation.states).toEqual({
+      a1: { status: "done", run: created },
+    });
+  });
+
+  // 失敗の知らせは残さない（`web/src/board/annotations/CLAUDE.md`）。保存の前の
+  // 作成の失敗で、残すと保存のあとも作成に失敗したままに見える。
+  it("保存のあと、残すと言われた注釈でも、作成の失敗は残さない", async () => {
+    vi.spyOn(boardsApi, "createItems").mockRejectedValue(
+      new ApiError(502, "test_unknown", "boom"),
+    );
+    const { hook } = setup();
+    await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+    expect(hook.result.current.creation.states.a1?.status).toBe("error");
+
+    act(() => hook.result.current.creation.keepOnly(new Set(["a1"])));
+
+    expect(hook.result.current.creation.states).toEqual({});
+  });
+
+  it("残す注釈で走っている作成の結果は、遅れて届いても受け取る", async () => {
+    const pending = deferred<CreatedRun>();
+    vi.spyOn(boardsApi, "createItems").mockReturnValue(pending.promise);
+    const { hook, recordCreated } = setup();
+
+    let creating!: Promise<void>;
+    act(() => {
+      creating = hook.result.current.creation.create("a1", 3, interpretation);
+    });
+    act(() => hook.result.current.creation.keepOnly(new Set(["a1"])));
+
+    await act(async () => {
+      pending.resolve(created);
+      await creating;
+    });
+    expect(hook.result.current.creation.states.a1).toEqual({
+      status: "done",
+      run: created,
+    });
+    expect(recordCreated).toHaveBeenCalledWith("a1", 3, [item]);
   });
 
   it.each(["saving", "importing"] as const)("%s の最中は API を呼ばない", async (op) => {
