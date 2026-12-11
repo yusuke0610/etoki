@@ -57,7 +57,7 @@ func TestCreate_ParentItemIDKeepsTheEpic(t *testing.T) {
 	gh, mappings := seedParentEpic(t)
 	svc := newCreationService(t, gh, mappings)
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), underEpic("PVTI_epic"), nil)
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), underEpic("PVTI_epic"), nil)
 	if err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
@@ -90,7 +90,7 @@ func TestCreate_ParentItemIDUsesTheCurrentTitle(t *testing.T) {
 	gh.putDraft("PVTI_epic", port.DraftIssue{Title: "決済フローの作り直し（GitHub で直した）"})
 	svc := newCreationService(t, gh, mappings)
 
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), underEpic("PVTI_epic"), nil); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), underEpic("PVTI_epic"), nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 	if got := parentTexts(gh); !slices.Equal(got, []string{"決済フローの作り直し（GitHub で直した）"}) {
@@ -117,7 +117,7 @@ func TestCreate_ParentItemIDMustBeAnEpicOfThisAnnotation(t *testing.T) {
 			gh.putDraft("PVTI_other", port.DraftIssue{Title: "別の注釈の epic"})
 			svc := newCreationService(t, gh, mappings)
 
-			run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), underEpic(itemID), nil)
+			run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), underEpic(itemID), nil)
 			if !errors.Is(err, usecase.ErrPreviousItemUnknown) {
 				t.Fatalf("Create() = %v, want ErrPreviousItemUnknown", err)
 			}
@@ -155,7 +155,7 @@ func TestCreate_StopsWhenTheParentIsNoLongerADraft(t *testing.T) {
 			change(gh)
 			svc := newCreationService(t, gh, mappings)
 
-			run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), underEpic("PVTI_epic"), nil)
+			run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), underEpic("PVTI_epic"), nil)
 			if !errors.Is(err, usecase.ErrParentUnavailable) {
 				t.Fatalf("Create() = %v, want ErrParentUnavailable", err)
 			}
@@ -184,7 +184,7 @@ func TestCreate_StopsWhenTheParentCannotBeRead(t *testing.T) {
 	gh.readErr = errors.New("github: connection reset by peer")
 	svc := newCreationService(t, gh, mappings)
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), underEpic("PVTI_epic"), nil)
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), underEpic("PVTI_epic"), nil)
 	if !errors.Is(err, usecase.ErrDraftUnreadable) {
 		t.Fatalf("Create() = %v, want ErrDraftUnreadable", err)
 	}
@@ -221,7 +221,7 @@ func TestCreate_RejectsInvalidParentItemID(t *testing.T) {
 			gh, mappings := seedParentEpic(t)
 			svc := newCreationService(t, gh, mappings)
 
-			_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil)
+			_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), in, nil)
 			if !errors.Is(err, usecase.ErrInvalidInput) {
 				t.Fatalf("Create() = %v, want ErrInvalidInput", err)
 			}
@@ -245,7 +245,7 @@ func TestCreate_ReadsEachParentOnce(t *testing.T) {
 		{LocalID: "i8", Kind: domain.KindIssue, Title: "返金導線の整理", ParentItemID: &epic},
 		{LocalID: "i9", Kind: domain.KindIssue, Title: "領収書の再発行", ParentItemID: &epic},
 	}}
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), in, nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 	if !slices.Equal(gh.reads, []string{"PVTI_epic"}) {
@@ -271,7 +271,7 @@ func TestCreate_MixesNewAndExistingParents(t *testing.T) {
 		{LocalID: "e2", Kind: domain.KindEpic, Title: "請求書の見直し"},
 		{LocalID: "i9", Kind: domain.KindIssue, Title: "請求書の PDF", ParentLocalID: &newEpic},
 	}}
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), in, nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 	if got := parentTexts(gh); !slices.Equal(got, []string{"決済フローの見直し", "請求書の見直し"}) {

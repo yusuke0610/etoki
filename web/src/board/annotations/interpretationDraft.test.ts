@@ -1466,7 +1466,10 @@ describe("GitHub にある epic を親にする", () => {
   // W1. 作れた epic の子だけが残った。epic は送らず、子は作った epic を itemId で
   // 指す。押す前には「作成済みの epic の子として作られる」と言い、親なしとは言わない。
   it("作れた epic の子は、epic を送らずにその epic を指して送る", () => {
-    const draft = markCreated(createDraft(sample()), [created("e1", "PVTI_e1")]);
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
 
     expect(sentIds(draft)).toEqual(["i1", "i2", "i3"]);
     expect(sentItem(draft, "i1")).toMatchObject({ parentItemId: "PVTI_e1" });
@@ -1480,7 +1483,10 @@ describe("GitHub にある epic を親にする", () => {
   // W1 と粒度。epic を選ばずに子だけ送っても、GitHub にある epic の下に作るので
   // 粒度 epic で止めない（サーバーの粒度の検査と同じ）。
   it("粒度 epic でも、作れた epic の子だけを送れる", () => {
-    const draft = markCreated(createDraft(sample()), [created("e1", "PVTI_e1")]);
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
     expect(blockingReasons(draft, "epic")).toEqual([]);
 
     // 親の無い issue だけなら、これまでどおり止める。
@@ -1492,7 +1498,10 @@ describe("GitHub にある epic を親にする", () => {
 
   // W2. 作れた epic を選び直したら、これまでどおり書き換えと一緒に localId で送る。
   it("作れた epic を選び直したら、localId で指す", () => {
-    let draft = markCreated(createDraft(sample()), [created("e1", "PVTI_e1")]);
+    let draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
     draft = toggleItem(draft, "e1");
 
     expect(sentItem(draft, "i1")).toMatchObject({ parentLocalId: "e1" });
@@ -1546,9 +1555,10 @@ describe("GitHub にある epic を親にする", () => {
 
   // W6. 届いたか分からない epic は ID が無いので指せない。親なしのまま。
   it("届いたか分からない epic の子は、親なしと出す", () => {
-    const draft = markCreated(createDraft(sample()), [
-      { ...created("e1", ""), confirmed: false },
-    ]);
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([{ ...created("e1", ""), confirmed: false }]),
+    );
 
     expect(orphanedLocalIds(draft)).toEqual(new Set(["i1", "i2"]));
     expect(sentItem(draft, "i1")).not.toHaveProperty("parentItemId");
@@ -1558,7 +1568,10 @@ describe("GitHub にある epic を親にする", () => {
   // 候補は GitHub にある epic だけ。この下書きから作った epic は下書きの epic として
   // 出ているので重ねない。
   it("候補は GitHub にある epic で、この下書きから作ったものは除く", () => {
-    const draft = markCreated(createDraft(sample()), [created("e1", "PVTI_e9")]);
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e9")]),
+    );
     expect(
       githubParentCandidates(createDraft(sample()), previous).map((it) => it.itemId),
     ).toEqual(["PVTI_e9"]);

@@ -1403,14 +1403,17 @@ func TestCreateItems_ParentItemIDPointsAtAnEpicOnGitHub(t *testing.T) {
 	saveAnnotatedScene(t, r, id)
 	hash := currentHash(t, r, id)
 
-	if rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash)); rec.Code != http.StatusCreated {
-		t.Fatalf("1 回目の作成: %d %s", rec.Code, rec.Body)
+	first := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", first.Code, first.Body)
 	}
 	gh.putDraft("PVTI_a", port.DraftIssue{Title: "決済フローの見直し（GitHub で直した）"})
 
 	body := map[string]any{
 		"summary":     "子を足す",
 		"contentHash": hash,
+		// 子を足すのは 1 回目の run を前提にする（ADR 0122）。
+		"baseRunId": decode[map[string]any](t, first)["runId"],
 		"items": []map[string]any{
 			{"localId": "i9", "kind": "issue", "title": "返金導線の整理", "parentItemId": "PVTI_a"},
 		},
@@ -1440,8 +1443,9 @@ func TestCreateItems_ParentUnavailable(t *testing.T) {
 	saveAnnotatedScene(t, r, id)
 	hash := currentHash(t, r, id)
 
-	if rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash)); rec.Code != http.StatusCreated {
-		t.Fatalf("1 回目の作成: %d %s", rec.Code, rec.Body)
+	first := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", first.Code, first.Body)
 	}
 	gh.converted = map[string]bool{"PVTI_a": true}
 	seq := gh.seq
@@ -1449,6 +1453,8 @@ func TestCreateItems_ParentUnavailable(t *testing.T) {
 	body := map[string]any{
 		"summary":     "子を足す",
 		"contentHash": hash,
+		// 子を足すのは 1 回目の run を前提にする（ADR 0122）。
+		"baseRunId": decode[map[string]any](t, first)["runId"],
 		"items": []map[string]any{
 			{"localId": "i9", "kind": "issue", "title": "返金導線の整理", "parentItemId": "PVTI_a"},
 		},
