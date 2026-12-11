@@ -1019,7 +1019,7 @@ describe("AnnotationDetail", () => {
                   basis: { input: "input-frame-1" },
                   granularity: "" as const,
                   result,
-                  created: creation?.status === "done" ? [items] : undefined,
+                  created: creation?.status === "done" ? [creation.run] : undefined,
                 },
               ],
               selectedId: 1,

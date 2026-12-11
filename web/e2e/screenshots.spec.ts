@@ -706,6 +706,58 @@ test.describe("スクリーンショット", () => {
     await shot(page, "57-project-field-missing");
   });
 
+  // 解釈のあとに、別のタブや届かなかった応答で作成が記録されていた（ADR 0122）。
+  // ボードは変わっていないので、ハッシュの食い違いとは違う文で、先に GitHub に
+  // あるものを確かめさせる。
+  test("絵解きのあとに作成が記録されていて止まった状態を撮る", async ({ page }) => {
+    const mock = baseMock();
+    mock.createItems = {
+      status: 409,
+      body: {
+        code: "creation_conflict",
+        error:
+          "etoki: another creation was recorded after interpretation: interpret again before creating draft issues",
+      },
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+
+    const alert = detail.getByRole("alert");
+    await alert.waitFor();
+    await alert.scrollIntoViewIfNeeded();
+    await shot(page, "91-creation-conflict");
+  });
+
+  // 作成の応答が届かなかった（ADR 0122）。作られていないとは言わない。
+  test("作成の応答が届かなかった状態を撮る", async ({ page }) => {
+    await openBoardWithMock(page, baseMock());
+    // 応答を返さずに切る。あとから張ったルートが先に当たる。
+    await page.route(
+      (url) => /^\/api\/boards\/[^/]+\/annotations\/[^/]+\/items$/.test(url.pathname),
+      async (route) => {
+        if (route.request().method() !== "POST") {
+          await route.fallback();
+          return;
+        }
+        await route.abort("connectionreset");
+      },
+    );
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+
+    const alert = detail.getByRole("alert");
+    await alert.waitFor();
+    await alert.scrollIntoViewIfNeeded();
+    await shot(page, "92-creation-no-response");
+  });
+
   // 使い方（ADR 0094）。心得が手順より先に見えていることを撮る。
   test("使い方を撮る", async ({ page }) => {
     await openBoardWithMock(page, baseMock());

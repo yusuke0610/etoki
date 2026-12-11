@@ -44,7 +44,8 @@ func (h *handlers) createItems(c *gin.Context) {
 	}
 
 	run, err := h.creations.Create(
-		c.Request.Context(), c.Param("id"), c.Param("annotationId"), req.ContentHash, toInterpretation(req))
+		c.Request.Context(), c.Param("id"), c.Param("annotationId"), req.ContentHash, req.BaseRunID,
+		toInterpretation(req))
 
 	// 途中まで作れた場合は run が返る。エラーだけ返すと、開発者は何も作られて
 	// いないと誤解して再実行し、重複を増やす（ADR 0009）。

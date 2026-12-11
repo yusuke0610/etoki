@@ -90,6 +90,10 @@ var errorMappings = []errorMapping{
 	// 指した item をこのボードの記録がすでに指している（ADR 0126）。入力の形は
 	// 正しく、いまの記録と噛み合わない。打ち手は別の item を探すこと。
 	{usecase.ErrItemAlreadyRecorded, http.StatusConflict, apitypes.ErrorCodeItemAlreadyRecorded},
+	// 解釈のあとに作成が記録された（ADR 0122）。打ち手は上の 2 つと同じく絵解き
+	// 直しだが、**content_hash_mismatch に畳まない。** ボードは変わっておらず、
+	// 「GitHub にあるものを確かめる」が先に要る。
+	{usecase.ErrCreationConflict, http.StatusConflict, apitypes.ErrorCodeCreationConflict},
 
 	// 既定の上限を超える本文。**scene_too_large に畳まない。** あちらは「貼った
 	// 画像を減らす」、こちらは「送っているものがそもそも想定外」で、画面が
