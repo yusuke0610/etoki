@@ -93,7 +93,9 @@ function diffMiddle(a: string[], b: string[]): DiffLine[] {
       j++;
     }
   }
-  out.push(...a.slice(i).map((text): DiffLine => ({ kind: "removed", text })));
-  out.push(...b.slice(j).map((text): DiffLine => ({ kind: "added", text })));
+  // **残りは 1 行ずつ足す。** `push(...rest)` と引数に展開すると、行数がエンジンの
+  // 引数の上限を超えたところで RangeError になる。
+  for (; i < a.length; i++) out.push({ kind: "removed", text: a[i] ?? "" });
+  for (; j < b.length; j++) out.push({ kind: "added", text: b[j] ?? "" });
   return out;
 }
