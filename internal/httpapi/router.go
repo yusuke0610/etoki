@@ -77,7 +77,8 @@ type Deps struct {
 	// 読めない値を、ここでは黙って外す（normalizeOrigin）。起動を止めるのは
 	// 組み立て口で、同じ ParseOrigin を先に通している。
 	AllowedOrigins []string
-	// SetupHints は「設定されていない」ときに本文へ添える案内。空でもよい。
+	// SetupHints は「設定されていない」ときと、LLM の 1 回の呼び出しが時間切れに
+	// なったとき（ADR 0127）に本文へ添える案内。空でもよい。
 	//
 	// 何という環境変数で設定するかを知っているのは配線（cmd/etoki）だけ。
 	// httpapi が名前を書くと置き場所が 2 つになり、配線で名前を変えた日に
@@ -89,6 +90,10 @@ type Deps struct {
 type SetupHints struct {
 	// LLM は解釈と図のドラフト生成（llm_not_configured）。
 	LLM string
+	// LLMCallTimeout は 1 回の呼び出しを待つ上限に当たったとき（llm_timed_out、
+	// #444）。上限を延ばす設定を案内する。**設定されていないことの案内ではない**
+	// が、名前を知っているのが配線だけなのは同じなので、ここで受ける。
+	LLMCallTimeout string
 	// GitHub は作成と作成先の候補（github_not_configured）。
 	GitHub string
 	// Auth はログインと MCP の許可（auth / mcp_connections_not_configured）。

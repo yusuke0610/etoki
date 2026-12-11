@@ -41,12 +41,14 @@ export type Creation = {
     interpretation: Interpretation,
   ) => Promise<void>;
   /**
-   * 作成の結果と、走っている作成の応答をすべて捨てる。
+   * `kept` に無い注釈の作成の結果と、走っている作成の応答を捨てる。
    *
-   * 呼ぶのは保存だけ。**何を捨てるかの一覧は `BoardPage` の 1 箇所にある**（#146）。
+   * 呼ぶのは保存だけで、`kept` は解釈を何も捨てなかった注釈（ADR 0123）。作成の
+   * 結果はそれを作った解釈と一緒に読むので、解釈を捨てた注釈では残さない。
+   * **何を捨てるかの一覧は `BoardPage` の 1 箇所にある**（#146）。
    * 捨てるのは画面の結果だけで、GitHub への作成は止まらない（止められない）。
    */
-  discardAll: () => void;
+  keepOnly: (kept: ReadonlySet<string>) => void;
 };
 
 /** 解釈結果から draft issue を作る（#146 で `BoardPage` から切り出し）。 */
@@ -146,10 +148,23 @@ export function useCreation({
     ],
   );
 
-  const discardAll = useCallback(() => {
-    generations.invalidateAll();
-    setStates({});
-  }, [generations]);
+  const keepOnly = useCallback(
+    (kept: ReadonlySet<string>) => {
+      setStates((prev) => {
+        const next: Record<string, CreationState> = {};
+        for (const [id, state] of Object.entries(prev)) {
+          // **失敗の知らせは残さない**（`CLAUDE.md`）。保存の前の作成の失敗で、
+          // いまの絵についての知らせかどうかが分からない（解釈の失敗と同じ扱い）。
+          if (kept.has(id) && state.status !== "error") next[id] = state;
+        }
+        return next;
+      });
+      // 走っている作成の応答も、残さない注釈のぶんは受け取らない。**作成と保存は
+      // 排他**なので、ふつうはここで走っているものは無い。
+      generations.invalidateExcept(kept);
+    },
+    [generations],
+  );
 
-  return useMemo(() => ({ states, create, discardAll }), [states, create, discardAll]);
+  return useMemo(() => ({ states, create, keepOnly }), [states, create, keepOnly]);
 }

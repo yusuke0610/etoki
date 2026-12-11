@@ -81,6 +81,16 @@ DB_PATH ?= etoki.db
 ETOKI_ADDR ?= 127.0.0.1:8080
 FAKE_ADDR ?= 127.0.0.1:8090
 
+# make measure-llm で本物の LLM に絵解きさせる組と、etoki を立てる先（#505）。
+# 既定は既定のモデルの見直しで比べる 2 つのモデルと 2 つの effort。default は
+# effort を送らない（モデルの既定）。手元の try-fake や make dev と並べて回せるよう、
+# 立てる先は分けてある。
+MEASURE_MODELS ?= claude-opus-5 claude-opus-5-5
+MEASURE_EFFORTS ?= medium high
+MEASURE_REPEAT ?= 2
+MEASURE_ADDR ?= 127.0.0.1:8095
+MEASURE_DIR ?= $(WEB_DIR)/e2e-output/measure/$(shell date +%Y%m%d-%H%M%S)
+
 # 版。ビルドのたびにバイナリへ埋める（internal/version、ADR 0109）。
 #
 # **git に訊く。** Go が VCS から埋める値は、作業ツリー（.claude/worktrees/）の
@@ -103,7 +113,7 @@ ENV_FILE := .env
 LOAD_ENV := set -a; [ -f $(ENV_FILE) ] && . ./$(ENV_FILE); set +a;
 
 .PHONY: help setup dev dev-api dev-web build build-api build-web build-fakeupstream start \
-        try-fake fake-stack dist image image-check \
+        try-fake fake-stack measure-llm dist image image-check \
         test test-go test-web test-scripts test-e2e test-e2e-stack lint lint-go lint-web lint-docs lint-fmt \
         lint-nix lint-actions lint-sh fmt \
         codegen codegen-go codegen-web migrate token-report mutate clean reset-db vulncheck
@@ -164,6 +174,15 @@ fake-stack:
 	@BIN_DIR="$(BIN_DIR)" WEB_DIST="$(WEB_DIR)/dist" \
 		ETOKI_ADDR="$(ETOKI_ADDR)" FAKE_ADDR="$(FAKE_ADDR)" \
 		scripts/fake-stack.sh
+
+measure-llm: build ## 本物の LLM に 4 枚のボードを絵解かせ、組ごとの結果を控える（課金される。MEASURE_MODELS / MEASURE_EFFORTS / MEASURE_REPEAT で組を変える）
+	@# 鍵は .env か環境変数の ETOKI_LLM_API_KEY から。手順は scripts/measure-llm.sh、
+	@# 絵解く手順とボードは web/e2e-measure/。テストではないので test にも CI にも
+	@# 入れない。
+	@$(LOAD_ENV) BIN_DIR="$(BIN_DIR)" WEB_DIST="$(WEB_DIR)/dist" WEB_DIR="$(WEB_DIR)" \
+		ETOKI_ADDR="$(MEASURE_ADDR)" OUT_DIR="$(MEASURE_DIR)" \
+		MODELS="$(MEASURE_MODELS)" EFFORTS="$(MEASURE_EFFORTS)" REPEAT="$(MEASURE_REPEAT)" \
+		scripts/measure-llm.sh
 
 build-fakeupstream:
 	go build -o $(BIN_DIR)/etoki-fakeupstream ./cmd/etoki-fakeupstream

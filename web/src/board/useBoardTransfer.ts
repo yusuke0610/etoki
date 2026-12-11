@@ -150,7 +150,7 @@ export function useBoardTransfer({
    *
    * **引いた解釈は捨てない。** これはキャンバスの編集であって保存ではない。
    * 捨てるのは保存したときだけ。取り込んだ時点で未保存になるので、次の絵解きが
-   * 保存を挟み、そこで捨てる（ADR 0077）。
+   * 保存を挟み、そこで入力が変わった絵のものを捨てる（ADR 0077 / 0123）。
    */
   const importScene = useCallback(
     async (file: File) => {

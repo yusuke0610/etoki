@@ -97,6 +97,7 @@ test.describe("スクリーンショット", () => {
         id: "frame-uncreated",
         name: "ログイン",
         granularity: "",
+        interpretationInput: "input-frame-uncreated",
         state: "created",
         lastSyncedAt: "2026-08-05T10:00:00Z",
       },
@@ -225,6 +226,30 @@ test.describe("スクリーンショット", () => {
     await shot(page, "18-creation-blocked");
   });
 
+  // 項目を足し、親の epic を付け替えた下書き（#436）。足した epic の下に足した
+  // issue が入り、親を外した issue が親なしのまとまりへ移ったことを見る。
+  test("項目を足して親を付け替えた下書きを撮る", async ({ page }) => {
+    await openBoardWithMock(page, baseMock());
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+
+    await detail.getByRole("button", { name: "項目を足す" }).click();
+    await detail.getByLabel("4 件目のタイトル").fill("通知");
+    await detail.getByLabel("4 件目の種別").selectOption("epic");
+    await detail.getByRole("button", { name: "項目を足す" }).click();
+    await detail.getByLabel("5 件目のタイトル").fill("ログインを知らせる");
+    await detail
+      .getByLabel("5 件目の親の epic")
+      .selectOption({ label: "通知（4 件目）" });
+    await detail.getByLabel("3 件目の親の epic").selectOption({ label: "なし" });
+    await detail.getByText("作るもの（5 件を選択中）").waitFor();
+    // 親を外した issue は末尾の「epic に属さない issue」へ移る。そこまで見せる。
+    await detail.getByRole("button", { name: "項目を足す" }).scrollIntoViewIfNeeded();
+    await shot(page, "71-draft-added-and-reparented");
+  });
+
   // 作るものは無い、という答え（ADR 0103）。作成の口の代わりに読みを言う。
   test("作るものは無いという答えを撮る", async ({ page }) => {
     const mock = baseMock();
@@ -243,6 +268,29 @@ test.describe("スクリーンショット", () => {
     await interpret(card);
     await detail.getByText(/作るものは無い、と読みました/).waitFor();
     await shot(page, "63-nothing-to-create");
+  });
+
+  // 1 回の呼び出しを待つ上限に当たった時間切れ（#444）。鍵ではなく待つ上限を
+  // 延ばすよう言い、設定の名前は畳んだ詳細に置く。詳細を開いて撮る。
+  test("時間切れの案内を撮る", async ({ page }) => {
+    const mock = baseMock();
+    // 時間切れは始めたジョブの失敗で届く（202 のあとの `failed`）。始める時点の
+    // 504 にすると、失敗したジョブの code と詳細を画面へ渡す経路を通らない。
+    mock.interpretJobError = {
+      code: "llm_timed_out",
+      error:
+        "etoki: llm call timed out (attempt 1): no response within 5m0s (the limit for one call): " +
+        "call messages api: context deadline exceeded: set ETOKI_LLM_TIMEOUT to wait longer for one call",
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByText("待ちきれませんでした", { exact: false }).waitFor();
+    await detail.getByText("詳細", { exact: true }).click();
+    await detail.getByText("ETOKI_LLM_TIMEOUT", { exact: false }).waitFor();
+    await shot(page, "91-llm-timed-out");
   });
 
   // 複数フレームのとき、パネルの項目とキャンバスのフレームが対応して見える
@@ -264,6 +312,24 @@ test.describe("スクリーンショット", () => {
     await openBoardWithMock(page, mixedFramesMock());
     await page.locator(".annotation-overlay-frame").first().waitFor();
     await shot(page, "20-annotation-marks");
+  });
+
+  // 絵にしたばかりの絵は、保存するまで一覧に出ない。数と並ぶ条件を出し、印の札は
+  // 番号なしの「絵」になる（#517）。
+  test("絵にしたばかりの絵の案内を撮る", async ({ page }) => {
+    await openBoardWithMock(page, mixedFramesMock());
+    await page
+      .locator(".excalidraw canvas")
+      .last()
+      .click({ position: { x: 640, y: 120 } });
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.getByRole("button", { name: /^メモ\s*を絵にする$/ }).click();
+    await page.getByText(/保存していない絵が/).waitFor();
+    await page
+      .locator(".excalidraw canvas")
+      .last()
+      .click({ position: { x: 640, y: 120 } });
+    await shot(page, "67-unsaved-annotation");
   });
 
   // 未保存でも絵解ける。押すと保存してから読むことを、押す前に案内する（#247）。
@@ -1430,6 +1496,19 @@ test.describe("幅ごとのスクリーンショット", () => {
     test("ボードを撮る", async ({ page }) => {
       await openBoardWithMock(page, baseMock());
       await shot(page, "49-phone-landscape-board");
+    });
+
+    // 横向きでは見出しも本文と一緒に流れ、下の帯だけが下端に残る（#517）。
+    test("流した詳細を撮る", async ({ page }) => {
+      await openBoardWithMock(page, baseMock());
+      await openPanelTab(page, "絵解いた");
+      await interpret(annotationCard(page, "ログイン"));
+      const detail = annotationDetail(page, "ログイン");
+      await detail.getByRole("button", { name: "GitHub に作成する" }).waitFor();
+      await detail.evaluate((el) => {
+        el.scrollTop = el.scrollHeight / 2;
+      });
+      await shot(page, "68-phone-landscape-detail-scrolled");
     });
   });
 

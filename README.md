@@ -120,6 +120,7 @@ direnv allow
 | `ETOKI_LLM_MODEL`                | `claude-opus-5`             | モデル ID                                                          |
 | `ETOKI_LLM_TIMEOUT`              | `5m`                        | LLM の 1 回の呼び出しを待つ上限                                    |
 | `ETOKI_LLM_THINKING`             | （なし）                    | `disabled` で思考を切らせる。Anthropic の接続先では使えない        |
+| `ETOKI_LLM_EFFORT`               | （なし）                    | 思考の深さ（`low`〜`max`）。未設定なら送らずモデルの既定に任せる   |
 | `ETOKI_LLM_MAX_CONCURRENT`       | `1`                         | 1 人が同時に走らせられる解釈・図の生成の数                         |
 | `ETOKI_LLM_RATE_LIMIT`           | （なし）                    | 窓のあいだに始められる回数。未設定なら無制限。単独で設定してよい   |
 | `ETOKI_LLM_RATE_WINDOW`          | `1h`                        | 回数を数える窓。単独では設定できない（回数の上限が要る）           |
@@ -343,9 +344,28 @@ export ETOKI_LLM_THINKING=disabled
 いちばん低い段階で思考します（Ollama の文書）。**接続先が Anthropic
 （`api.anthropic.com`）のときは、起動時に断ります。**
 
+**思考の深さは effort で変えられます。** 切るのではなく深さを選ぶ口で、
+Anthropic の接続先でも使えます。
+
+```sh
+export ETOKI_LLM_EFFORT=high
+```
+
+`output_config: {"effort": "high"}` を送ります。置けるのは `low`・`medium`・
+`high`・`xhigh`・`max` で、ほかの値は起動時に断ります（LLM の接続先か鍵を
+設定しているとき。どちらも無ければ LLM を使わないので、effort を確かめも使いもしません）。**未設定なら送らず、
+モデルの既定に任せます。** 既定の段階はモデルごとに違うので、モデルを替えると
+思考の深さも変わることがあります。
+
+モデルや effort を替える前に、本物の LLM で質・待ち時間・使った量を比べるには
+`make measure-llm` を使います（**課金されます**）。決まった 4 枚のボードを、組ごとに
+立て直した etoki で絵解き、`web/e2e-output/measure/` に結果を控えます。組の変え方は
+`make help` にあります。
+
 **1 回の呼び出しは既定で 5 分まで待ちます。** 手元の LLM ではこれを超えることが
-あります。超えると「LLM を呼び出せませんでした」と出て、詳細に
-`no response within 5m0s` とあります。延ばすには次を設定します。
+あります。超えると「LLM の応答を待ちきれませんでした」と出て、詳細に
+`no response within 5m0s` と、延ばすための設定の名前があります。延ばすには次を
+設定します。
 
 ```sh
 export ETOKI_LLM_TIMEOUT=20m

@@ -267,7 +267,13 @@ test.describe("押せない理由が本文として読める", () => {
     mock.annotations[BOARD_ID] = [
       ...annotations(),
       // シーンにこの ID の frame は無い。保存前に消したフレームの注釈。
-      { id: "frame-gone", name: "消したフレーム", granularity: "", state: "uncreated" },
+      {
+        id: "frame-gone",
+        name: "消したフレーム",
+        granularity: "",
+        interpretationInput: "input-frame-gone",
+        state: "uncreated",
+      },
     ];
     await openBoardWithMock(page, mock);
 
@@ -294,7 +300,7 @@ test.describe("押せない理由が本文として読める", () => {
     await page.goto("/");
     await openBoard(page, BOARD_NAME);
 
-    // 解釈してからでないと作成ボタンが出ない。保存は解釈結果を捨てるが、
+    // 解釈してからでないと作成ボタンが出ない。保存は解釈結果を捨てうるが、
     // 捨てるのは応答が返ってからなので、止めているあいだは並んでいる。
     const card = annotationCard(page, "ログイン");
     const detail = annotationDetail(page, "ログイン");
@@ -311,6 +317,69 @@ test.describe("押せない理由が本文として読める", () => {
     // **理由が消えることまで見る。** 出しっぱなしの文でも上の検査は通る。
     release();
     await expect(page.getByText("保存が終わるまで作成できません")).toBeHidden();
+  });
+
+  // 下書きは保存中も作成中も直させない（#436）。項目を足す・取り除くボタンも
+  // 止まるので、理由を本文に出す。保存は解釈ごと捨てるので、ここで直した手間は
+  // 残らない。
+  test("項目を足す・取り除く：保存中のとき", async ({ page }) => {
+    await installApi(page, baseMock());
+    let release = () => {};
+    await holdSave(
+      page,
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+
+    await page.goto("/");
+    await openBoard(page, BOARD_NAME);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "項目を足す" }).click();
+
+    // 足した項目は手直しなので、保存の前に捨ててよいかを訊かれる（#432）。
+    page.once("dialog", (dialog) => {
+      void dialog.accept();
+    });
+    await saveScene(page);
+
+    const reason = "保存が終わるまで下書きは直せません。";
+    await expectBlockedReason(detail.getByRole("button", { name: "項目を足す" }), reason);
+    await expectBlockedReason(
+      detail.getByRole("button", { name: "4 件目を取り除く" }),
+      reason,
+    );
+
+    release();
+    await expect(page.getByText(reason)).toBeHidden();
+  });
+
+  test("項目を足す：作成中のとき", async ({ page }) => {
+    await installApi(page, baseMock());
+    let release = () => {};
+    await holdCreate(
+      page,
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+
+    await page.goto("/");
+    await openBoard(page, BOARD_NAME);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+
+    const reason = "作成が終わるまで下書きは直せません。";
+    await expectBlockedReason(detail.getByRole("button", { name: "項目を足す" }), reason);
+
+    release();
+    await expect(page.getByText(reason)).toBeHidden();
   });
 
   // 「作成先を変更」は未保存でも保存中でも押せない。**未保存のほうだけ
@@ -1001,6 +1070,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       }
       await detail.getByText(/^絵の外から添えたもの/).click();
       await detail.getByText("決済", { exact: true }).waitFor();
+      // 足した項目（#436）も並べる。取り除くボタンは足した項目にしか出ない。
+      await detail.getByRole("button", { name: "項目を足す" }).click();
+      await detail.getByRole("button", { name: "4 件目を取り除く" }).waitFor();
 
       await expectNoAxeViolations(page);
     });
