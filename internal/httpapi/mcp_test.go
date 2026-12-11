@@ -310,14 +310,13 @@ func TestMCP_UnavailableWhenAuthIsConfigured(t *testing.T) {
 	r, _ := newAuthRouter(t, &stubProvider{})
 	cookie := signIn(t, r)
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp",
-		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
-	req.Host = loopbackHost
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.AddCookie(cookie)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
+	rec := request(t, r, http.MethodPost, "/mcp", loopbackHost,
+		map[string]string{
+			"Content-Type": "application/json",
+			"Accept":       "application/json, text/event-stream",
+			"Cookie":       cookie.Name + "=" + cookie.Value,
+		},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want %d (%s)", rec.Code, http.StatusServiceUnavailable, rec.Body)
