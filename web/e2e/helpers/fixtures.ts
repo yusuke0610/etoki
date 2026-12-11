@@ -12,6 +12,7 @@ import type {
   RepositoryList,
   SessionStatus,
   SyncRun,
+  UnavailableReason,
 } from "../../src/api/types";
 import type { ApiMock } from "./api";
 import { summarize } from "./boardData";
@@ -668,6 +669,21 @@ export function editedOnGitHubConflict(version = "v-github-1"): CreationConflict
         version,
       },
     ],
+  };
+}
+
+/**
+ * `matchedInterpretationMock` の更新先（`PVTI_old`）が、GitHub で issue に
+ * 変換されたか消されていたときの 409（#434）。サーバーは何も書かずに止め、
+ * どの更新先がどうなっていたかを返す。
+ */
+export function unavailableConflict(
+  reason: UnavailableReason = "converted",
+): CreationConflict {
+  return {
+    error: "etoki: draft issue to update was converted or deleted on GitHub: PVTI_old",
+    code: "draft_unavailable",
+    unavailableItems: [{ itemId: "PVTI_old", reason }],
   };
 }
 

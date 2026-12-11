@@ -6,6 +6,7 @@ import type {
   InterpretedItem,
   ItemKind,
   SyncItem,
+  UnavailableDraftIssue,
 } from "../../api/types";
 import { groupByEpic } from "./interpretation";
 
@@ -91,6 +92,18 @@ export type DraftItem = {
    * **既定で上書きしない。** 消えるのは人が GitHub で書いたもので、取り消せない。
    */
   overwrite?: boolean;
+
+  /**
+   * 送ったら、更新先が GitHub で issue に変換されたか消されていたと止まった
+   * ときの、その更新先（#434、ADR 0125）。止まっていなければ undefined。
+   *
+   * **etoki からは書き換えない。** 変換された issue は etoki のものではない。
+   * 出口は選択を外すか、新しく作るに倒すかで、どちらかは開発者が選ぶ。
+   * `githubEdit` と同じく、どの item のことかを持つ。見るときは
+   * `pendingUnavailable` を通す。新しく作るに倒したあとも残すのは、変換された
+   * issue とは別にもう 1 つできることを言うため（`createsBesideConverted`）。
+   */
+  unavailable?: UnavailableDraftIssue;
 
   /**
    * 開発者が下書きで足した項目か（#436）。絵解いた答えにあった項目は undefined。
@@ -209,7 +222,13 @@ export function markCreated(draft: Draft, created: CreatedRun): Draft {
       // **止まった内容も外す**（ADR 0125）。書けたなら控えはいま書いた内容になり、
       // 前に止まったときの GitHub の内容と比べる理由が無い。残すと、選び直した
       // ときに古い内容で上書きを訊く。
-      const sent = { ...d, githubEdit: undefined, overwrite: false };
+      // 止まった更新先も外す（#434）。書けたなら送り先はもうそこではない。
+      const sent = {
+        ...d,
+        githubEdit: undefined,
+        overwrite: false,
+        unavailable: undefined,
+      };
       if (!written.confirmed && written.itemId === "") {
         return {
           ...sent,
@@ -268,6 +287,47 @@ export function pendingGitHubEdit(d: DraftItem): EditedDraftIssue | undefined {
   return d.githubEdit.itemId === targetItemIdOf(d) ? d.githubEdit : undefined;
 }
 
+/**
+ * 更新先が GitHub で issue に変換されたか消されていたと止まった項目に、
+ * そのことを載せる（#434、ADR 0125）。
+ *
+ * 載せるのは、いまの送り先が止まった item の項目だけ。**載らなかった項目の
+ * 止まりは消さない**（`markEditedOnGitHub` と同じ理由）。変換も削除も GitHub で
+ * 戻ることは無い。
+ */
+export function markUnavailable(draft: Draft, gone: UnavailableDraftIssue[]): Draft {
+  const byItemId = new Map(gone.map((it) => [it.itemId, it]));
+  return {
+    ...draft,
+    items: draft.items.map((d) => {
+      const target = targetItemIdOf(d);
+      const now = target === undefined ? undefined : byItemId.get(target);
+      return now === undefined ? d : { ...d, unavailable: now };
+    }),
+  };
+}
+
+/**
+ * いまの送り先が、GitHub で issue に変換されたか消されていたなら、その更新先。
+ * 無ければ undefined（#434）。新しく作るに倒すと外れる。
+ */
+export function pendingUnavailable(d: DraftItem): UnavailableDraftIssue | undefined {
+  if (d.unavailable === undefined) return undefined;
+  return d.unavailable.itemId === targetItemIdOf(d) ? d.unavailable : undefined;
+}
+
+/**
+ * 変換された issue の代わりに新しく作るに倒した項目か（#434）。
+ *
+ * 押す前に「変換された issue とは別に draft issue がもう 1 つできる」と言う
+ * ために見る。etoki が変換された issue を書き換えないので、そちらは残る。
+ */
+export function createsBesideConverted(d: DraftItem): boolean {
+  // この下書きから作った項目は、送り先が作った ID に決まっていて新しくは作らない
+  // （`targetItemIdOf`）。
+  return d.unavailable?.reason === "converted" && targetItemIdOf(d) === undefined;
+}
+
 /** GitHub で直された内容を上書きするかを決める（ADR 0125）。 */
 export function setOverwrite(draft: Draft, localId: string, overwrite: boolean): Draft {
   return {
@@ -284,6 +344,17 @@ export function setOverwrite(draft: Draft, localId: string, overwrite: boolean):
  */
 export function canResend(d: DraftItem): boolean {
   return !d.unconfirmed || Boolean(d.createdItemId);
+}
+
+/**
+ * 「新しく作る」に切り替えられるか。
+ *
+ * この下書きから作った項目は更新にしか送れない（`setUpdatesPrevious` が
+ * 切り替えを受け付けない）。送り先の分からない項目は選び直させない（ADR 0056）。
+ * 項目の中の案内と、作成ボタンを止める理由の両方がこれを見る。
+ */
+export function canCreateInstead(d: DraftItem): boolean {
+  return !d.createdItemId && canResend(d);
 }
 
 /**
@@ -598,6 +669,20 @@ export function blockingReasons(draft: Draft, granularity: Granularity): string[
   // 上書きも選択の取り消しもしないまま押せば、同じ 409 が返る（ADR 0125）。
   if (selected.some((d) => pendingGitHubEdit(d) !== undefined && !d.overwrite)) {
     reasons.push("GitHub で直された項目があります。上書きするか、選択を外してください。");
+  }
+  // etoki は draft issue でないものを書き換えない（#434）。送れば同じ 409 が返る。
+  // **切り替えられない項目に「新しく作る」を案内しない。** この下書きから送った
+  // 項目は更新にしか送れない（`setUpdatesPrevious`）ので、出口は選択を外すだけ。
+  const unavailable = selected.filter((d) => pendingUnavailable(d) !== undefined);
+  if (unavailable.length > 0) {
+    const switchable = unavailable.filter(canCreateInstead).length;
+    const exit =
+      switchable === unavailable.length
+        ? "選択を外すか、「新しく作る」に切り替えてください。"
+        : switchable === 0
+          ? "選択を外してください。"
+          : "選択を外すか、切り替えられる項目は「新しく作る」に切り替えてください。";
+    reasons.push(`GitHub で issue に変換されたか消された項目があります。${exit}`);
   }
   if (granularity === "epic" && !selected.some((d) => d.item.kind === "epic")) {
     reasons.push(

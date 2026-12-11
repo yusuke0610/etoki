@@ -141,5 +141,48 @@ describe("GitHub で直されていた 409（ADR 0125）", () => {
       "application/json",
     );
     expect((await failureOf()).editedItems).toEqual([]);
+    expect((await failureOf()).unavailableItems).toEqual([]);
+  });
+});
+
+describe("draft issue でなくなっていた 409（#434）", () => {
+  const converted = { itemId: "PVTI_a", reason: "converted" };
+  const deleted = { itemId: "PVTI_b", reason: "deleted" };
+
+  it("項目ごとの理由を読み、同じ本文の直された項目も読む", async () => {
+    const edited = { itemId: "PVTI_c", title: "題", body: "直した本文", version: "v1" };
+    respond(
+      409,
+      JSON.stringify({
+        code: "draft_unavailable",
+        error: "unavailable",
+        unavailableItems: [converted, deleted],
+        editedItems: [edited],
+      }),
+      "application/json",
+    );
+    const e = await failureOf();
+    expect(e.code).toBe("draft_unavailable");
+    expect(e.unavailableItems).toEqual([converted, deleted]);
+    expect(e.editedItems).toEqual([edited]);
+  });
+
+  // 理由ごとに出口の案内を変えるので、知らない理由を推測で埋めない。
+  it("知らない理由や形の違う項目が混ざっていれば読まない", async () => {
+    for (const bad of [
+      { itemId: "PVTI_c", reason: "archived" },
+      { itemId: 1, reason: "deleted" },
+    ]) {
+      respond(
+        409,
+        JSON.stringify({
+          code: "draft_unavailable",
+          error: "unavailable",
+          unavailableItems: [converted, bad],
+        }),
+        "application/json",
+      );
+      expect((await failureOf()).unavailableItems).toEqual([]);
+    }
   });
 });

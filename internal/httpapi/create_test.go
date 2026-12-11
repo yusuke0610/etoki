@@ -40,6 +40,9 @@ type stubGitHub struct {
 	// drafts は GitHub に在る draft issue のいまの内容。作成と更新で書き、
 	// ReadDraftIssue が読む（ADR 0125）。
 	drafts map[string]port.DraftIssue
+	// converted は GitHub で issue に変換された item（#434）。readErr は読みの失敗。
+	converted map[string]bool
+	readErr   error
 	// rejectOnTitle の draft issue は rejectErr で断る。GitHub が受理して
 	// いないと言い切れる失敗（port.ErrNotAccepted、#438）を作るために使う。
 	rejectOnTitle string
@@ -54,9 +57,17 @@ func (s *stubGitHub) putDraft(itemID string, d port.DraftIssue) {
 }
 
 func (s *stubGitHub) ReadDraftIssue(_ context.Context, itemID string) (port.DraftIssue, error) {
+	if s.readErr != nil {
+		return port.DraftIssue{}, s.readErr
+	}
+	if s.converted[itemID] {
+		return port.DraftIssue{}, fmt.Errorf("github: item %s is not a draft issue (Issue): %w",
+			itemID, port.ErrDraftConverted)
+	}
 	d, ok := s.drafts[itemID]
 	if !ok {
-		return port.DraftIssue{}, fmt.Errorf("github: item %s is not a draft issue (not found)", itemID)
+		return port.DraftIssue{}, fmt.Errorf("github: item %s is not a draft issue (not found): %w",
+			itemID, port.ErrDraftGone)
 	}
 	return d, nil
 }
@@ -892,8 +903,8 @@ func TestCreateItems_DraftUnreadableIsBadGateway(t *testing.T) {
 	}
 	// 書き換えは 1 回目の run を前提にする（ADR 0122）。
 	baseRunID := decode[map[string]any](t, first)["runId"]
-	// GitHub で本物の issue に変えられ、draft issue として読めない。
-	delete(gh.drafts, "PVTI_a")
+	// GitHub に繋がらず読めない。
+	gh.readErr = errors.New("github: connection reset by peer")
 
 	body := createBody(hash)
 	body["baseRunId"] = baseRunID
@@ -910,7 +921,7 @@ func TestCreateItems_DraftUnreadableIsBadGateway(t *testing.T) {
 		t.Errorf("code = %q, want %q", got.Code, apitypes.ErrorCodeGithubUnavailable)
 	}
 	// GitHub の手掛かりは本文に残す（ADR 0034）。
-	if !strings.Contains(got.Error, "not a draft issue") {
+	if !strings.Contains(got.Error, "connection reset by peer") {
 		t.Errorf("error = %q, want GitHub の手掛かりを含む", got.Error)
 	}
 	if gh.seq != seq {
@@ -1367,5 +1378,60 @@ func TestCheckProjectFields_UnknownWhenGitHubFails(t *testing.T) {
 	got := decode[apitypes.ProjectFieldsCheck](t, rec)
 	if got.Status != apitypes.ProjectFieldsStatusUnknown || len(got.MissingFields) != 0 {
 		t.Errorf("got = %+v, want unknown with no missing fields", got)
+	}
+}
+
+// 書き換え先が draft issue でなくなっていたら（#434）、何も書かずに 409 で止め、
+// 項目ごとの理由を返す。同時に直された項目があれば、それも同じ本文に載せる。
+func TestCreateItems_StopsWhenTheTargetIsNoLongerADraft(t *testing.T) {
+	t.Parallel()
+
+	gh := &stubGitHub{}
+	r, mappings := newCreateRouter(t, gh)
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+	hash := currentHash(t, r, id)
+
+	first := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", first.Code, first.Body)
+	}
+	// epic は issue に変換され、issue は直された。
+	gh.converted = map[string]bool{"PVTI_a": true}
+	gh.putDraft("PVTI_b", port.DraftIssue{Title: "Stripe SDK の更新", Body: "受け入れ条件を足した"})
+
+	body := createBody(hash)
+	// 書き換えは 1 回目の run を前提にする（ADR 0122）。
+	body["baseRunId"] = decode[map[string]any](t, first)["runId"]
+	items, _ := body["items"].([]map[string]any)
+	items[0]["previousItemId"] = "PVTI_a"
+	items[1]["previousItemId"] = "PVTI_b"
+	seq := gh.seq
+
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409 (%s)", rec.Code, rec.Body)
+	}
+	conflict := decode[apitypes.CreationConflict](t, rec)
+	if conflict.Code != apitypes.ErrorCodeDraftUnavailable {
+		t.Errorf("code = %q, want %q", conflict.Code, apitypes.ErrorCodeDraftUnavailable)
+	}
+	want := []apitypes.UnavailableDraftIssue{{ItemID: "PVTI_a", Reason: apitypes.UnavailableReasonConverted}}
+	if !slices.Equal(conflict.UnavailableItems, want) {
+		t.Errorf("unavailableItems = %+v, want %+v", conflict.UnavailableItems, want)
+	}
+	if len(conflict.EditedItems) != 1 || conflict.EditedItems[0].ItemID != "PVTI_b" {
+		t.Errorf("editedItems = %+v, want 直された PVTI_b", conflict.EditedItems)
+	}
+	if gh.seq != seq {
+		t.Errorf("止めたのに作っている: %d 件", gh.seq-seq)
+	}
+	runs, err := mappings.ListRunsByAnnotation(t.Context(), id, "annot-1", 10)
+	if err != nil {
+		t.Fatalf("ListRunsByAnnotation: %v", err)
+	}
+	if len(runs) != 1 {
+		t.Errorf("run の数 = %d, want 1（止めた回は記録しない）", len(runs))
 	}
 }

@@ -1,6 +1,7 @@
 package github_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -382,17 +383,54 @@ func TestReadDraftIssue_Errors(t *testing.T) {
 
 	// 書き換えられない item は読めたことにしない。読めた item と書ける item を
 	// 揃えておかないと、確かめたのに書けない、が起きる。
-	tests := map[string]string{
-		"draft issue ではない": `{"data":{"node":{"content":{"__typename":"Issue"}}}}`,
-		"item が無い":         `{"data":{"node":null}}`,
+	//
+	// **何であったかで sentinel を分ける**（#434）。ユースケース層が項目ごとに
+	// 「変換された」「消えた」と止めるので、取り違えると違う出口を案内する。
+	tests := map[string]struct {
+		body string
+		want error
+	}{
+		"issue に変換された": {`{"data":{"node":{"content":{"__typename":"Issue"}}}}`, port.ErrDraftConverted},
+		"item が無い":     {`{"data":{"node":null}}`, port.ErrDraftGone},
+		// GitHub は消えた node に NOT_FOUND を添えて返す。読めなかった（502）に
+		// 落とすと、消えたことが届かない。
+		"item が無い（NOT_FOUND つき）": {
+			`{"data":{"node":null},"errors":[{"type":"NOT_FOUND","path":["node"],"message":"Could not resolve to a node with the global id of 'PVTI_item1'"}]}`,
+			port.ErrDraftGone,
+		},
 	}
-	for name, body := range tests {
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			c, _ := newClient(t, tt.body)
+			_, err := c.ReadDraftIssue(t.Context(), "PVTI_item1")
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("ReadDraftIssue() = %v, want %v", err, tt.want)
+			}
+			// 更新でも同じ判定を通る。
+			_, err = c.UpdateDraftIssue(t.Context(), "PVTI_item1", port.DraftIssue{Title: "t"})
+			if !errors.Is(err, tt.want) {
+				t.Errorf("UpdateDraftIssue() = %v, want %v", err, tt.want)
+			}
+		})
+	}
+
+	// 消えたと言えるのは、data があり、エラーがどれも NOT_FOUND のときだけ。
+	// 権限不足が混ざれば読めなかったのであって、消えたとは限らない。data が丸ごと
+	// null なら、どこまで読めたのかが分からない。
+	notGone := map[string]string{
+		"FORBIDDEN が混ざる": `{"data":{"node":null},"errors":[{"type":"NOT_FOUND","message":"x"},{"type":"FORBIDDEN","message":"y"}]}`,
+		"data が null":    `{"data":null,"errors":[{"type":"NOT_FOUND","message":"x"}]}`,
+	}
+	for name, body := range notGone {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			c, _ := newClient(t, body)
-			if _, err := c.ReadDraftIssue(t.Context(), "PVTI_item1"); err == nil {
-				t.Fatal("ReadDraftIssue() = nil, want error")
+			_, err := c.ReadDraftIssue(t.Context(), "PVTI_item1")
+			if err == nil || errors.Is(err, port.ErrDraftGone) {
+				t.Fatalf("ReadDraftIssue() = %v, want 消えたとは言わないエラー", err)
 			}
 		})
 	}

@@ -109,6 +109,10 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   // 何をすればよいかだけを言う。
   edited_on_github:
     "GitHub で直された項目があります。項目ごとの差分を見て、上書きするか選択を外してから押し直してください。",
+  // 変換後の issue は書き換えない（#434）。上書きでは通らないので、出口は
+  // 選択を外すか新しく作るかの 2 つ。
+  draft_unavailable:
+    "GitHub で issue に変換されたか消された項目があります。項目ごとに、選択を外すか「新しく作る」に切り替えてから押し直してください。",
   // 解釈のあとに作成が記録された（ADR 0122）。**ボードは変わっていない**ので
   // content_hash_mismatch の文に畳まない。何が作られたかを先に確かめさせる。
   creation_conflict:

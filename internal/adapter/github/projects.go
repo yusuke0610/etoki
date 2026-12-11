@@ -194,6 +194,12 @@ type draftContent struct {
 func (c *Client) draftIssueContent(ctx context.Context, itemID string) (draftContent, error) {
 	var resp itemContentResponse
 	if err := c.do(ctx, queryItemContent, map[string]any{"itemId": itemID}, &resp); err != nil {
+		// 消された item を引くと、`node: null` に NOT_FOUND が添えて返る。
+		// エラーのままにすると「読めなかった」の 502 に落ち、消えたことと
+		// 項目ごとの出口が届かない（#434）。
+		if errors.Is(err, errNotFound) {
+			return draftContent{}, fmt.Errorf("github: item %s is not a draft issue (not found): %w: %w", itemID, port.ErrDraftGone, err)
+		}
 		return draftContent{}, err
 	}
 
@@ -201,11 +207,14 @@ func (c *Client) draftIssueContent(ctx context.Context, itemID string) (draftCon
 	if content.ID == "" {
 		// __typename は DraftIssue 以外のときに何であるかを示す。空なら item
 		// そのものが無い（消された、別の Project を指している）。
-		kind := content.Typename
+		//
+		// 何であったかで sentinel を分ける（#434）。ユースケース層が項目ごとに
+		// 「変換された」「消えた」と止める。文言は手掛かりとして残す。
+		kind, reason := content.Typename, port.ErrDraftConverted
 		if kind == "" {
-			kind = "not found"
+			kind, reason = "not found", port.ErrDraftGone
 		}
-		return draftContent{}, fmt.Errorf("github: item %s is not a draft issue (%s)", itemID, kind)
+		return draftContent{}, fmt.Errorf("github: item %s is not a draft issue (%s): %w", itemID, kind, reason)
 	}
 
 	return draftContent{

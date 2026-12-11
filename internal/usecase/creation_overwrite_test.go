@@ -58,11 +58,18 @@ func editedItems(t *testing.T, err error) []usecase.EditedItem {
 	if !errors.Is(err, usecase.ErrEditedOnGitHub) {
 		t.Fatalf("Create() = %v, want ErrEditedOnGitHub", err)
 	}
-	var edited *usecase.EditedOnGitHubError
-	if !errors.As(err, &edited) {
-		t.Fatalf("Create() = %T, want *EditedOnGitHubError", err)
+	return changedOnGitHub(t, err).Edited
+}
+
+// changedOnGitHub は書く前に GitHub を読んで止めた理由を取り出す。
+func changedOnGitHub(t *testing.T, err error) *usecase.ChangedOnGitHubError {
+	t.Helper()
+
+	var changed *usecase.ChangedOnGitHubError
+	if !errors.As(err, &changed) {
+		t.Fatalf("Create() = %T (%v), want *ChangedOnGitHubError", err, err)
 	}
-	return edited.Items
+	return changed
 }
 
 // 1 件でも直されていたら、何も作らず何も書かずに止め、直された項目の GitHub の
@@ -347,7 +354,7 @@ func TestCreate_StopsWhenTheDraftCannotBeRead(t *testing.T) {
 	t.Parallel()
 
 	gh, mappings := seedEdited(t)
-	gh.readErr = errors.New("github: item PVTI_issue is not a draft issue (Issue)")
+	gh.readErr = errors.New("github: connection reset by peer")
 	svc := newCreationService(t, gh, mappings)
 
 	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
@@ -358,7 +365,7 @@ func TestCreate_StopsWhenTheDraftCannotBeRead(t *testing.T) {
 		t.Errorf("run = %+v, want nil", run)
 	}
 	// GitHub の手掛かり（何であったか）は本文に残す。
-	if got := err.Error(); !strings.Contains(got, "PVTI_epic") || !strings.Contains(got, "not a draft issue (Issue)") {
+	if got := err.Error(); !strings.Contains(got, "PVTI_epic") || !strings.Contains(got, "connection reset by peer") {
 		t.Errorf("err = %q, want item ID と GitHub の手掛かりを含む", got)
 	}
 	if len(gh.calls) != 0 {
@@ -385,6 +392,90 @@ func TestCreate_ReadForbiddenIsForbidden(t *testing.T) {
 	}
 	if errors.Is(err, usecase.ErrDraftUnreadable) {
 		t.Errorf("Create() = %v, sentinel を入れ子にしている", err)
+	}
+	if len(gh.calls) != 0 {
+		t.Errorf("GitHub に書いている: %+v", gh.calls)
+	}
+}
+
+// 更新先が draft issue でなくなっていたら（issue に変換された・消された）、
+// 何も作らず何も書かずに止め、項目ごとにどうなっていたかを返す（#434）。
+// 読めなかった（ErrDraftUnreadable）と混ぜると、どの項目を外せばよいかが
+// 本文にしか出ない。
+func TestCreate_StopsWhenTheTargetIsNoLongerADraft(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		change func(gh *fakeGitHub)
+		want   usecase.UnavailableReason
+	}{
+		"issue に変換された": {
+			change: func(gh *fakeGitHub) { gh.converted = map[string]bool{"PVTI_epic": true} },
+			want:   usecase.UnavailableConverted,
+		},
+		"消された": {
+			change: func(gh *fakeGitHub) { delete(gh.drafts, "PVTI_epic") },
+			want:   usecase.UnavailableDeleted,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			gh, mappings := seedEdited(t)
+			// issue は直されていない形に戻し、epic だけを見る。
+			gh.putDraft("PVTI_issue", port.DraftIssue{Title: "Stripe SDK の更新", Body: "SDK を上げる"})
+			tt.change(gh)
+			svc := newCreationService(t, gh, mappings)
+
+			run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
+			if !errors.Is(err, usecase.ErrDraftUnavailable) {
+				t.Fatalf("Create() = %v, want ErrDraftUnavailable", err)
+			}
+			if errors.Is(err, usecase.ErrDraftUnreadable) || errors.Is(err, usecase.ErrEditedOnGitHub) {
+				t.Errorf("Create() = %v, 別の理由と混ぜている", err)
+			}
+			if run != nil {
+				t.Errorf("run = %+v, want nil", run)
+			}
+			changed := changedOnGitHub(t, err)
+			want := []usecase.UnavailableItem{{ItemID: "PVTI_epic", Reason: tt.want}}
+			if !slices.Equal(changed.Unavailable, want) {
+				t.Errorf("Unavailable = %+v, want %+v", changed.Unavailable, want)
+			}
+			if len(changed.Edited) != 0 {
+				t.Errorf("Edited = %+v, want 空", changed.Edited)
+			}
+			if len(gh.calls) != 0 {
+				t.Errorf("GitHub に書いている: %+v", gh.calls)
+			}
+			if len(mappings.runs) != 1 {
+				t.Errorf("run の数 = %d, want 1", len(mappings.runs))
+			}
+		})
+	}
+}
+
+// 変換された項目と直された項目が同時にあれば、1 回の 409 で両方を返す。片方ずつ
+// 返すと、片方を直して押し直したところでもう片方で止まる。
+func TestCreate_ReportsEditedAndUnavailableTogether(t *testing.T) {
+	t.Parallel()
+
+	gh, mappings := seedEdited(t) // PVTI_issue は GitHub で直されている
+	gh.converted = map[string]bool{"PVTI_epic": true}
+	svc := newCreationService(t, gh, mappings)
+
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
+	// 外すか作り直すまで進めない理由のほうを code にする。上書きを選んでも通らない。
+	if !errors.Is(err, usecase.ErrDraftUnavailable) {
+		t.Fatalf("Create() = %v, want ErrDraftUnavailable", err)
+	}
+	changed := changedOnGitHub(t, err)
+	if want := []usecase.UnavailableItem{{ItemID: "PVTI_epic", Reason: usecase.UnavailableConverted}}; !slices.Equal(changed.Unavailable, want) {
+		t.Errorf("Unavailable = %+v, want %+v", changed.Unavailable, want)
+	}
+	if len(changed.Edited) != 1 || changed.Edited[0].ItemID != "PVTI_issue" {
+		t.Errorf("Edited = %+v, want PVTI_issue だけ", changed.Edited)
 	}
 	if len(gh.calls) != 0 {
 		t.Errorf("GitHub に書いている: %+v", gh.calls)

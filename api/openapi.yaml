@@ -1336,6 +1336,11 @@ paths:
               書いたあとに GitHub で直されている（ADR 0125）。`editedItems` に
               GitHub のいまの内容が載る。上書きするなら、その項目の
               `overwriteVersion` に `version` を入れて送り直す
+            - `draft_unavailable` … 書き換える item が draft issue でなく
+              なっている（GitHub で issue に変換された、消された。#434）。
+              `unavailableItems` に項目ごとの理由が載る。上書きでは通らない
+              ので、選択を外すか新しく作って送り直す。同時に直された項目が
+              あれば `editedItems` にも載る
           content:
             application/json:
               schema:
@@ -1724,6 +1729,7 @@ components:
         - content_hash_mismatch
         - previous_item_unknown
         - edited_on_github
+        - draft_unavailable
         - creation_conflict
         - target_not_selected
         - project_field_missing
@@ -2759,7 +2765,8 @@ components:
     CreationConflict:
       description: |
         作成を書く前に止めた 409 の本文。`ErrorResponse` に、GitHub で直されて
-        いた項目のいまの内容を足したもの（ADR 0125）
+        いた項目のいまの内容と、draft issue でなくなっていた項目を足したもの
+        （ADR 0125、#434）
       allOf:
         - $ref: "#/components/schemas/ErrorResponse"
         - type: object
@@ -2767,12 +2774,39 @@ components:
             editedItems:
               type: array
               description: |
-                `edited_on_github` のときだけ載る。前回 etoki が書いた内容
+                `edited_on_github` か `draft_unavailable` のときに載る。前回 etoki が書いた内容
                 （`SyncItem` の `title` / `body`）と GitHub のいまの内容が違った
                 項目。**読んだ内容は保存しない。** 画面が差分を見せるためだけに返す
               items:
                 $ref: "#/components/schemas/EditedDraftIssue"
               x-go-type-skip-optional-pointer: true
+            unavailableItems:
+              type: array
+              description: |
+                `draft_unavailable` のときだけ載る。書き換える item が draft issue
+                でなくなっていた項目
+              items:
+                $ref: "#/components/schemas/UnavailableDraftIssue"
+              x-go-type-skip-optional-pointer: true
+
+    UnavailableDraftIssue:
+      type: object
+      description: |
+        draft issue でなくなっていた書き換え先（#434）。etoki は変換後の issue を
+        書き換えない
+      required: [itemId, reason]
+      properties:
+        itemId:
+          type: string
+        reason:
+          $ref: "#/components/schemas/UnavailableReason"
+
+    UnavailableReason:
+      type: string
+      description: |
+        `converted` は GitHub で issue に変換された（item は同じ ID で在る）。
+        `deleted` は GitHub で消された
+      enum: [converted, deleted]
 
     EditedDraftIssue:
       type: object

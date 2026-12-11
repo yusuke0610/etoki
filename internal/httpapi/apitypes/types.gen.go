@@ -80,6 +80,7 @@ const (
 	ErrorCodeCrossSiteRejected           ErrorCode = "cross_site_rejected"
 	ErrorCodeDiagramChatTooLong          ErrorCode = "diagram_chat_too_long"
 	ErrorCodeDiagramFailed               ErrorCode = "diagram_failed"
+	ErrorCodeDraftUnavailable            ErrorCode = "draft_unavailable"
 	ErrorCodeEditedOnGithub              ErrorCode = "edited_on_github"
 	ErrorCodeForbiddenProject            ErrorCode = "forbidden_project"
 	ErrorCodeGithubNotConfigured         ErrorCode = "github_not_configured"
@@ -127,6 +128,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeDiagramChatTooLong:
 		return true
 	case ErrorCodeDiagramFailed:
+		return true
+	case ErrorCodeDraftUnavailable:
 		return true
 	case ErrorCodeEditedOnGithub:
 		return true
@@ -361,6 +364,24 @@ func (e SyncState) Valid() bool {
 	case SyncStateCreated:
 		return true
 	case SyncStateUncreated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UnavailableReason.
+const (
+	UnavailableReasonConverted UnavailableReason = "converted"
+	UnavailableReasonDeleted   UnavailableReason = "deleted"
+)
+
+// Valid indicates whether the value is a known member of the UnavailableReason enum.
+func (e UnavailableReason) Valid() bool {
+	switch e {
+	case UnavailableReasonConverted:
+		return true
+	case UnavailableReasonDeleted:
 		return true
 	default:
 		return false
@@ -885,7 +906,8 @@ type CreatedRun struct {
 }
 
 // CreationConflict 作成を書く前に止めた 409 の本文。`ErrorResponse` に、GitHub で直されて
-// いた項目のいまの内容を足したもの（ADR 0125）
+// いた項目のいまの内容と、draft issue でなくなっていた項目を足したもの
+// （ADR 0125、#434）
 type CreationConflict struct {
 	// Code 失敗の原因を表す機械可読な符号。**画面はこれで打ち手を分ける。**
 	//
@@ -908,7 +930,7 @@ type CreationConflict struct {
 	// 別の code で返る。
 	Code ErrorCode `json:"code"`
 
-	// EditedItems `edited_on_github` のときだけ載る。前回 etoki が書いた内容
+	// EditedItems `edited_on_github` か `draft_unavailable` のときに載る。前回 etoki が書いた内容
 	// （`SyncItem` の `title` / `body`）と GitHub のいまの内容が違った
 	// 項目。**読んだ内容は保存しない。** 画面が差分を見せるためだけに返す
 	EditedItems []EditedDraftIssue `json:"editedItems,omitempty"`
@@ -916,6 +938,10 @@ type CreationConflict struct {
 	// Error 原因の手掛かり。**利用者向けの文言ではない。** 画面は既定で畳む。
 	// GitHub や LLM が返した本文が実際の手掛かりになる経路があるので残す
 	Error string `json:"error"`
+
+	// UnavailableItems `draft_unavailable` のときだけ載る。書き換える item が draft issue
+	// でなくなっていた項目
+	UnavailableItems []UnavailableDraftIssue `json:"unavailableItems,omitempty"`
 }
 
 // DetachedAnnotation 注釈にした frame をキャンバスから消して保存したあとも、GitHub 側に
@@ -1645,6 +1671,20 @@ type SyncRun struct {
 // SyncState 注釈の 3 状態。保存済みシーンの content_hash と最新 run のそれを
 // 突き合わせて決まる。
 type SyncState string
+
+// UnavailableDraftIssue draft issue でなくなっていた書き換え先（#434）。etoki は変換後の issue を
+// 書き換えない
+type UnavailableDraftIssue struct {
+	ItemID string `json:"itemId"`
+
+	// Reason `converted` は GitHub で issue に変換された（item は同じ ID で在る）。
+	// `deleted` は GitHub で消された
+	Reason UnavailableReason `json:"reason"`
+}
+
+// UnavailableReason `converted` は GitHub で issue に変換された（item は同じ ID で在る）。
+// `deleted` は GitHub で消された
+type UnavailableReason string
 
 // AnnotationID defines model for AnnotationId.
 type AnnotationID = string

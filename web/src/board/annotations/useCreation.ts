@@ -151,17 +151,22 @@ export function useCreation({
             }
           }
           if (!generations.isCurrent(annotationId, generation)) return;
+          // GitHub で直されていたか、draft issue でなくなっていた（ADR 0125、
+          // #434）。何も書いていないので、下書きに載せて選び直させる。**2 つの
+          // リストはどちらの code でも読む。** 1 回の 409 に両方が載りうるので、
+          // code で片方だけ読むと、もう片方の項目は押し直すまで出てこない。
+          const changed =
+            e instanceof ApiError &&
+            (e.code === "edited_on_github" || e.code === "draft_unavailable")
+              ? e
+              : undefined;
           setStates((prev) => ({
             ...prev,
             [annotationId]: {
               status: "error",
               failure: describeCreationFailure(e),
-              // GitHub で直されていた（ADR 0125）。何も書いていないので、下書きに
-              // 載せて選び直させる。
-              editedOnGitHub:
-                e instanceof ApiError && e.code === "edited_on_github"
-                  ? e.editedItems
-                  : undefined,
+              editedOnGitHub: changed?.editedItems,
+              unavailable: changed?.unavailableItems,
             },
           }));
         }

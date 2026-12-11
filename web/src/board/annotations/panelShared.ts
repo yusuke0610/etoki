@@ -1,5 +1,10 @@
 import { type Failure } from "../../api/errorMessage";
-import type { CreatedRun, EditedDraftIssue, SyncRun } from "../../api/types";
+import type {
+  CreatedRun,
+  EditedDraftIssue,
+  SyncRun,
+  UnavailableDraftIssue,
+} from "../../api/types";
 
 /**
  * 注釈パネルの複数のファイルが同じ値を指す必要があるもの（#146）。
@@ -20,6 +25,12 @@ export type CreationState =
        * 失敗では undefined。下書きがこれを項目に載せ、差分と上書きの選択を出す。
        */
       editedOnGitHub?: EditedDraftIssue[];
+      /**
+       * GitHub で issue に変換されたか消されていた更新先（#434、ADR 0125）。
+       * それ以外の失敗では undefined。下書きがこれを項目に載せ、選択を外すか
+       * 新しく作るかを選ばせる。直された項目と同じ 409 に一緒に載りうる。
+       */
+      unavailable?: UnavailableDraftIssue[];
     };
 
 /**

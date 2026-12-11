@@ -22,6 +22,8 @@ import type {
   CreationConflict,
   DiagramJob,
   EditedDraftIssue,
+  UnavailableDraftIssue,
+  UnavailableReason,
   ErrorCode,
   GenerateDiagramRequest,
   Interpretation,
@@ -58,18 +60,25 @@ export class ApiError extends Error {
    * 409 でだけ入る。読めない形なら空。
    */
   readonly editedItems: EditedDraftIssue[];
+  /**
+   * 作成の 409（`draft_unavailable`）が返した、draft issue でなくなっていた
+   * 書き換え先（#434）。ほかの失敗では空。
+   */
+  readonly unavailableItems: UnavailableDraftIssue[];
 
   constructor(
     status: number,
     code: string,
     message: string,
     editedItems: EditedDraftIssue[] = [],
+    unavailableItems: UnavailableDraftIssue[] = [],
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.editedItems = editedItems;
+    this.unavailableItems = unavailableItems;
   }
 }
 
@@ -88,6 +97,31 @@ function editedItemsOf(raw: unknown): EditedDraftIssue[] {
     it !== null &&
     keys.every((k) => typeof (it as Record<string, unknown>)[k] === "string");
   return raw.every(isEdited) ? raw : [];
+}
+
+const UNAVAILABLE_REASONS: readonly string[] = [
+  "converted",
+  "deleted",
+] satisfies UnavailableReason[];
+
+/**
+ * 409 の本文から、draft issue でなくなっていた書き換え先を読む（#434）。
+ *
+ * 形の確かめ方は `editedItemsOf` と同じ。**知らない理由が 1 件でもあれば全部
+ * 捨てる。** 理由ごとに出口の案内を変えるので、知らない理由を推測で埋めない。
+ */
+function unavailableItemsOf(raw: unknown): UnavailableDraftIssue[] {
+  if (!Array.isArray(raw)) return [];
+  const isUnavailable = (it: unknown): it is UnavailableDraftIssue => {
+    if (typeof it !== "object" || it === null) return false;
+    const { itemId, reason } = it as Record<string, unknown>;
+    return (
+      typeof itemId === "string" &&
+      typeof reason === "string" &&
+      UNAVAILABLE_REASONS.includes(reason)
+    );
+  };
+  return raw.every(isUnavailable) ? raw : [];
 }
 
 /**
@@ -116,6 +150,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // その場合はステータスから既定を決める。画面は本文を畳んだ側に出す。
     let code: string = codeOutsideContract(res.status);
     let editedItems: EditedDraftIssue[] = [];
+    let unavailableItems: UnavailableDraftIssue[] = [];
     try {
       // JSON でも契約の形とは限らない（`error` がオブジェクトの応答もある）。
       // 文字列のときだけ使う。キーの名前は契約から引く。
@@ -127,10 +162,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       if (typeof parsed?.error === "string") message = parsed.error;
       if (typeof parsed?.code === "string") code = parsed.code;
       editedItems = editedItemsOf(parsed?.editedItems);
+      unavailableItems = unavailableItemsOf(parsed?.unavailableItems);
     } catch {
       // JSON でなければ本文をそのまま使う
     }
-    throw new ApiError(res.status, code, message || res.statusText, editedItems);
+    throw new ApiError(
+      res.status,
+      code,
+      message || res.statusText,
+      editedItems,
+      unavailableItems,
+    );
   }
 
   if (res.status === 204) {

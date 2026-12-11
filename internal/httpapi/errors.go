@@ -82,6 +82,7 @@ var errorMappings = []errorMapping{
 	// 上書きするか選択を外すかを選ぶ話なので、上の 2 つに畳まない。本文には
 	// 直された項目のいまの内容が載る（create.go の failCreate）。
 	{usecase.ErrEditedOnGitHub, http.StatusConflict, apitypes.ErrorCodeEditedOnGithub},
+	{usecase.ErrDraftUnavailable, http.StatusConflict, apitypes.ErrorCodeDraftUnavailable},
 	// 解釈のあとに作成が記録された（ADR 0122）。打ち手は上の 2 つと同じく絵解き
 	// 直しだが、**content_hash_mismatch に畳まない。** ボードは変わっておらず、
 	// 「GitHub にあるものを確かめる」が先に要る。

@@ -984,7 +984,7 @@ export interface components {
          *     別の code で返る。
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "edited_on_github" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "diagram_failed" | "diagram_chat_too_long" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
+        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "edited_on_github" | "draft_unavailable" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "diagram_failed" | "diagram_chat_too_long" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
         /** @description 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。 */
         ErrorResponse: {
             code: components["schemas"]["ErrorCode"];
@@ -1772,16 +1772,36 @@ export interface components {
         };
         /**
          * @description 作成を書く前に止めた 409 の本文。`ErrorResponse` に、GitHub で直されて
-         *     いた項目のいまの内容を足したもの（ADR 0125）
+         *     いた項目のいまの内容と、draft issue でなくなっていた項目を足したもの
+         *     （ADR 0125、#434）
          */
         CreationConflict: components["schemas"]["ErrorResponse"] & {
             /**
-             * @description `edited_on_github` のときだけ載る。前回 etoki が書いた内容
+             * @description `edited_on_github` か `draft_unavailable` のときに載る。前回 etoki が書いた内容
              *     （`SyncItem` の `title` / `body`）と GitHub のいまの内容が違った
              *     項目。**読んだ内容は保存しない。** 画面が差分を見せるためだけに返す
              */
             editedItems?: components["schemas"]["EditedDraftIssue"][];
+            /**
+             * @description `draft_unavailable` のときだけ載る。書き換える item が draft issue
+             *     でなくなっていた項目
+             */
+            unavailableItems?: components["schemas"]["UnavailableDraftIssue"][];
         };
+        /**
+         * @description draft issue でなくなっていた書き換え先（#434）。etoki は変換後の issue を
+         *     書き換えない
+         */
+        UnavailableDraftIssue: {
+            itemId: string;
+            reason: components["schemas"]["UnavailableReason"];
+        };
+        /**
+         * @description `converted` は GitHub で issue に変換された（item は同じ ID で在る）。
+         *     `deleted` は GitHub で消された
+         * @enum {string}
+         */
+        UnavailableReason: "converted" | "deleted";
         /** @description GitHub で直されていた draft issue の、いまの内容 */
         EditedDraftIssue: {
             itemId: string;
@@ -3417,6 +3437,11 @@ export interface operations {
              *       書いたあとに GitHub で直されている（ADR 0125）。`editedItems` に
              *       GitHub のいまの内容が載る。上書きするなら、その項目の
              *       `overwriteVersion` に `version` を入れて送り直す
+             *     - `draft_unavailable` … 書き換える item が draft issue でなく
+             *       なっている（GitHub で issue に変換された、消された。#434）。
+             *       `unavailableItems` に項目ごとの理由が載る。上書きでは通らない
+             *       ので、選択を外すか新しく作って送り直す。同時に直された項目が
+             *       あれば `editedItems` にも載る
              */
             409: {
                 headers: {
