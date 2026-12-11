@@ -279,7 +279,7 @@ func (t *jobTable[In, R]) start(
 
 // run は f を呼び、panic を失敗として返す。
 //
-// **リクエストの goroutine ではないので、Gin の Recovery が受けない。** アダプタの
+// **リクエストの goroutine ではないので、HTTP の panic の受け口が受けない。** アダプタの
 // panic が、そのままプロセスごと落とす。落とさず、このジョブの失敗にする。
 func (t *jobTable[In, R]) run(
 	ctx context.Context, e *jobEntry[In, R], f func(context.Context) (R, error),

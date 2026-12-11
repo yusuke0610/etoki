@@ -1,6 +1,7 @@
 package etoki
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
 )
@@ -34,4 +35,10 @@ func ShutdownBudgetForTest() (shutdown, cancelAfter time.Duration) {
 func (s *Server) SetConnTimeoutsForTest(read, idle time.Duration) {
 	s.readTimeout = read
 	s.idleTimeout = idle
+}
+
+// SetLoggerForTest はログの書き先を差し替える。NewServerForTest は Options を
+// 通らないので、停止のログを確かめるにはここから入れる。
+func (s *Server) SetLoggerForTest(l *slog.Logger) {
+	s.logger = l
 }
