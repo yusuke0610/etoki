@@ -3,6 +3,7 @@ package domain
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"io"
 	"slices"
@@ -100,8 +101,8 @@ const (
 	groupSep  = 0x1D // テキスト・矢印・粒度指定・図の種別の節の区切り
 )
 
-// 矢印の端の書き方。区切り文字と同じく、どれも 1 バイトの印を先に置くので、
-// 要素 ID がどんな文字列でも別の端と同じ並びにならない。
+// 矢印の端の書き方。どれも 1 バイトの印を先に置き、結び先の要素 ID は長さを
+// 付けて書く（writeID）。
 const (
 	linkEndUnbound = 'n' // つながっていない
 	linkEndOutside = 'o' // 囲みの外につながっている（相手は書かない）
@@ -145,7 +146,7 @@ func ComputeContentHash(elements []TextElement, links []ArrowLink, g Granularity
 	})
 	h.Write([]byte{groupSep})
 	for _, l := range sortedLinks {
-		h.Write([]byte(l.ID))
+		writeID(h, l.ID)
 		writeLinkEnd(h, l.Start, l.StartHead)
 		writeLinkEnd(h, l.End, l.EndHead)
 		h.Write([]byte{recordSep})
@@ -182,8 +183,20 @@ func writeLinkEnd(h io.Writer, end LinkEnd, head bool) {
 		_, _ = h.Write([]byte{linkEndOutside})
 	default:
 		_, _ = h.Write([]byte{linkEndInside})
-		_, _ = h.Write([]byte(end.ElementID))
+		writeID(h, end.ElementID)
 	}
+}
+
+// writeID は矢印と結び先の要素 ID を、バイト長を先に付けて書く。
+//
+// **区切り文字に頼らない。** 保存の検証は ID の文字を絞らないので、区切りと
+// 同じバイトを含む ID も届く。区切りだけで並べると、両端が囲みの中にある
+// 矢印で「u」と「v␟0iw」をつないだものと、「u␟0iv」と「w」をつないだもの
+// が同じ並びになり、つなぎ直しても作成済みのまま見える。長さを先に書けば、
+// ID がどんなバイトを含んでも境目は 1 通りに決まる。
+func writeID(h io.Writer, id string) {
+	_, _ = h.Write(binary.AppendUvarint(nil, uint64(len(id))))
+	_, _ = h.Write([]byte(id))
 }
 
 // normalizeText は表示上まったく同じテキストが同じバイト列になるよう整える。

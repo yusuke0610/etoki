@@ -394,6 +394,24 @@ func TestComputeContentHash_TextAndLinkSectionsAreSeparate(t *testing.T) {
 	}
 }
 
+// 結び先の ID が区切りと同じバイトを含んでも、別のつなぎ方と同じハッシュに
+// ならない。区切りだけで並べると、2 つの結び先の境目がずれた組が同じ並びになる。
+func TestComputeContentHash_LinkIDsKeepTheirBoundaries(t *testing.T) {
+	t.Parallel()
+
+	inside := func(id string) domain.LinkEnd {
+		return domain.LinkEnd{Bound: true, Inside: true, ElementID: id}
+	}
+	hashOf := func(start, end string) domain.ContentHash {
+		links := []domain.ArrowLink{{ID: "a1", Start: inside(start), End: inside(end)}}
+		return domain.ComputeContentHash(nil, links, domain.GranularityAuto, domain.DiagramKindUnspecified)
+	}
+
+	if hashOf("u\x1f0iv", "w") == hashOf("u", "v\x1f0iw") {
+		t.Error("結び先の境目がずれた組が同じハッシュになった")
+	}
+}
+
 func TestGranularityValid(t *testing.T) {
 	t.Parallel()
 

@@ -36,9 +36,17 @@ describe("UsageGuideBody", () => {
   it("状態が見るものと見ないものを言う", () => {
     render(<UsageGuideBody />);
 
+    // **状態ごとの説明の中で見る。** 節全体で探すと、片方の説明から見るものを
+    // 消しても、もう片方の説明が断言を満たす。
+    const termOf = (name: string) =>
+      screen.getByText(name, { selector: "dt" }).nextElementSibling?.textContent ?? "";
+    for (const label of [STATE_LABEL.created, STATE_LABEL.changed]) {
+      expect(termOf(label)).toContain("絵の中の文字・矢印のつなぎ方・粒度・種別");
+    }
+    expect(termOf(STATE_LABEL.changed)).toContain("作り直すかどうかはあなたが決めます");
+
     const section = screen.getByRole("heading", { name: "絵の状態" }).closest("section");
-    const text = section?.textContent ?? "";
-    expect(text).toContain("絵の中の文字・矢印のつなぎ方・粒度・種別");
+    const text = section?.querySelector("p")?.textContent ?? "";
     expect(text).toContain("この 4 つだけ");
     for (const ignored of [
       "図形",
@@ -50,6 +58,7 @@ describe("UsageGuideBody", () => {
       expect(text).toContain(ignored);
     }
     expect(text).toContain("状態は変わりません");
+    expect(text).toContain("読み直したいときは、自分で絵解いてください。");
   });
 
   // 切れると: 手順だけが目に入り、ブレストの前に枠を決める使い方に寄る
