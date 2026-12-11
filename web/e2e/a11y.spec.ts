@@ -660,6 +660,17 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expectNoAxeViolations(page);
     });
 
+    // 取り消して戻ってきたときの知らせ（#515）。**印を付けて戻らないと DOM に
+    // 出ない。** 失敗の帯とは別の色を使うので、ここで描いて確かめる。
+    test("ログイン画面で、取り消したことを出している状態", async ({ page }) => {
+      await installApi(page, authRequiredMock());
+
+      await page.goto("/?login=cancelled");
+      await page.getByText("GitHub でのログインを取り消しました。").waitFor();
+
+      await expectNoAxeViolations(page);
+    });
+
     /*
      * キャンバスのメニュー（ADR 0065）。**開かないと DOM に出ない**ので、他の
      * 検査では一度も掛かっていない。etoki の項目と、押せない理由の文

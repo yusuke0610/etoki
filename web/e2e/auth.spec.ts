@@ -89,6 +89,38 @@ test.describe("ログイン", () => {
     expect((await started).postDataJSON()).toEqual({ returnTo: `/?board=${BOARD_ID}` });
   });
 
+  // 取り消し以外の理由で完了できなかったら、サーバーが `/?login=failed` へ戻して
+  // くる（#515）。生の JSON を出さず、やり直しとログの確認を案内する。
+  test("ログインを完了できずに戻ってきたら、やり直しとログを案内して印を消す", async ({
+    page,
+  }) => {
+    await installApi(page, authRequiredMock());
+    await page.goto(`/?board=${BOARD_ID}&login=failed`);
+
+    const notice = page.locator(".login-card .error-message");
+    await expect(notice).toContainText("ログインを完了できませんでした");
+    await expect(notice).toContainText("もう一度ログインしてください");
+    await expect(notice).toContainText("繰り返すときは etoki のログを確かめてください");
+    // 通さない相手の断りとは別の文。取り違えると、切り替えを促してしまう。
+    await expect(page.getByText("このアカウントでは etoki を使えません")).toHaveCount(0);
+    await expect.poll(() => new URL(page.url()).search).toBe(`?board=${BOARD_ID}`);
+  });
+
+  // 認可の画面で取り消したら、サーバーが `/?login=cancelled` へ戻してくる（#515）。
+  // **失敗として出さない。** 自分の操作なので、壊れたように読ませない。
+  test("取り消して戻ってきたら、失敗ではなく取り消したことを出して印を消す", async ({
+    page,
+  }) => {
+    await installApi(page, authRequiredMock());
+    await page.goto(`/?board=${BOARD_ID}&login=cancelled`);
+
+    await expect(page.getByRole("status")).toHaveText(
+      "GitHub でのログインを取り消しました。",
+    );
+    await expect(page.locator(".login-card .error")).toHaveCount(0);
+    await expect.poll(() => new URL(page.url()).search).toBe(`?board=${BOARD_ID}`);
+  });
+
   // 印が無ければ断りは出さない。常に出す実装でも、出る側だけなら通る。
   test("ふつうに開いたログイン画面には断りを出さない", async ({ page }) => {
     await installApi(page, authRequiredMock());
@@ -96,6 +128,8 @@ test.describe("ログイン", () => {
 
     await expect(page.getByRole("button", { name: "GitHub でログイン" })).toBeVisible();
     await expect(page.getByText("このアカウントでは etoki を使えません")).toHaveCount(0);
+    await expect(page.locator(".login-card .error")).toHaveCount(0);
+    await expect(page.getByText("GitHub でのログインを取り消しました。")).toHaveCount(0);
   });
 
   test("ログイン済みなら、ボード一覧が使える", async ({ page }) => {

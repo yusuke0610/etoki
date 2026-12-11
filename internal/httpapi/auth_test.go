@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -123,7 +124,7 @@ func signIn(t *testing.T, r *gin.Engine) *http.Cookie {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body)
 	}
 
-	authorizeURL := decode[map[string]any](t, rec)["authorizeUrl"].(string)
+	authorizeURL := decodeOK[map[string]any](t, rec)["authorizeUrl"].(string)
 	u, err := url.Parse(authorizeURL)
 	if err != nil {
 		t.Fatalf("parse authorize url: %v", err)
@@ -364,6 +365,10 @@ func TestCallback_RejectsUnknownState(t *testing.T) {
 	if rec.Code != http.StatusFound {
 		t.Fatalf("status = %d, want 302 (%s)", rec.Code, rec.Body)
 	}
+	// 黙って `/` に戻すと、ログイン画面が出直すだけで何が起きたのかが分からない（#515）。
+	if got := rec.Header().Get("Location"); got != "/?login=failed" {
+		t.Errorf("Location = %q, want /?login=failed", got)
+	}
 	for _, c := range rec.Result().Cookies() {
 		if c.Name == "etoki_session" && c.Value != "" {
 			t.Error("state が通っていないのにセッションを張っている")
@@ -377,7 +382,7 @@ func TestCallback_RejectsReusedState(t *testing.T) {
 	r, _ := newAuthRouter(t, &stubProvider{})
 
 	rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
-	authorizeURL := decode[map[string]any](t, rec)["authorizeUrl"].(string)
+	authorizeURL := decodeOK[map[string]any](t, rec)["authorizeUrl"].(string)
 	u, _ := url.Parse(authorizeURL)
 	state := u.Query().Get("state")
 
@@ -388,6 +393,9 @@ func TestCallback_RejectsReusedState(t *testing.T) {
 	rec = do(t, r, http.MethodGet, "/api/auth/callback?code=c1&state="+state, nil)
 	if rec.Code != http.StatusFound {
 		t.Fatalf("2 回目: %d %s, want 302", rec.Code, rec.Body)
+	}
+	if got := rec.Header().Get("Location"); got != "/?login=failed" {
+		t.Errorf("2 回目の Location = %q, want /?login=failed", got)
 	}
 	for _, c := range rec.Result().Cookies() {
 		if c.Name == "etoki_session" && c.Value != "" {
@@ -410,25 +418,79 @@ func TestCallback_RejectsMissingParameters(t *testing.T) {
 	}
 }
 
-// 引き換えそのものが失敗した場合も画面に戻す。
+// 引き換えそのものが失敗した場合も画面に戻す。**sentinel を名乗らない失敗**
+// （GitHub の 5xx・通信の失敗）も JSON にしない（#515）。ブラウザのトップレベル
+// 遷移なので、JSON を返すと生のエラー本文が出る。
 func TestCallback_RedirectsWhenExchangeFails(t *testing.T) {
 	t.Parallel()
 
-	provider := &stubProvider{exchangeErr: port.ErrNotAuthenticated}
-	r, _ := newAuthRouter(t, provider)
+	for name, exchangeErr := range map[string]error{
+		"認証できなかった": port.ErrNotAuthenticated,
+		"名乗らない失敗":  errors.New("github: 502 bad gateway"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
-	authorizeURL := decode[map[string]any](t, rec)["authorizeUrl"].(string)
-	u, _ := url.Parse(authorizeURL)
+			provider := &stubProvider{exchangeErr: exchangeErr}
+			r, _ := newAuthRouter(t, provider)
 
-	rec = do(t, r, http.MethodGet, "/api/auth/callback?code=c1&state="+u.Query().Get("state"), nil)
-	if rec.Code != http.StatusFound {
-		t.Fatalf("status = %d, want 302 (%s)", rec.Code, rec.Body)
+			rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
+			authorizeURL := decodeOK[map[string]any](t, rec)["authorizeUrl"].(string)
+			u, _ := url.Parse(authorizeURL)
+
+			rec = do(t, r, http.MethodGet,
+				"/api/auth/callback?code=c1&state="+u.Query().Get("state"), nil)
+			if rec.Code != http.StatusFound {
+				t.Fatalf("status = %d, want 302 (%s)", rec.Code, rec.Body)
+			}
+			if got := rec.Header().Get("Location"); got != "/?login=failed" {
+				t.Errorf("Location = %q, want /?login=failed", got)
+			}
+			for _, c := range rec.Result().Cookies() {
+				if c.Name == "etoki_session" && c.Value != "" {
+					t.Error("引き換えに失敗したのにセッションを張っている")
+				}
+			}
+		})
 	}
-	for _, c := range rec.Result().Cookies() {
-		if c.Name == "etoki_session" && c.Value != "" {
-			t.Error("引き換えに失敗したのにセッションを張っている")
-		}
+}
+
+// 認可の画面から `error` 付きで戻されたら、code が無くても 400 にしない（#515）。
+// GitHub は取り消しを `error=access_denied` で返し、code を付けない。取り消しは
+// 自分の操作なので失敗とは分けて戻す。ほかの値は失敗として戻す。
+func TestCallback_RedirectsWhenAuthorizationReturnsError(t *testing.T) {
+	t.Parallel()
+
+	for query, want := range map[string]string{
+		"?error=access_denied&state=s1":         "/?login=cancelled",
+		"?error=access_denied":                  "/?login=cancelled",
+		"?error=redirect_uri_mismatch&state=s1": "/?login=failed",
+		"?error=access_denied&code=c1&state=s1": "/?login=cancelled",
+		"?error=application_suspended&state=s1": "/?login=failed",
+	} {
+		t.Run(query, func(t *testing.T) {
+			t.Parallel()
+
+			provider := &stubProvider{}
+			r, _ := newAuthRouter(t, provider)
+
+			rec := do(t, r, http.MethodGet, "/api/auth/callback"+query, nil)
+			if rec.Code != http.StatusFound {
+				t.Fatalf("status = %d, want 302 (%s)", rec.Code, rec.Body)
+			}
+			if got := rec.Header().Get("Location"); got != want {
+				t.Errorf("Location = %q, want %q", got, want)
+			}
+			// `error` が付いていたら code があっても引き換えない。
+			if provider.redirectURI != "" {
+				t.Error("error 付きの戻りで code を引き換えている")
+			}
+			for _, c := range rec.Result().Cookies() {
+				if c.Name == "etoki_session" && c.Value != "" {
+					t.Error("error 付きの戻りでセッションを張っている")
+				}
+			}
+		})
 	}
 }
 
@@ -449,7 +511,7 @@ func TestCallback_RedirectsWithReasonWhenUserNotAllowed(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body)
 	}
-	u, err := url.Parse(decode[map[string]any](t, rec)["authorizeUrl"].(string))
+	u, err := url.Parse(decodeOK[map[string]any](t, rec)["authorizeUrl"].(string))
 	if err != nil {
 		t.Fatalf("parse authorize url: %v", err)
 	}
@@ -507,7 +569,7 @@ func TestLogin_BuildsRedirectURIFromHost(t *testing.T) {
 	r, _ := newAuthRouter(t, provider)
 
 	rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
-	authorizeURL := decode[map[string]any](t, rec)["authorizeUrl"].(string)
+	authorizeURL := decodeOK[map[string]any](t, rec)["authorizeUrl"].(string)
 
 	want := "http://" + loopbackHost + "/api/auth/callback"
 	if !strings.Contains(authorizeURL, url.QueryEscape(want)) {
@@ -543,6 +605,45 @@ func TestLogout_WithoutSessionIsNoContent(t *testing.T) {
 }
 
 // 失効したセッションは未ログインとして扱う。
+// セッションを引くときに DB が失敗したら、未ログインに倒さず 500 にする（#515）。
+// 倒すと保護された API は 401、`/api/auth/session` は「未ログイン」を返し、
+// 画面はログインの画面に倒れる。DB の障害がログアウトに見え、ログインし直しても
+// 直らない。**画面の配信とログインの口は止めない。** 止めると画面そのものが読めない。
+func TestSession_ResolveFailureIsNotLoggedOut(t *testing.T) {
+	t.Parallel()
+
+	deps, _, db := newAuthDeps(t, &stubProvider{})
+	r := httpapi.NewRouter(deps)
+	cookie := signIn(t, r)
+
+	// セッションの表を引けなくする。ログインの開始は別の表に書くので通る。
+	if _, err := db.ExecContext(t.Context(), "DROP TABLE sessions"); err != nil {
+		t.Fatalf("drop sessions: %v", err)
+	}
+
+	for _, path := range []string{"/api/auth/session", "/api/boards"} {
+		rec := withCookie(t, r, http.MethodGet, path, cookie)
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("%s: status = %d, want 500 (%s)", path, rec.Code, rec.Body)
+		}
+		if got := decode[apitypes.ErrorResponse](t, rec).Code; got != apitypes.ErrorCodeInternal {
+			t.Errorf("%s: code = %q, want internal", path, got)
+		}
+	}
+
+	// ログインの開始は通る。ログインし直す口まで塞ぐと、直ったあとも入れない。
+	rec := withCookie(t, r, http.MethodPost, "/api/auth/login", cookie)
+	if rec.Code != http.StatusOK {
+		t.Errorf("login: status = %d, want 200 (%s)", rec.Code, rec.Body)
+	}
+
+	// 画面の配信（NoRoute）は 500 にしない。
+	rec = withCookie(t, r, http.MethodGet, "/", cookie)
+	if rec.Code == http.StatusInternalServerError {
+		t.Errorf("/: status = 500, 画面の配信まで止めている (%s)", rec.Body)
+	}
+}
+
 func TestExpiredSessionIsRejected(t *testing.T) {
 	t.Parallel()
 
@@ -684,7 +785,7 @@ func TestCallback_RedirectsToSavedReturnTo(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body)
 	}
-	u, err := url.Parse(decode[map[string]any](t, rec)["authorizeUrl"].(string))
+	u, err := url.Parse(decodeOK[map[string]any](t, rec)["authorizeUrl"].(string))
 	if err != nil {
 		t.Fatalf("parse authorize url: %v", err)
 	}
@@ -707,7 +808,7 @@ func TestCallback_RedirectsToRootWithoutReturnTo(t *testing.T) {
 	r, _ := newAuthRouter(t, &stubProvider{})
 
 	rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
-	u, err := url.Parse(decode[map[string]any](t, rec)["authorizeUrl"].(string))
+	u, err := url.Parse(decodeOK[map[string]any](t, rec)["authorizeUrl"].(string))
 	if err != nil {
 		t.Fatalf("parse authorize url: %v", err)
 	}
