@@ -258,9 +258,10 @@ describe("ERROR_MESSAGES", () => {
     ERROR_MESSAGES.llm_truncated,
     ERROR_MESSAGES.llm_refused,
     ERROR_MESSAGES.llm_overloaded,
+    ERROR_MESSAGES.llm_timed_out,
   ];
 
-  it("LLM の呼び出しの失敗の 4 つは別々の文言を持つ", () => {
+  it("LLM の呼び出しの失敗の 5 つは別々の文言を持つ", () => {
     expect(new Set(llmCallFailures).size).toBe(llmCallFailures.length);
   });
 
@@ -286,6 +287,21 @@ describe("ERROR_MESSAGES", () => {
     expect(ERROR_MESSAGES.llm_truncated).toContain("コンテキスト長");
     expect(ERROR_MESSAGES.llm_refused).toContain("頼み方");
     expect(ERROR_MESSAGES.llm_refused).toContain("渡した内容");
+  });
+
+  // 時間切れの打ち手は 3 つ（#444）。待つ上限は etoki の設定なので、起動する側で
+  // 延ばすことまで言う。設定の名前はサーバーの本文（詳細）にだけ載る（ADR 0083、
+  // 環境変数の名前を書かないことは上で見ている）。1 句ずつ見るのは、どれか 1 つを
+  // 落としても文言の違いだけでは通るため。
+  it("時間切れは、起動する側で待つ上限を延ばす・速いモデルにする・頼む量を減らすよう案内する", () => {
+    const message = ERROR_MESSAGES.llm_timed_out;
+
+    expect(message).toContain("etoki を起動する側で");
+    expect(message).toContain("待つ上限を延ばす");
+    expect(message).toContain("速いモデルにする");
+    expect(message).toContain("一度に頼む量を減らし");
+    // 設定の誤りを疑わせない。それは llm_unavailable の打ち手。
+    expect(message).not.toContain("API キー");
   });
 
   // 設定するものが違うので畳まない。畳むと「何を設定すればよいか」を言えない。

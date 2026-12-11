@@ -89,6 +89,7 @@ const (
 	ErrorCodeLlmNotConfigured            ErrorCode = "llm_not_configured"
 	ErrorCodeLlmOverloaded               ErrorCode = "llm_overloaded"
 	ErrorCodeLlmRefused                  ErrorCode = "llm_refused"
+	ErrorCodeLlmTimedOut                 ErrorCode = "llm_timed_out"
 	ErrorCodeLlmTruncated                ErrorCode = "llm_truncated"
 	ErrorCodeLlmUnavailable              ErrorCode = "llm_unavailable"
 	ErrorCodeLoginRequired               ErrorCode = "login_required"
@@ -143,6 +144,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeLlmOverloaded:
 		return true
 	case ErrorCodeLlmRefused:
+		return true
+	case ErrorCodeLlmTimedOut:
 		return true
 	case ErrorCodeLlmTruncated:
 		return true
@@ -407,6 +410,18 @@ type AnnotationStatus struct {
 	// Granularity 注釈の粒度。空文字は「指定なし」で、粒度の判断を LLM に任せる。
 	Granularity Granularity `json:"granularity"`
 	ID          string      `json:"id"`
+
+	// InterpretationInput いまの保存済みシーンで、この注釈の解釈が読む入力の要約（ADR 0123）。
+	// frame の名前と中の文字・粒度・種別・人がつないだ矢印の結び先と、
+	// 作成が照合する content_hash から作る。ボードの背景と画像は入らない。
+	//
+	// **値に意味は無い。等しいかだけを比べる。** 画面は保存のあと、引いた
+	// 解釈が読んだ値（`InterpretationJob.interpretationInput`）と比べ、
+	// 変わっていない注釈の解釈を残す。
+	//
+	// 矢印の節が上限を超えて解釈できない注釈は空文字（組み立てずに返す）。
+	// どの解釈が読んだ値とも一致しない。
+	InterpretationInput string `json:"interpretationInput"`
 
 	// Items この注釈が GitHub に在らしめている draft issue（ADR 0026）。
 	//
@@ -882,8 +897,10 @@ type CreationConflict struct {
 	//
 	// LLM の呼び出しの失敗も打ち手で分ける（ADR 0087）。打ち切り
 	// （`llm_truncated`）・拒否（`llm_refused`）・上流の混雑
-	// （`llm_overloaded`）と、それ以外の `llm_unavailable`。差し込んだ
-	// LLM の実装が原因を名乗らなければ `llm_unavailable` になる。上流の
+	// （`llm_overloaded`）・1 回の呼び出しを待つ上限に当たった時間切れ
+	// （`llm_timed_out`）と、それ以外の `llm_unavailable`。差し込んだ
+	// LLM の実装が原因を名乗らなければ `llm_unavailable` になる。時間切れは
+	// etoki が掛けた上限で決まるので、実装が名乗らなくても返る。上流の
 	// 混雑は etoki 自身の上限（`rate_limited` / `concurrency_limited`）とは
 	// 別の code で返る。
 	Code ErrorCode `json:"code"`
@@ -1041,8 +1058,10 @@ type EditedDraftIssue struct {
 //
 // LLM の呼び出しの失敗も打ち手で分ける（ADR 0087）。打ち切り
 // （`llm_truncated`）・拒否（`llm_refused`）・上流の混雑
-// （`llm_overloaded`）と、それ以外の `llm_unavailable`。差し込んだ
-// LLM の実装が原因を名乗らなければ `llm_unavailable` になる。上流の
+// （`llm_overloaded`）・1 回の呼び出しを待つ上限に当たった時間切れ
+// （`llm_timed_out`）と、それ以外の `llm_unavailable`。差し込んだ
+// LLM の実装が原因を名乗らなければ `llm_unavailable` になる。時間切れは
+// etoki が掛けた上限で決まるので、実装が名乗らなくても返る。上流の
 // 混雑は etoki 自身の上限（`rate_limited` / `concurrency_limited`）とは
 // 別の code で返る。
 type ErrorCode string
@@ -1062,8 +1081,10 @@ type ErrorResponse struct {
 	//
 	// LLM の呼び出しの失敗も打ち手で分ける（ADR 0087）。打ち切り
 	// （`llm_truncated`）・拒否（`llm_refused`）・上流の混雑
-	// （`llm_overloaded`）と、それ以外の `llm_unavailable`。差し込んだ
-	// LLM の実装が原因を名乗らなければ `llm_unavailable` になる。上流の
+	// （`llm_overloaded`）・1 回の呼び出しを待つ上限に当たった時間切れ
+	// （`llm_timed_out`）と、それ以外の `llm_unavailable`。差し込んだ
+	// LLM の実装が原因を名乗らなければ `llm_unavailable` になる。時間切れは
+	// etoki が掛けた上限で決まるので、実装が名乗らなくても返る。上流の
 	// 混雑は etoki 自身の上限（`rate_limited` / `concurrency_limited`）とは
 	// 別の code で返る。
 	Code ErrorCode `json:"code"`
@@ -1179,6 +1200,10 @@ type InterpretationJob struct {
 	// Error 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。
 	Error *ErrorResponse `json:"error,omitempty"`
 	ID    string         `json:"id"`
+
+	// InterpretationInput このジョブが読んだ入力の要約。`AnnotationStatus.interpretationInput`
+	// と同じ作り方で、保存のあとにそちらと比べる（ADR 0123）。
+	InterpretationInput string `json:"interpretationInput"`
 
 	// Result 解釈の結果。`Interpretation` に、囲みの外から添えたもの（`context`）を
 	// 加えたもの（ADR 0093）。

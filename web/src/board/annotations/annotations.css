@@ -31,6 +31,10 @@
   font-size: var(--text-xs);
   line-height: 1.6;
   white-space: nowrap;
+  /* 札は一覧の見出し（名前）を出す（#517）。長い名前で枠の外へはみ出さない。 */
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /*
@@ -106,8 +110,9 @@
 
 /*
  * 見出しは 2 段（#201）。1 段目が名前・状態・キャンバスで見る・閉じる、2 段目が
- * 粒度と種別の選択と、GitHub にあるもの・実行の履歴の開閉。**ここはスクロール
- * させない。** 開いた中身（一覧）は長くなりうるので、本文の頭に出す。
+ * 粒度と種別の選択と、GitHub にあるもの・実行の履歴の開閉。**並べる・重ねる置き方
+ * では、ここはスクロールさせない**（スマホは下の `.annotation-detail-body` の
+ * あと）。開いた中身（一覧）は長くなりうるので、本文の頭に出す。
  */
 .annotation-detail-header {
   display: flex;
@@ -168,6 +173,22 @@
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-6) var(--space-7) 0;
+}
+
+/*
+ * スマホでは見出しも本文と一緒に流す（#517）。横向き（844×390 など）では、
+ * 上の帯と見出し 2 段と下の帯で、下書きを読める高さが 70px ほどしか残らなかった。
+ * 流すのは面全体で、**下の帯は面の下端に貼り付いたまま**（`sticky` の基準が面に
+ * なる）。**高さで出し分けない。** 境目は置き方（`layout.ts`）の 1 つだけにする
+ * （ADR 0075）ので、縦向きでも見出しは流れる。
+ */
+.board[data-layout="phone"] .annotation-detail {
+  overflow-y: auto;
+}
+
+.board[data-layout="phone"] .annotation-detail-body {
+  flex: none;
+  overflow-y: visible;
 }
 
 /* 見出しの開閉で開く、GitHub にあるもの・実行の履歴。 */
@@ -495,6 +516,7 @@
 
 .draft-kind,
 .draft-previous select,
+.draft-parent select,
 .draft-title {
   font-size: var(--text-sm);
   padding: var(--space-1) var(--space-2);
@@ -510,6 +532,53 @@
   flex-wrap: wrap;
   gap: var(--space-3);
   margin-top: var(--space-1);
+}
+
+/*
+ * 親の epic の付け替え（#436）。「更新する / 新しく作る」と同じく見出しの行には
+ * 置かない。候補の名前はタイトルなので長くなりうる。欄が行からはみ出さないよう
+ * 縮ませる。
+ */
+.draft-parent {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.draft-parent select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* 足した項目を取り除く（#436）。本文の下の右に寄せ、見出しの行を空けておく。 */
+.draft-remove {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-1);
+}
+
+/*
+ * 下書きは `.plain-list` の中に並ぶので、注釈の一覧のカード向けの
+ * `.plain-list button`（幅いっぱい・枠つき）が当たる。控えめなボタンの形に戻す。
+ * クラスまで指して、その規則より強くする。
+ */
+.draft-remove button.quiet {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  padding: 0 var(--space-5);
+  border-color: transparent;
+}
+
+/* 項目を足す（#436）。一覧の末尾に置く。 */
+.draft-add {
+  margin: 0 0 var(--space-4);
+}
+
+.draft-add .hint {
+  margin: var(--space-1) 0 0;
 }
 
 .draft-title {

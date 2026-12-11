@@ -28,7 +28,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
  *
  * - **作成中に保存させない。** 実行中にシーンが変わると、作られた内容と記録
  *   される `content_hash` が食い違いうる。
- * - **保存中に作成させない。** 保存は `creations` を捨てるので、GitHub には
+ * - **保存中に作成させない。** 保存は `creations` を捨てうるので、GitHub には
  *   残ったまま結果だけ消える。作られていないと思って再実行した開発者が
  *   draft issue を重複させる。
  * - **取り込みはキャンバスを丸ごと置き換える**ので、保存とも作成とも同じ

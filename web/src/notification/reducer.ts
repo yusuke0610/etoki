@@ -20,7 +20,8 @@ const DEFAULT_DURATION: Record<NotificationKind, number | null> = {
 export type NotificationsEvent =
   | { type: "add"; id: number; options: NotifyOptions }
   | { type: "dismiss"; id: number }
-  | { type: "dismissKey"; key: string };
+  | { type: "dismissKey"; key: string }
+  | { type: "dismissScope"; scope: string };
 
 /**
  * 通知の並びを更新する純関数。新しいものが先頭。
@@ -45,6 +46,8 @@ export function notificationsReducer(
       return state.filter((n) => n.id !== event.id);
     case "dismissKey":
       return state.filter((n) => n.key !== event.key);
+    case "dismissScope":
+      return state.filter((n) => n.scope !== event.scope);
   }
 }
 
@@ -64,5 +67,6 @@ function toNotification(id: number, options: NotifyOptions): Notification {
     action: options.action,
     duration,
     key: options.key,
+    scope: options.scope,
   };
 }

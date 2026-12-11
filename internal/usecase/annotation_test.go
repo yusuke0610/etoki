@@ -1,8 +1,10 @@
 package usecase_test
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/yusuke0610/etoki/internal/domain"
@@ -311,5 +313,57 @@ func saveRuns(t *testing.T, mappings *fakeMappings, annotationID string, n int) 
 		}); err != nil {
 			t.Fatalf("SaveRun: %v", err)
 		}
+	}
+}
+
+// 矢印の節が上限を超える絵は、一覧で入力の要約を組み立てない（#545）。節は
+// 矢印ごとに結び先の文字を書き出すので、保存の上限の中のシーンでも桁違いに
+// 膨らむ。一覧は取得のたびにすべての絵でこれを組むので、測らずに組むと一覧の
+// 取得がメモリを食い潰す。
+//
+// 切れると: 空文字ではなく要約が返る（組み立ててしまっている）。
+func TestListStates_SkipsInputOfOversizedConnections(t *testing.T) {
+	t.Parallel()
+
+	const nameLen = 64 << 10
+	name := strings.Repeat("x", nameLen)
+	// 1 本ごとに結び先の名前を 2 回書く。上限を越える本数にする。
+	arrows := usecase.MaxConnectionsSectionBytes/(2*nameLen) + 1
+	var b strings.Builder
+	b.WriteString(`{"type":"excalidraw","elements":[` +
+		`{"id":"annot-1","type":"frame","customData":{"etoki":{"granularity":""}}},` +
+		`{"id":"u","type":"rectangle","frameId":"annot-1"},` +
+		`{"id":"u-l","type":"text","text":"` + name + `","containerId":"u"}`)
+	for i := range arrows {
+		fmt.Fprintf(&b, `,{"id":"a%d","type":"arrow","frameId":"annot-1",`+
+			`"startBinding":{"elementId":"u"},"endBinding":{"elementId":"u"},"endArrowhead":"arrow"}`, i)
+	}
+	b.WriteString(`]}`)
+
+	states, _, err := usecase.NewAnnotationService(
+		&fakeBoards{board: newBoard(b.String())}, &fakeMappings{}).ListStates(t.Context(), "board-1")
+	if err != nil {
+		t.Fatalf("ListStates() = %v", err)
+	}
+	if len(states) != 1 {
+		t.Fatalf("states = %d 件, want 1", len(states))
+	}
+	if got := states[0].InterpretationInput; got != "" {
+		t.Errorf("InterpretationInput = %q, want 空文字（上限を超える節を組み立てない）", got)
+	}
+}
+
+// 上限の内側なら、いつもどおり入力の要約を返す。空文字に倒すのは上限を越えた
+// ときだけ。
+func TestListStates_ReportsInputWithinLimit(t *testing.T) {
+	t.Parallel()
+
+	states, _, err := usecase.NewAnnotationService(
+		&fakeBoards{board: newBoard(interpretScene)}, &fakeMappings{}).ListStates(t.Context(), "board-1")
+	if err != nil {
+		t.Fatalf("ListStates() = %v", err)
+	}
+	if len(states) == 0 || states[0].InterpretationInput == "" {
+		t.Fatalf("states = %+v, want 入力の要約が載る", states)
 	}
 }

@@ -25,9 +25,9 @@
 | [0019](0019-group-boards-by-target.md)                           | ボードは作成先でまとめて見せ、Project の表示名はスナップショットで持つ       | 採用                 |
 | [0020](0020-detect-scene-save-conflicts.md)                      | シーンの保存は版を照合し、衝突を検知だけする                                 | 採用                 |
 | [0021](0021-warn-before-leaving-with-unsaved-changes.md)         | 未保存のまま離れる直前に確認を出す（自動保存も下書きも持たない）             | 採用                 |
-| [0022](0022-link-panel-items-to-frames.md)                       | パネルの項目とキャンバスのフレームは選択で結ぶ                               | 採用                 |
+| [0022](0022-link-panel-items-to-frames.md)                       | パネルの項目とキャンバスのフレームは選択で結ぶ                               | 採用（追記で改めた） |
 | [0023](0023-record-created-issue-body.md)                        | 作成した draft issue の本文を記録する（作成時に控えなければ取れない）        | 採用                 |
-| [0024](0024-select-and-edit-before-creating.md)                  | 作る前に選ばせ、手直しさせる（構造の変更は画面に出す）                       | 採用                 |
+| [0024](0024-select-and-edit-before-creating.md)                  | 作る前に選ばせ、手直しさせる（足す・親の付け替えも。構造の変更は画面に出す） | 採用                 |
 | [0025](0025-link-to-created-drafts.md)                           | 作成先の URL は組み立てず、GitHub が返したものを控える                       | 採用                 |
 | [0026](0026-update-changed-drafts.md)                            | changed の出口を作る（対応づけは LLM に解釈させ、決めるのは開発者）          | 採用                 |
 | [0027](0027-error-boundaries-keep-the-canvas.md)                 | 描画に失敗しても真っ白にせず、境界はキャンバスの外側に置く                   | 採用                 |
@@ -111,4 +111,7 @@
 | [0111](0111-split-claude-md-by-directory.md)                     | 1 つのディレクトリで閉じる約束は、そのディレクトリの `CLAUDE.md` に置く      | 採用                 |
 | [0120](0120-split-images-across-save-requests.md)                | 保存で送る画像は何回かに分け、基盤の JSON でない 413 も「大きすぎる」と読む  | 採用                 |
 | [0121](0121-llm-effort-setting.md)                               | 思考の深さ（effort）は設定にし、未設定なら送らない                           | 採用                 |
+| [0123](0123-keep-unchanged-interpretations-on-save.md)           | 保存のあと、入力が変わっていない絵の解釈は捨てない                           | 採用                 |
 | [0125](0125-read-github-before-overwriting.md)                   | 書き換える直前に GitHub を読み、etoki が書いたものと違えば止める             | 採用                 |
+| [0127](0127-name-llm-timeouts-and-dropped-connections.md)        | LLM の時間切れは自分の code で返し、途中で切れた接続は混雑に寄せる           | 採用                 |
+| [0133](0133-require-ci-checks-in-a-separate-ruleset.md)          | CI の job を bypass の無いルールセットで必須にし、main 追従は課さない        | 採用                 |
