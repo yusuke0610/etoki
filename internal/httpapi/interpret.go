@@ -149,6 +149,7 @@ func toInterpretationResponse(result usecase.InterpretationResult) apitypes.Inte
 	out := apitypes.InterpretationResult{
 		Summary:     result.Interpretation.Summary,
 		ContentHash: result.ContentHash,
+		BaseRunID:   result.BaseRunID,
 		Context:     toInterpretationContext(result.Context),
 		// nil を返すと JSON が null になる。常に配列にする。
 		Items: make([]apitypes.InterpretedItem, 0, len(result.Interpretation.Items)),

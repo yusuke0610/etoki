@@ -105,6 +105,10 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
     "絵解きのあとにボードが変わりました。絵解きからやり直してください。",
   previous_item_unknown:
     "更新先がこの絵のものではありません。絵解きからやり直してください。",
+  // 解釈のあとに作成が記録された（ADR 0122）。**ボードは変わっていない**ので
+  // content_hash_mismatch の文に畳まない。何が作られたかを先に確かめさせる。
+  creation_conflict:
+    "この絵解きのあとに、別のタブか端末、または応答の届かなかった作成で、GitHub への作成が記録されました。GitHub にあるものを確かめてから、絵解きからやり直してください。",
   // 大きさで弾かれた。**上限に届くのはほぼ貼った画像なので、そこまで言い切る。**
   // 「ボードが大きすぎます」だけでは、描いたものを減らせと読めてしまう。
   scene_too_large:
@@ -289,6 +293,58 @@ function retryWait(seconds: number | undefined): string {
   if (seconds === undefined || !Number.isInteger(seconds) || seconds < 1) return "";
   const length = seconds < 60 ? `${seconds} 秒` : `${Math.ceil(seconds / 60)} 分`;
   return `${length}ほど待ってから試してください。`;
+}
+
+/**
+ * 作成の応答が返ってこなかったときの文言（ADR 0122）。
+ *
+ * **作られていないとは言わない。** サーバーは手を付けたぶんを記録している
+ * （ADR 0051）ので、応答だけを失った作成は GitHub に残っている。注釈の状態は
+ * 取り直してあるので、作成済みになっていればそれが答え。押し直しても、作られて
+ * いれば `creation_conflict` で止まる。
+ */
+const CREATION_NO_RESPONSE =
+  "作成の応答が届きませんでした。GitHub に作られているかもしれません。作成済みになっていたら、GitHub にあるものを確かめてから、絵解きからやり直してください。";
+
+/** etoki の手前（プロキシなど）が、応答を待ちきれずに返すステータス。 */
+const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
+
+/**
+ * 作成が GitHub に届いたかどうか分からない失敗か（ADR 0122）。
+ *
+ * etoki の応答が届かなかったとき。fetch そのものが落ちた場合と、etoki の手前
+ * （プロキシの時間切れなど）が 502〜504 を返した場合がある。後者はサーバーが
+ * 作って記録したあとでも起きる。**etoki 自身が返す 502・503 は必ず契約の code を
+ * 載せる**ので、`internal`（契約の外から来た応答の既定、`boards.ts`）のまま届いた
+ * 502〜504 は手前から来たものと読める。
+ *
+ * 状態の取り直し（`useCreation`）と文言（`describeCreationFailure`）は、この
+ * 1 つの分類で決める。別々に決めると、取り直したのに「作れなかった」と言う、
+ * またはその逆が起きる。
+ */
+export function isCreationOutcomeUnknown(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return true;
+  return e.code === "internal" && GATEWAY_STATUSES.has(e.status);
+}
+
+/**
+ * 作成の失敗を画面に出せる形にする。
+ *
+ * **応答が返ってこなかったときだけ言い方を変える。** ほかの場面の「etoki に
+ * 接続できませんでした」は、取り消せない書き込みについては足りない。届かな
+ * かったのは応答だけかもしれない。
+ */
+export function describeCreationFailure(e: unknown): Failure {
+  const action = "作成できませんでした";
+  if (!(e instanceof ApiError)) {
+    log.error(action, e);
+    return { message: `${action}: ${CREATION_NO_RESPONSE}`, detail: "" };
+  }
+  if (isCreationOutcomeUnknown(e)) {
+    // 手前が返した本文（HTML のことが多い）は、何が返ったかの手掛かりとして畳む。
+    return { message: `${action}: ${CREATION_NO_RESPONSE}`, detail: e.message };
+  }
+  return describeFailure(action, e);
 }
 
 /**
