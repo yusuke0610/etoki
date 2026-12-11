@@ -1075,7 +1075,7 @@ func TestCreate_DoesNotRecordRejectedFirstWrite(t *testing.T) {
 			mappings := &fakeMappings{}
 			svc := newCreationService(t, gh, mappings)
 
-			run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation())
+			run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), nil, interpretation())
 			if !errors.Is(err, usecase.ErrCreationIncomplete) || !errors.Is(err, port.ErrNotAccepted) {
 				t.Fatalf("Create() = %v, want ErrCreationIncomplete と ErrNotAccepted", err)
 			}
@@ -1108,7 +1108,7 @@ func TestCreate_LeavesRejectedWriteOutOfRun(t *testing.T) {
 	mappings := &fakeMappings{}
 	svc := newCreationService(t, gh, mappings)
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation())
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), nil, interpretation())
 	if !errors.Is(err, usecase.ErrCreationIncomplete) {
 		t.Fatalf("Create() = %v, want ErrCreationIncomplete", err)
 	}
@@ -1159,7 +1159,7 @@ func TestCreate_LeavesRejectedUpdateOutOfRun(t *testing.T) {
 		},
 	}
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in)
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), in)
 	if !errors.Is(err, usecase.ErrCreationIncomplete) {
 		t.Fatalf("Create() = %v, want ErrCreationIncomplete", err)
 	}
@@ -1181,7 +1181,7 @@ func TestCreate_RecordsItemWhenFieldWriteIsRejected(t *testing.T) {
 	mappings := &fakeMappings{}
 	svc := newCreationService(t, gh, mappings)
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation())
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), nil, interpretation())
 	if !errors.Is(err, usecase.ErrCreationIncomplete) || !errors.Is(err, port.ErrNotAccepted) {
 		t.Fatalf("Create() = %v, want ErrCreationIncomplete と ErrNotAccepted", err)
 	}
