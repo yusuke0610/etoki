@@ -59,7 +59,7 @@
 | [0053](0053-confirm-login-before-granting.md)                    | login は最後にログインした 1 人に絞り、渡す前に相手を見せる                  | 一部置き換え（0107） |
 | [0054](0054-report-repository-list-truncation.md)                | 作成先の候補は打ち切りを添えて返し、絞り込みは手元で行う                     | 採用                 |
 | [0055](0055-theme-follows-os-and-canvas.md)                      | 配色は OS に従い、キャンバスと 1 つの値を共有し、シーンには載せない          | 採用                 |
-| [0056](0056-record-writes-with-unknown-delivery.md)              | 届いたか分からない書き込みも記録し、停止の猶予をその後始末から導く           | 採用                 |
+| [0056](0056-record-writes-with-unknown-delivery.md)              | 届いたか分からない書き込みも記録し、停止の猶予をその後始末から導く           | 採用（追記で改めた） |
 | [0057](0057-link-to-each-draft-issue.md)                         | 作った draft issue へは Project の URL に識別子を添えて辿らせる              | 採用                 |
 | [0058](0058-notifications-for-passing-failures.md)               | 通知は過ぎ去ってよい失敗のためのもので、状態は通知にしない                   | 採用                 |
 | [0059](0059-open-boards-by-url.md)                               | 開いているボードはクエリで URL に載せ、戻り先は state と一緒に持つ           | 採用                 |
@@ -114,3 +114,4 @@
 | [0122](0122-check-base-run-on-creation.md)                       | 作成は、解釈が読んだ前回ぶんの run と照合する                                | 採用                 |
 | [0123](0123-keep-unchanged-interpretations-on-save.md)           | 保存のあと、入力が変わっていない絵の解釈は捨てない                           | 採用                 |
 | [0127](0127-name-llm-timeouts-and-dropped-connections.md)        | LLM の時間切れは自分の code で返し、途中で切れた接続は混雑に寄せる           | 採用                 |
+| [0133](0133-require-ci-checks-in-a-separate-ruleset.md)          | CI の job を bypass の無いルールセットで必須にし、main 追従は課さない        | 採用                 |

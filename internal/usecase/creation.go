@@ -54,8 +54,11 @@ var (
 
 	// ErrCreationIncomplete は途中まで作成して失敗したことを表す。
 	//
-	// このエラーが返っても run は記録されている。GitHub 側の draft issue は
-	// 削除しないため、記録しないと追跡不能になる（ADR 0009）。
+	// GitHub に 1 件でも手を付けていれば、このエラーが返っても run は記録されて
+	// いる。GitHub 側の draft issue は削除しないため、記録しないと追跡不能になる
+	// （ADR 0009）。**何も変えていなければ run は無い。** 最初の 1 件の手前で
+	// リクエストが切れたとき（ADR 0051）と、最初の 1 件を GitHub が受理していないと
+	// 言い切れるとき（ADR 0056 の追記、#438）。
 	ErrCreationIncomplete = errors.New("etoki: draft issue creation did not complete")
 
 	// ErrContentHashMismatch は解釈時点と作成時点の保存済みシーンが違うことを表す。
@@ -260,10 +263,12 @@ func (s *CreationService) Create(
 	items, createErr := s.applyItems(ctx, projectID, in, fields, run.CreatedAt)
 	run.Items = items
 
-	// 1 件も手を付けていないなら記録するものが無い。**「作れなかった」ではなく
-	// 「触っていない」。** 手を付けた 1 件は、結果が分からなくても items に入り
-	// （ADR 0056）、空の依頼は手前で弾いている。ここに来るのは、最初の 1 件の
-	// 手前でリクエストが切れていたとき（ADR 0051）だけ。
+	// GitHub に何も変えていないなら記録するものが無い。手を付けた 1 件は、結果が
+	// 分からなくても items に入り（ADR 0056）、空の依頼は手前で弾いている。
+	// ここに来るのは、最初の 1 件の手前でリクエストが切れていたとき（ADR 0051）と、
+	// 最初の 1 件を GitHub が受理していないと言い切れるとき（ADR 0056 の追記、
+	// #438）だけ。**新しい run を足さないので、状態は前からある run で決まった
+	// まま**（初めての作成なら作成済みにならない）。同じ下書きから送り直せる。
 	if len(items) == 0 {
 		if createErr != nil {
 			return nil, createErr
@@ -368,7 +373,17 @@ func (s *CreationService) applyItems(
 				// 捨てると GitHub 側は変わったのに履歴は古いままになり、次の
 				// 3 状態判定が実物と食い違う（ADR 0009 / 0026）。**最初の 1 件で
 				// これが起きると、捨てた場合は run ごと残らない。**
-				created = append(created, saved)
+				//
+				// **例外は、draft issue の書き込みを受理していないと言い切れる
+				// とき**（ADR 0056 の追記、#438）。GitHub に何も無いので、記録すると
+				// 「届いたか分からない」と出て送り直せなくなる。理由は run の error に
+				// 残る（ADR 0043）。言い切れるかは実装が `port.ErrNotAccepted` を
+				// 名乗るかで決まり、名乗らなければ記録する側に倒れる。**書き込みの
+				// あとのフィールド設定で断られたものは記録する。** draft issue は
+				// もう変わっている。
+				if saved.Confirmed || !errors.Is(err, port.ErrNotAccepted) {
+					created = append(created, saved)
+				}
 				return created, fmt.Errorf("%w: %w", ErrCreationIncomplete, err)
 			}
 
@@ -416,12 +431,13 @@ func (s *CreationService) applyOne(
 	saved.ItemDatabaseID = ref.DatabaseID
 	saved.Action = action
 	if err != nil {
-		// **届いたかどうかを etoki は知らない。** 応答が返らなかったのか、GitHub が
-		// 受理せずに返したのかは、ここからは区別できない。区別を
-		// `port.GitHubClient` の実装に預けると、差し替えた実装しだいで守りが
-		// 変わる（ADR 0051 が停止の判断を実装に預けなかったのと同じ）。
-		// **分からない側に倒す。** 余分な記録は開発者が run を見れば分かるが、
-		// 記録の無い draft issue は GitHub を直接見るしかない（ADR 0009）。
+		// **届いたかどうかを etoki はふつう知らない。** 応答が返らなかったのか、
+		// GitHub が受理せずに返したのかは、たいていここからは区別できない。
+		// **分からない側に倒す**（Confirmed は false のまま）。余分な記録は開発者が
+		// run を見れば分かるが、記録の無い draft issue は GitHub を直接見るしか
+		// ない（ADR 0009）。応答から受理していないと言い切れるときは、実装が
+		// `port.ErrNotAccepted` を名乗り、applyItems が記録から外す（ADR 0056 の
+		// 追記、#438）。名乗り損ねた実装はこちら（記録する側）に落ちる。
 		return saved, err
 	}
 

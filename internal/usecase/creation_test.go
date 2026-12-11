@@ -1048,6 +1048,154 @@ func TestCreate_RejectsUnknownPreviousItem(t *testing.T) {
 	}
 }
 
+// GitHub が受理していないと言い切れる失敗は、手を付けた 1 件として記録しない
+// （ADR 0056 の追記、#438）。GitHub 側に何も無いので、記録すると「届いたか
+// 分からない」と出て、同じ下書きから選び直せなくなる。
+//
+// 1 件目で断られたら run を残さない。注釈は作成済みにならず、下書きの項目は
+// 選ばれたまま送り直せる。**原因の sentinel は残す。** 画面の打ち手（権限・
+// ログイン）はそちらで決まる。
+func TestCreate_DoesNotRecordRejectedFirstWrite(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		cause error
+	}{
+		{name: "原因の名乗り無し（レート制限）"},
+		{name: "401", cause: port.ErrNotAuthenticated},
+		{name: "data の無い FORBIDDEN", cause: port.ErrForbidden},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			gh := &fakeGitHub{
+				fields: projectFields(), rejectOnTitle: "決済フローの見直し", rejectErr: tt.cause,
+			}
+			mappings := &fakeMappings{}
+			svc := newCreationService(t, gh, mappings)
+
+			run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation())
+			if !errors.Is(err, usecase.ErrCreationIncomplete) || !errors.Is(err, port.ErrNotAccepted) {
+				t.Fatalf("Create() = %v, want ErrCreationIncomplete と ErrNotAccepted", err)
+			}
+			if tt.cause != nil && !errors.Is(err, tt.cause) {
+				t.Errorf("Create() = %v, want %v も辿れる", err, tt.cause)
+			}
+			if !strings.Contains(err.Error(), "決済フローの見直し") {
+				t.Errorf("どの項目で断られたかが無い: %v", err)
+			}
+			if run != nil {
+				t.Errorf("run = %+v, want nil", run)
+			}
+			if len(mappings.runs) != 0 {
+				t.Errorf("保存された run = %+v, want 0 件（GitHub に何も無い）", mappings.runs)
+			}
+			// 断られた epic の子には手を付けない。
+			if gh.attemptedCreates != 1 {
+				t.Errorf("作成の試行 = %d 回, want 1", gh.attemptedCreates)
+			}
+		})
+	}
+}
+
+// 2 件目以降で断られたら、それまでの run は残し、断られた 1 件は items に
+// 載せない。理由は run の error に残る（ADR 0043）。
+func TestCreate_LeavesRejectedWriteOutOfRun(t *testing.T) {
+	t.Parallel()
+
+	gh := &fakeGitHub{fields: projectFields(), rejectOnTitle: "返金導線の整理"}
+	mappings := &fakeMappings{}
+	svc := newCreationService(t, gh, mappings)
+
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation())
+	if !errors.Is(err, usecase.ErrCreationIncomplete) {
+		t.Fatalf("Create() = %v, want ErrCreationIncomplete", err)
+	}
+	if run == nil {
+		t.Fatal("run = nil, want 作れた 2 件の記録")
+	}
+	if got := confirmedTitles(run.Items); !slices.Equal(got, []string{"決済フローの見直し", "Stripe SDK の更新"}) {
+		t.Errorf("確定した items = %v", got)
+	}
+	if got := unconfirmedTitles(run.Items); len(got) != 0 {
+		t.Errorf("届いたか分からない items = %v, want 0 件（断られた 1 件は GitHub に無い）", got)
+	}
+
+	if len(mappings.runs) != 1 {
+		t.Fatalf("保存された run = %d 件, want 1", len(mappings.runs))
+	}
+	saved := mappings.runs[0]
+	if len(saved.Items) != 2 {
+		t.Errorf("保存された Items = %d 件, want 2", len(saved.Items))
+	}
+	if saved.Outcome != port.OutcomeIncomplete {
+		t.Errorf("Outcome = %q, want %q", saved.Outcome, port.OutcomeIncomplete)
+	}
+	if !strings.Contains(saved.Error, "返金導線の整理") || !strings.Contains(saved.Error, "rejected") {
+		t.Errorf("Error = %q, want 断られた項目と理由", saved.Error)
+	}
+}
+
+// 更新で断られたときも載せない。相手の ID は分かっているが、書き換えは
+// 起きていない。
+func TestCreate_LeavesRejectedUpdateOutOfRun(t *testing.T) {
+	t.Parallel()
+
+	gh := &fakeGitHub{fields: projectFields(), rejectOnTitle: "断られるほう"}
+	mappings := &fakeMappings{}
+	seedRun(t, mappings,
+		savedItem("PVTI_a", "e1", port.KindEpic, "先に通るほう"),
+		savedItem("PVTI_b", "i1", port.KindIssue, "前のタイトル"),
+	)
+	svc := newCreationService(t, gh, mappings)
+
+	first, second := "PVTI_a", "PVTI_b"
+	in := domain.Interpretation{
+		Summary: "s",
+		Items: []domain.InterpretedItem{
+			{LocalID: "e1", Kind: domain.KindEpic, Title: "書き換えたほう", PreviousItemID: &first},
+			{LocalID: "i1", Kind: domain.KindIssue, Title: "断られるほう", PreviousItemID: &second},
+		},
+	}
+
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in)
+	if !errors.Is(err, usecase.ErrCreationIncomplete) {
+		t.Fatalf("Create() = %v, want ErrCreationIncomplete", err)
+	}
+	if run == nil {
+		t.Fatal("run = nil, want 書き換えた 1 件の記録")
+	}
+	if len(run.Items) != 1 || run.Items[0].ItemID != "PVTI_a" || !run.Items[0].Confirmed {
+		t.Errorf("items = %+v, want 確定した PVTI_a の 1 件だけ", run.Items)
+	}
+}
+
+// draft issue を書いたあとのフィールド設定で断られても、その 1 件は確定として
+// 記録する。断られたのはフィールドだけで、draft issue はもう変わっている
+// （ADR 0009 / 0026）。
+func TestCreate_RecordsItemWhenFieldWriteIsRejected(t *testing.T) {
+	t.Parallel()
+
+	gh := &fakeGitHub{fields: projectFields(), rejectOnField: "F_kind"}
+	mappings := &fakeMappings{}
+	svc := newCreationService(t, gh, mappings)
+
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation())
+	if !errors.Is(err, usecase.ErrCreationIncomplete) || !errors.Is(err, port.ErrNotAccepted) {
+		t.Fatalf("Create() = %v, want ErrCreationIncomplete と ErrNotAccepted", err)
+	}
+	if run == nil {
+		t.Fatal("run = nil。draft issue は作られているのに記録が残らない")
+	}
+	if got := confirmedTitles(run.Items); !slices.Equal(got, []string{"決済フローの見直し"}) {
+		t.Errorf("確定した items = %v, want [決済フローの見直し]", got)
+	}
+	if len(run.Items) != 1 || run.Items[0].ItemID != "PVTI_a" {
+		t.Errorf("items = %+v, want 作った PVTI_a の 1 件", run.Items)
+	}
+}
+
 // 途中で失敗しても、そこまでの更新は run に残す。GitHub 側の書き換えは
 // 取り消せないので、記録しないと何が変わったのか追えない（ADR 0009）。
 func TestCreate_RecordsPartialUpdate(t *testing.T) {

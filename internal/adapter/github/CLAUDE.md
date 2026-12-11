@@ -32,6 +32,12 @@ GitHub アダプタの縁。GitHub API を叩く側で実際に踏んだ穴で�
   `x-ratelimit-remaining` が残っていても 403 + `retry-after` で来る。
   先に `port.ErrForbidden` に包むと、待てば直るものが権限エラーの導線に
   流れる（#28）。
+- **`port.ErrNotAccepted`（受理していない）を名乗るのは、相手の文書と仕様が
+  裏付けるときだけ**（ADR 0056 の追記、#438）。`data` の無い GraphQL のエラー、
+  401、レート制限と名乗る 403 / 429 の 3 つ。**`data` のある `FORBIDDEN` には
+  付けない。** field error で、それより前の副作用を仕様が否定しない。名乗り
+  すぎると作られた draft issue が記録から消え、押し直しで重複する。名乗り損ねは
+  安全側（未確定として記録）に落ちる。原因の sentinel の代わりにせず、一緒に包む。
 - **応答の形の揺れ（`node: null` 等）は、扱いを決めてテストで固定する**
   （`test-effectiveness.md`、#28）。
 

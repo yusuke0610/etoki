@@ -37,6 +37,10 @@ type stubGitHub struct {
 	canWrite bool
 	// fieldsErr が非 nil なら ListProjectFields が失敗する。
 	fieldsErr error
+	// rejectOnTitle の draft issue は rejectErr で断る。GitHub が受理して
+	// いないと言い切れる失敗（port.ErrNotAccepted、#438）を作るために使う。
+	rejectOnTitle string
+	rejectErr     error
 }
 
 func (s *stubGitHub) CanWriteProject(context.Context, string) (bool, error) {
@@ -80,6 +84,9 @@ func (s *stubGitHub) CreateDraftIssue(
 ) (port.ProjectItemRef, error) {
 	if item.Title == s.failOnTitle {
 		return port.ProjectItemRef{}, errors.New("github: boom")
+	}
+	if s.rejectOnTitle != "" && item.Title == s.rejectOnTitle {
+		return port.ProjectItemRef{}, s.rejectErr
 	}
 	s.seq++
 	return port.ProjectItemRef{
@@ -338,6 +345,111 @@ func TestCreateItems_ReportsPartialCreation(t *testing.T) {
 	}
 	if run == nil || len(run.Items) != 2 {
 		t.Errorf("部分的な run が記録されていない: %+v", run)
+	}
+}
+
+// 1 件目を GitHub が受理していないと言い切れるなら、run を残さず、原因どおりの
+// code で返す（ADR 0056 の追記、#438）。注釈は作成済みにならず、同じ下書きから
+// 送り直せる。
+func TestCreateItems_RejectedFirstWriteCreatesNothing(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name   string
+		err    error
+		status int
+		code   apitypes.ErrorCode
+		hint   string
+	}{
+		{
+			// 待ち時間は畳んだ本文に残る。
+			name: "レート制限",
+			err: fmt.Errorf("%w: github api: 403: You have exceeded a secondary rate limit "+
+				"(rate limited, retry-after: 60)", port.ErrNotAccepted),
+			status: http.StatusBadGateway,
+			code:   apitypes.ErrorCodeCreationIncomplete,
+			hint:   "retry-after: 60",
+		},
+		{
+			name:   "権限",
+			err:    fmt.Errorf("%w: %w: github graphql: FORBIDDEN", port.ErrForbidden, port.ErrNotAccepted),
+			status: http.StatusForbidden,
+			code:   apitypes.ErrorCodeForbiddenProject,
+			hint:   "FORBIDDEN",
+		},
+		{
+			name: "401",
+			err: fmt.Errorf("%w: %w: github api: 401: Bad credentials",
+				port.ErrNotAuthenticated, port.ErrNotAccepted),
+			status: http.StatusUnauthorized,
+			code:   apitypes.ErrorCodeLoginRequired,
+			hint:   "Bad credentials",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r, mappings := newCreateRouter(t, &stubGitHub{
+				rejectOnTitle: "決済フローの見直し", rejectErr: tt.err,
+			})
+
+			id := createTargetedBoard(t, r, "設計会")
+			saveAnnotatedScene(t, r, id)
+
+			rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(currentHash(t, r, id)))
+			if rec.Code != tt.status {
+				t.Fatalf("status = %d, want %d (%s)", rec.Code, tt.status, rec.Body)
+			}
+			got := decode[apitypes.ErrorResponse](t, rec)
+			if got.Code != tt.code {
+				t.Errorf("code = %q, want %q", got.Code, tt.code)
+			}
+			if !strings.Contains(got.Error, tt.hint) {
+				t.Errorf("error = %q, want %q を含む", got.Error, tt.hint)
+			}
+
+			run, err := mappings.FindLatestRun(t.Context(), id, "annot-1")
+			if err != nil {
+				t.Fatalf("FindLatestRun: %v", err)
+			}
+			if run != nil {
+				t.Errorf("run = %+v, want 記録なし（GitHub に何も無い）", run)
+			}
+		})
+	}
+}
+
+// 2 件目以降を断られたら、作れたぶんの run を返し、断られた 1 件は載せない
+// （ADR 0056 の追記、#438）。画面はそれを作っていないものとして選んだまま残す。
+func TestCreateItems_LeavesRejectedWriteOutOfResponse(t *testing.T) {
+	t.Parallel()
+
+	r, mappings := newCreateRouter(t, &stubGitHub{
+		rejectOnTitle: "Stripe SDK の更新",
+		rejectErr:     fmt.Errorf("%w: github api: 429: rate limited", port.ErrNotAccepted),
+	})
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(currentHash(t, r, id)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201 (%s)", rec.Code, rec.Body)
+	}
+	got := decode[apitypes.CreatedRun](t, rec)
+	if !got.Incomplete || !strings.Contains(got.Error, "429") {
+		t.Errorf("incomplete = %v, error = %q, want 途中で断られた理由", got.Incomplete, got.Error)
+	}
+	if len(got.Items) != 1 || got.Items[0].Title != "決済フローの見直し" || !got.Items[0].Confirmed {
+		t.Errorf("items = %+v, want 確定した 1 件だけ", got.Items)
+	}
+
+	run, err := mappings.FindLatestRun(t.Context(), id, "annot-1")
+	if err != nil {
+		t.Fatalf("FindLatestRun: %v", err)
+	}
+	if run == nil || len(run.Items) != 1 {
+		t.Errorf("run = %+v, want 確定した 1 件の記録", run)
 	}
 }
 
