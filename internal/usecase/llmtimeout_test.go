@@ -98,7 +98,11 @@ var timedCallers = map[string]struct {
 // causeLLM は ctx が終わるまで応えず、終わったら ctx の原因（context.Cause）を
 // 包んで返す LLMClient。net/http は ctx が切れるとこちらを返す（ctx.Err() では
 // ない）ので、既定のアダプタを通ったときの形になる。
+//
+// named を置くと、その port の sentinel も名乗る。
 type causeLLM struct {
+	named error
+
 	mu    sync.Mutex
 	calls int
 }
@@ -109,6 +113,9 @@ func (c *causeLLM) Complete(ctx context.Context, _ port.VisionRequest) (port.Vis
 	c.mu.Unlock()
 
 	<-ctx.Done()
+	if c.named != nil {
+		return port.VisionResponse{}, fmt.Errorf("%w: call messages api: %w", c.named, context.Cause(ctx))
+	}
 	return port.VisionResponse{}, fmt.Errorf("call messages api: %w", context.Cause(ctx))
 }
 
@@ -122,11 +129,14 @@ func (c *causeLLM) callCount() int {
 // 呼び出しごとに ctx で掛けるので、差し込んだ LLMClient でも効く。アダプタの
 // 上限に頼ると、自前の実装では効かない。
 //
-// **切れたことと上限の値は文言に残す。** 待ちきれなかったのか、向こうが断った
-// のかを、畳んだ詳細から見分けられるようにする。どれだけ延ばせばよいかの
-// 手掛かりにもなる。**切れ方は 2 通りとも見る。** ctx.Err() を返す実装と、
-// 原因を返す実装（net/http、つまり既定のアダプタ）のどちらでも
-// context.DeadlineExceeded を辿れる必要がある。
+// **切れたら ErrLLMTimedOut（llm_timed_out）で返す**（#444）。打ち手（待つ上限を
+// 延ばす・速いモデルにする・頼む量を減らす）が、設定を見直す llm_unavailable とは
+// 違う。見分けるのは上限を掛けたユースケース層なので、実装に名乗らせない。
+// **切れ方は 3 通りとも見る。** ctx.Err() を返す実装、原因を返す実装（net/http、
+// つまり既定のアダプタ）、切れたときに別の原因を名乗る実装のどれでも時間切れに
+// なる。名乗った原因は入れ子にしない（ADR 0087）。
+//
+// **切れたことと上限の値は文言に残す。** どれだけ延ばせばよいかの手掛かりになる。
 func TestLLMCallTimeout_EndsUnresponsiveCallWithoutRetry(t *testing.T) {
 	t.Parallel()
 
@@ -138,6 +148,9 @@ func TestLLMCallTimeout_EndsUnresponsiveCallWithoutRetry(t *testing.T) {
 		for kind, newLLM := range map[string]func() stuck{
 			"ctx.Err() を返す": func() stuck { return newGatedLLM(c.valid) }, // 放さないので、上限まで応えない
 			"原因を返す":         func() stuck { return &causeLLM{} },
+			// 切られたことを「接続が切れた」と読んで混雑を名乗る実装。時間切れを
+			// 見分けるのは上限を掛けた側で、実装の名乗りより先に決める。
+			"混雑を名乗る": func() stuck { return &causeLLM{named: port.ErrLLMOverloaded} },
 		} {
 			t.Run(name+"/"+kind, func(t *testing.T) {
 				t.Parallel()
@@ -145,11 +158,10 @@ func TestLLMCallTimeout_EndsUnresponsiveCallWithoutRetry(t *testing.T) {
 				llm := newLLM()
 				err := c.run(t, llm, 3, 30*time.Millisecond)
 
-				if !errors.Is(err, usecase.ErrLLMUnavailable) {
-					t.Fatalf("err = %v, want ErrLLMUnavailable", err)
-				}
-				if !errors.Is(err, context.DeadlineExceeded) {
-					t.Errorf("err = %v, want to reach context.DeadlineExceeded", err)
+				for name, sentinel := range llmFailureSentinels {
+					if got := errors.Is(err, sentinel); got != (name == "usecase.ErrLLMTimedOut") {
+						t.Errorf("errors.Is(%v, %s) = %v, want %v", err, name, got, name == "usecase.ErrLLMTimedOut")
+					}
 				}
 				for _, want := range []string{"no response within 30ms", "the limit for one call", "context deadline exceeded"} {
 					if !strings.Contains(err.Error(), want) {
@@ -181,6 +193,35 @@ func TestLLMCallTimeout_DoesNotBlameTheLimitForOtherFailures(t *testing.T) {
 				t.Errorf("err = %q, blames the limit for a failure that did not wait", err)
 			}
 		})
+	}
+}
+
+// 時間切れ（llm_timed_out）は 1 回の上限に当たったときだけ。ジョブの上限で
+// 切れたときは、呼び出しの外が止まった歯止め（ADR 0104）で、1 回の上限を延ばす
+// 打ち手が当たらないので名乗らない（#444）。ctx の期限が切れたことだけで決めると、
+// こちらも時間切れになる。
+func TestLLMCallTimeout_JobDeadlineIsNotTheCallLimit(t *testing.T) {
+	t.Parallel()
+
+	svc := usecase.NewInterpretationService(
+		&fakeBoards{board: newBoard(interpretScene)}, &fakeMappings{}, &causeLLM{}, newLimiter(),
+		usecase.WithMaxAttempts(1), usecase.WithCallTimeout(time.Minute))
+	jobs := usecase.NewInterpretationJobs(svc)
+	usecase.SetInterpretationJobTimeout(jobs, 30*time.Millisecond)
+
+	job, err := jobs.Start(t.Context(), "board-1", "annot-1", nil)
+	if err != nil {
+		t.Fatalf("Start() = %v", err)
+	}
+	job = waitDone(t, func() (usecase.InterpretationJob, error) {
+		return jobs.Get(t.Context(), "board-1", job.ID)
+	})
+	err = job.Err
+	if errors.Is(err, usecase.ErrLLMTimedOut) {
+		t.Errorf("err = %v, want not ErrLLMTimedOut（1 回の上限には当たっていない）", err)
+	}
+	if !errors.Is(err, usecase.ErrLLMUnavailable) {
+		t.Errorf("err = %v, want ErrLLMUnavailable", err)
 	}
 }
 

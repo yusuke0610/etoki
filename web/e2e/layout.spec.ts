@@ -456,4 +456,31 @@ test.describe("スマホの横長", () => {
     await ekidokiButton(page).click({ trial: true });
     await expect(boardBar(page)).toContainText("acme/web");
   });
+
+  // #517: 横向きでは、見出し 2 段と上下の帯で下書きを読める高さが 70px ほどしか
+  // 残らなかった。見出しも本文と一緒に流し、下の帯だけを下端に残す。
+  // 切れると: 見出しが居座り、下書きが覗き窓ほどの高さでしか読めない。
+  test("詳細は見出しごと流れ、下の帯は下端に残る", async ({ page }) => {
+    await openBoardWithMock(page, baseMock(), BOARD_NAME);
+    await openPanelTab(page, "絵解いた");
+    await interpret(annotationCard(page, "ログイン"));
+    const detail = annotationDetail(page, "ログイン");
+    const band = detail.locator(".annotation-detail-band");
+    await expect(band.getByRole("button", { name: "GitHub に作成する" })).toBeVisible();
+
+    await detail.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+
+    const [face, header, bandBox] = await Promise.all([
+      detail.boundingBox(),
+      detail.locator(".annotation-detail-header").boundingBox(),
+      band.boundingBox(),
+    ]);
+    if (!face || !header || !bandBox) throw new Error("詳細が表示されていない");
+    // 見出しは面の上へ流れ出ている。
+    expect(header.y + header.height).toBeLessThanOrEqual(face.y);
+    // 帯は面の下端に貼り付いたまま。
+    expect(Math.abs(bandBox.y + bandBox.height - (face.y + face.height))).toBeLessThan(2);
+  });
 });

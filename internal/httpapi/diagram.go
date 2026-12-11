@@ -35,7 +35,7 @@ func (h *handlers) generateDiagramDraft(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusAccepted, toDiagramJobResponse(job, false))
+	c.JSON(http.StatusAccepted, h.toDiagramJobResponse(job, false))
 }
 
 // listDiagramJobs は自分の図のドラフト生成のジョブを返す。結果は含めない。
@@ -44,7 +44,7 @@ func (h *handlers) listDiagramJobs(c *gin.Context) {
 		h.llmNotConfigured(c)
 		return
 	}
-	listJobs(h, c, h.diagramJobs, toDiagramJobResponse)
+	listJobs(h, c, h.diagramJobs, h.toDiagramJobResponse)
 }
 
 // getDiagramJob はジョブを 1 件返す。読んでも消えない。
@@ -53,7 +53,7 @@ func (h *handlers) getDiagramJob(c *gin.Context) {
 		h.llmNotConfigured(c)
 		return
 	}
-	getJob(h, c, h.diagramJobs, toDiagramJobResponse)
+	getJob(h, c, h.diagramJobs, h.toDiagramJobResponse)
 }
 
 // discardDiagramJob はジョブを捨てる。走っていれば止める。
@@ -70,7 +70,7 @@ func (h *handlers) discardDiagramJob(c *gin.Context) {
 // 失敗の理由は解釈のジョブと同じ写し方（jobErrorResponse）。withResult が false
 // なら結果は載せない（一覧）。**入力は常に載せる。** 開き直した画面が会話を
 // 戻すのに一覧から読む。
-func toDiagramJobResponse(job usecase.DiagramJob, withResult bool) apitypes.DiagramJob {
+func (h *handlers) toDiagramJobResponse(job usecase.DiagramJob, withResult bool) apitypes.DiagramJob {
 	out := apitypes.DiagramJob{
 		ID:        job.ID,
 		Status:    apitypes.DiagramJobStatus(job.Status),
@@ -86,7 +86,7 @@ func toDiagramJobResponse(job usecase.DiagramJob, withResult bool) apitypes.Diag
 		}
 	}
 	if job.Err != nil {
-		out.Error = jobErrorResponse(job.Err)
+		out.Error = h.jobErrorResponse(job.Err)
 	}
 	return out
 }
