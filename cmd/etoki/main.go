@@ -34,12 +34,6 @@ var usage = `usage:
   etoki                 サーバーを起動する
   etoki migrate         マイグレーションを適用する
   etoki version         動いている版を表示する
-  etoki grants [--login <login>]
-                        MCP のクライアントに許した接続を一覧する
-  etoki revoke [--yes] <grant-id>
-  etoki revoke [--yes] --login <login>
-                        接続を取り消す。--login はその利用者の接続をすべて。
-                        取り消す前に対象を見せて確かめる（--yes で省く）
 
 environment:
   ETOKI_ADDR            リッスンアドレス（既定: ` + etoki.DefaultAddr + `）
@@ -124,10 +118,8 @@ func run() error {
 		}
 	}()
 
-	// サブコマンドとその引数は手で読む。flag パッケージは位置引数より後ろの
-	// フラグを読まない（`revoke <grant-id> --yes` が通らない）うえ、空の `--login` を
-	// 断る判定（parseGrantsArgs）は結局ここで書くことになる。サブコマンドが
-	// 4 つに増えた時点で見直し、この判断のままにした。
+	// サブコマンドは手で読む。どれもフラグを取らないので、flag パッケージを
+	// 持ち込むほどのものが無い。
 	args := os.Args[1:]
 	switch {
 	case len(args) == 0:
@@ -138,20 +130,6 @@ func run() error {
 		// DB も環境変数も見ない。起動できない構成でも版を確かめられるようにする。
 		fmt.Println("etoki " + version.String())
 		return nil
-	case args[0] == "grants":
-		login, err := parseGrantsArgs(args[1:])
-		if err != nil {
-			fmt.Fprint(os.Stderr, usage)
-			return err
-		}
-		return listGrants(ctx, login)
-	case args[0] == "revoke":
-		target, err := parseRevokeArgs(args[1:])
-		if err != nil {
-			fmt.Fprint(os.Stderr, usage)
-			return err
-		}
-		return revoke(ctx, target)
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return fmt.Errorf("unknown command %q", args[0])
@@ -201,25 +179,21 @@ func serve(ctx context.Context) error {
 	}
 
 	srv, err := etoki.New(etoki.Options{
-		Addr:     os.Getenv("ETOKI_ADDR"),
-		Boards:   boards,
-		Mappings: sqlite.NewMappingRepository(db),
-		LLM:      llmClient,
-		GitHub:   githubClient,
-		Auth:     auth,
-		// 認証ありの構成で `/mcp` を OAuth で開く（ADR 0076）。Auth が nil なら
-		// etoki.New が使わない。
-		OAuthGrants:                  sqlite.NewOAuthGrantRepository(db),
-		OAuthClientMetadataDocuments: true,
-		WebDir:                       webDir,
-		PublicURL:                    os.Getenv(envPublicURL),
-		KindFieldName:                os.Getenv("ETOKI_GITHUB_KIND_FIELD"),
-		ParentFieldName:              os.Getenv("ETOKI_GITHUB_PARENT_FIELD"),
-		Logger:                       logger,
-		LLMLimits:                    limits,
-		LLMCallTimeout:               callTimeout,
-		AllowedOrigins:               splitList(os.Getenv(envAllowedOrigins)),
-		SetupHints:                   setupHints(),
+		Addr:            os.Getenv("ETOKI_ADDR"),
+		Boards:          boards,
+		Mappings:        sqlite.NewMappingRepository(db),
+		LLM:             llmClient,
+		GitHub:          githubClient,
+		Auth:            auth,
+		WebDir:          webDir,
+		PublicURL:       os.Getenv(envPublicURL),
+		KindFieldName:   os.Getenv("ETOKI_GITHUB_KIND_FIELD"),
+		ParentFieldName: os.Getenv("ETOKI_GITHUB_PARENT_FIELD"),
+		Logger:          logger,
+		LLMLimits:       limits,
+		LLMCallTimeout:  callTimeout,
+		AllowedOrigins:  splitList(os.Getenv(envAllowedOrigins)),
+		SetupHints:      setupHints(),
 	})
 	if err != nil {
 		return err
@@ -243,11 +217,8 @@ func serve(ctx context.Context) error {
 // ファイルのパスも返す（起動時のログと案内に載せる）。
 //
 // SQLite は接続時にファイルを作るため、未初期化でも開けてしまう。そのまま動かすと
-// 全 API が 500 を返し続け、管理用のコマンドは原因の分からない SQL エラーになる
-// ので、ここで落とす。適用は明示的な操作にしておきたいので自動では行わない。
-//
-// **serve と管理用のコマンド（openAuthDB）はどちらもここを通す。** 案内を 2 箇所に
-// 書くと、片方だけ古い手順を言う。
+// 全 API が 500 を返し続けるので、ここで落とす。適用は明示的な操作にしておき
+// たいので自動では行わない。
 func openMigratedDB(ctx context.Context) (*sql.DB, string, error) {
 	path := dbPath()
 

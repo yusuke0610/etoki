@@ -332,7 +332,6 @@ test.describe("図のドラフト", () => {
         interpretation: false,
         diagramDraft: false,
         creation: true,
-        mcpConnections: false,
       },
     };
     mock.diagramDraft = {

@@ -281,7 +281,6 @@ test.describe("mermaid を貼る", () => {
         interpretation: false,
         diagramDraft: false,
         creation: true,
-        mcpConnections: false,
       },
     };
     await openBoardWithMock(page, mock);

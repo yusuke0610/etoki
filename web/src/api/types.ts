@@ -185,15 +185,3 @@ export type ProjectFieldsCheck = Schemas["ProjectFieldsCheck"];
 
 /** そのボードで何ができるか。いまは作成先の Project に書けるかだけ。 */
 export type BoardAccess = Schemas["BoardAccess"];
-
-/** 同意の画面に出す、MCP のクライアントの認可の要求（ADR 0076）。 */
-export type OAuthAuthorization = Schemas["OAuthAuthorization"];
-
-/** 認可の要求への返事。要求はクエリ文字列のまま送り返す。 */
-export type OAuthDecisionRequest = Schemas["OAuthDecisionRequest"];
-
-/** 返事を受けたあとの遷移先（クライアントの戻り先）。 */
-export type OAuthDecision = Schemas["OAuthDecision"];
-
-/** MCP のクライアントに許した接続 1 件。 */
-export type OAuthGrant = Schemas["OAuthGrant"];

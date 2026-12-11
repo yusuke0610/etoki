@@ -18,7 +18,6 @@
 | `web/src/board/diagram/`               | 図のドラフトのチャットと mermaid の貼り付け              |
 | `web/src/board/target/`                | 作成先の選択と、GitHub へ辿るリンク                      |
 | `web/src/excalidraw/`                  | キャンバスに置くものと、シーンを読む純関数               |
-| `web/src/connections/`                 | MCP のクライアントへの同意の画面と、接続の一覧           |
 | `web/src/api/` `auth/` `notification/` | 契約の型と呼び出し、ログイン、通知                       |
 
 - **入口と設定が指すファイルは `web/src/` の直下に置く**（`main.tsx` /
@@ -46,7 +45,6 @@
 | `web/src/board/diagram/CLAUDE.md`     | 図のドラフトのチャット、mermaid の貼り付け |
 | `web/src/board/target/CLAUDE.md`      | GitHub へ辿るリンク                        |
 | `web/src/boards/CLAUDE.md`            | ボードの一覧                               |
-| `web/src/connections/CLAUDE.md`       | MCP のクライアントへの接続                 |
 | `web/src/excalidraw/CLAUDE.md`        | ひな形、表、mermaid の変換と前検査         |
 | `web/src/api/CLAUDE.md`               | 生成物                                     |
 | `web/e2e/CLAUDE.md`                   | モックの E2E                               |
@@ -528,10 +526,10 @@
   mermaid の貼り付け・削除の確認・ボードの背景のダイアログ
   （先に書き換えられていたと出た状態）・作成が済んだ下書き・キャンバスの
   メニュー・新しいボードのダイアログ・利用者のメニュー・注釈の詳細で開く
-  「GitHub にある」と「実行の履歴」・MCP の同意の画面・MCP の接続の
-  ダイアログ・作成先の Project を選んで確かめた結果（ADR 0088）・使い方の
-  ダイアログ（ADR 0094）・作るものは無いという答え（ADR 0103）・下書きに足した
-  項目（#436）。ボードを開いただけの検査には一度も含まれていない。
+  「GitHub にある」と「実行の履歴」・作成先の Project を選んで確かめた結果
+  （ADR 0088）・使い方のダイアログ（ADR 0094）・作るものは無いという答え
+  （ADR 0103）・下書きに足した項目（#436）。ボードを開いただけの検査には
+  一度も含まれていない。
 - **見えている文字は名前に含める**（WCAG 2.5.3、#311）。音声で操作する利用者は
   見えている文字を読み上げて押す。**中身の一部だけを `aria-label` /
   `aria-labelledby` で名前にしない。** カードのように名前を短く保ちたいものは、

@@ -32,7 +32,7 @@ func seedUser(t *testing.T, repo *sqlite.SessionRepository) port.User {
 }
 
 // login は改名で変わる。同定は (provider, subject) で行い、id は保たれる。
-// ここで id を振り直すと、セッションや MCP の許可が指す利用者を見失う。
+// ここで id を振り直すと、セッションが指す利用者を見失う。
 func TestUpsertUser_KeepsIDAcrossRename(t *testing.T) {
 	t.Parallel()
 
@@ -333,25 +333,6 @@ func TestDeletingUserCascades(t *testing.T) {
 	}
 }
 
-func TestFindUserByLogin(t *testing.T) {
-	t.Parallel()
-
-	repo := newSessions(t, newDB(t))
-	want := seedUser(t, repo)
-
-	got, err := repo.FindUserByLogin(t.Context(), "github", "octocat")
-	if err != nil {
-		t.Fatalf("FindUserByLogin: %v", err)
-	}
-	if got == nil || got.ID != want.ID {
-		t.Fatalf("FindUserByLogin() = %+v, want %+v", got, want)
-	}
-
-	if got, err = repo.FindUserByLogin(t.Context(), "github", "nobody"); err != nil || got != nil {
-		t.Errorf("FindUserByLogin(未知) = (%+v, %v), want (nil, nil)", got, err)
-	}
-}
-
 // upsertAs は subject を固定して login だけを変えながらログインさせる。
 func upsertAs(
 	t *testing.T, repo *sqlite.SessionRepository, subject, login string, at time.Time,
@@ -368,33 +349,40 @@ func upsertAs(
 	return u
 }
 
-// 改名で空いた login を別人が取った（#142）。A は bob から改名したが、etoki には
-// 入り直していないので、手元の行は bob のまま残る。**B がログインした時点で
-// bob を引いたら B が返らなければならない。** A が返ると、B のつもりの
-// claim で A に権限が渡る。
-func TestFindUserByLogin_PrefersTheLatestHolderAfterRename(t *testing.T) {
+// loginOf は ID で引いた行の login を返す。
+func loginOf(t *testing.T, repo *sqlite.SessionRepository, id string) string {
+	t.Helper()
+
+	u, err := repo.FindUser(t.Context(), id)
+	if err != nil || u == nil {
+		t.Fatalf("FindUser(%s) = (%+v, %v)", id, u, err)
+	}
+	return u.Login
+}
+
+// 改名で空いた login を別人が取った（#142、ADR 0053）。A は bob から改名したが、
+// etoki には入り直していないので、手元の行は bob のまま残る。**B のログインが
+// 通り、bob は B だけが持つ。** 外さないと、一意索引（マイグレーション 0012）が
+// B のログインを弾く。
+func TestUpsertUser_ReleasesLoginTakenByAnother(t *testing.T) {
 	t.Parallel()
 
 	repo := newSessions(t, newDB(t))
 	old := upsertAs(t, repo, "1", "bob", baseTime)
 	fresh := upsertAs(t, repo, "2", "bob", baseTime.Add(time.Hour))
 
-	got, err := repo.FindUserByLogin(t.Context(), "github", "bob")
-	if err != nil {
-		t.Fatalf("FindUserByLogin: %v", err)
-	}
-	if got == nil || got.ID != fresh.ID {
-		t.Fatalf("FindUserByLogin(bob) = %+v, want %s（最後にログインした bob）", got, fresh.ID)
+	if got := loginOf(t, repo, fresh.ID); got != "bob" {
+		t.Errorf("後から取った B の login = %q, want bob", got)
 	}
 
-	// 古い行は消さない。セッションや MCP の許可が指している（ID は保つ）。
-	// login だけを外すので、A が入り直せば新しい login で引けるようになる。
+	// 古い行は消さない。セッションが ID で指している。login だけを外すので、
+	// A が入り直せば新しい login が書かれる。
 	prev, err := repo.FindUser(t.Context(), old.ID)
 	if err != nil {
 		t.Fatalf("FindUser: %v", err)
 	}
 	if prev == nil || prev.Login != "" {
-		t.Errorf("以前の持ち主 = %+v, want login を外した行", prev)
+		t.Fatalf("以前の持ち主 = %+v, want login を外した行", prev)
 	}
 	if !prev.UpdatedAt.Equal(baseTime) {
 		t.Errorf("以前の持ち主の UpdatedAt = %v, want %v（最後にログインした時刻は動かさない）",
@@ -402,46 +390,26 @@ func TestFindUserByLogin_PrefersTheLatestHolderAfterRename(t *testing.T) {
 	}
 
 	renamed := upsertAs(t, repo, "1", "bob2", baseTime.Add(2*time.Hour))
-	if got, _ := repo.FindUserByLogin(t.Context(), "github", "bob2"); got == nil || got.ID != renamed.ID {
-		t.Errorf("入り直した A を新しい login で引けない: %+v", got)
+	if got := loginOf(t, repo, renamed.ID); got != "bob2" {
+		t.Errorf("入り直した A の login = %q, want bob2", got)
 	}
 }
 
-// GitHub の login は大文字小文字を区別しない。区別すると、Alice でログインした
-// 人を alice で claim したときに「まだログインしていない」と断られる（#142）。
-func TestFindUserByLogin_IgnoresCase(t *testing.T) {
+// GitHub の login は大文字小文字を区別しない。一意索引も区別せずに比べるので、
+// 外すときも同じ規則で比べる。区別すると、ALICE を取った人のログインが、
+// Alice を名乗ったままの行に当たって索引に弾かれる。
+func TestUpsertUser_ReleasesLoginIgnoringCase(t *testing.T) {
 	t.Parallel()
 
 	repo := newSessions(t, newDB(t))
-	want := upsertAs(t, repo, "1", "Alice", baseTime)
-
-	got, err := repo.FindUserByLogin(t.Context(), "github", "alice")
-	if err != nil {
-		t.Fatalf("FindUserByLogin: %v", err)
-	}
-	if got == nil || got.ID != want.ID {
-		t.Fatalf("FindUserByLogin(alice) = %+v, want %s", got, want.ID)
-	}
-
-	// 大文字小文字だけ違う login を別人が取っても、同じ規則で最後の 1 人に絞る。
+	old := upsertAs(t, repo, "1", "Alice", baseTime)
 	other := upsertAs(t, repo, "2", "ALICE", baseTime.Add(time.Hour))
-	if got, _ := repo.FindUserByLogin(t.Context(), "github", "Alice"); got == nil || got.ID != other.ID {
-		t.Errorf("FindUserByLogin(Alice) = %+v, want %s", got, other.ID)
+
+	if got := loginOf(t, repo, other.ID); got != "ALICE" {
+		t.Errorf("後から取った login = %q, want ALICE", got)
 	}
-}
-
-// 外した login（空文字）で引けてはいけない。空の入力が、login を外した行の
-// どれかに当たる。
-func TestFindUserByLogin_EmptyLoginFindsNobody(t *testing.T) {
-	t.Parallel()
-
-	repo := newSessions(t, newDB(t))
-	upsertAs(t, repo, "1", "bob", baseTime)
-	upsertAs(t, repo, "2", "bob", baseTime.Add(time.Hour))
-
-	got, err := repo.FindUserByLogin(t.Context(), "github", "")
-	if err != nil || got != nil {
-		t.Errorf("FindUserByLogin(\"\") = (%+v, %v), want (nil, nil)", got, err)
+	if got := loginOf(t, repo, old.ID); got != "" {
+		t.Errorf("以前の持ち主の login = %q, want 外した行", got)
 	}
 }
 

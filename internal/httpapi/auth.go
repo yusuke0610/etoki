@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -154,10 +155,16 @@ func (h *handlers) logout(c *gin.Context) {
 // ブラウザが :5173 にいて Vite が Host を書き換えずに転送するので、これで
 // 正しい値になる。
 //
-// 起点の組み立ては MCP の issuer と同じ（baseURL）。別々に組むと、同じ構成で
-// ログインの戻り先と issuer が別のホストを指しうる。
+// Host は originGuard（ADR 0013）がすでに許した値だけが届く。
 func (h *handlers) redirectURI(c *gin.Context) string {
-	return h.baseURL(c) + callbackPath
+	if h.publicURL != "" {
+		return strings.TrimRight(h.publicURL, "/") + callbackPath
+	}
+	scheme := "http"
+	if c.Request.TLS != nil {
+		scheme = "https"
+	}
+	return (&url.URL{Scheme: scheme, Host: c.Request.Host}).String() + callbackPath
 }
 
 // secureCookie は cookie に Secure を付けるかどうかを返す。

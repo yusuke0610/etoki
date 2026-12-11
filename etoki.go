@@ -16,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yusuke0610/etoki/internal/adapter/cimd"
 	"github.com/yusuke0610/etoki/internal/httpapi"
 	"github.com/yusuke0610/etoki/internal/usecase"
 	"github.com/yusuke0610/etoki/port"
@@ -166,21 +165,6 @@ type Options struct {
 	// nil なら New が ErrExposedWithoutAuth を返す。
 	Auth *Authenticator
 
-	// OAuthGrants は MCP のクライアントに発行する許可の保存先（ADR 0076）。任意。
-	//
-	// Auth と両方あるときだけ、認証ありの構成で `/mcp` を OAuth で開く。nil なら
-	// 認証ありの構成の `/mcp` はこれまでどおり 503 を返す（ADR 0071）。認証なしの
-	// 構成では使わない（`/mcp` は許可なしで開いている）。
-	OAuthGrants port.OAuthGrantRepository
-
-	// OAuthClientMetadataDocuments は、Client ID Metadata Document で名乗る
-	// MCP のクライアントを受けるか（ADR 0076）。
-	//
-	// 受けると、同意の画面を開いたときに client_id の URL を取りに行く。
-	// **外へ出ていく通信が 1 種類増える。** 行き先は公開アドレスの https だけに
-	// 絞ってあり、プロキシは使わない。false でも動的登録のクライアントは使える。
-	OAuthClientMetadataDocuments bool
-
 	// WebDir はビルド済みフロントエンド（web/dist）の置き場所。任意。
 	//
 	// 空なら画面を配らない。make dev では Vite が同じものを持っているので、
@@ -190,9 +174,8 @@ type Options struct {
 	// 「設定したのに配られない」を実行時の 404 に持ち越さないため。
 	WebDir string
 
-	// PublicURL は外から開く URL のオリジン。認可から戻ってくる先と、MCP の
-	// 認可サーバーの URL の組み立てに使い、セッションの cookie に Secure を
-	// 付けるかもこれで決まる。
+	// PublicURL は外から開く URL のオリジン。認可から戻ってくる先の組み立てに
+	// 使い、セッションの cookie に Secure を付けるかもこれで決まる。
 	//
 	// **ループバック以外で待ち受けるなら必須で、https に限る**
 	// （ErrExposedWithoutPublicURL、#507）。ループバックでは任意で、空なら
@@ -265,7 +248,7 @@ func NewAuthenticator(
 	if allowedSubject == "" {
 		return nil, errors.New("etoki: the user allowed to sign in is required")
 	}
-	return usecase.NewAuthService(provider, sessions, []string{allowedSubject}), nil
+	return usecase.NewAuthService(provider, sessions, allowedSubject), nil
 }
 
 // Server は etoki の HTTP サーバー。
@@ -360,16 +343,6 @@ func New(opts Options) (*Server, error) {
 		SetupHints:     opts.SetupHints,
 	}
 	deps.Auth = opts.Auth
-	// MCP のクライアントのための認可サーバー。**認証ありの構成でだけ組み立てる。**
-	// 発行した許可は「誰であるか」が決まって初めて意味を持つ（ADR 0076）。
-	if opts.Auth != nil && opts.OAuthGrants != nil {
-		var fetcher usecase.ClientMetadataFetcher
-		if opts.OAuthClientMetadataDocuments {
-			fetcher = cimd.New(opts.Logger)
-		}
-		deps.OAuth = usecase.NewOAuthServer(opts.OAuthGrants, fetcher)
-		deps.OAuthMetadataDocuments = opts.OAuthClientMetadataDocuments
-	}
 	// LLM が無いときはサービスを組み立てない。nil のまま渡し、ハンドラ側で
 	// 「設定されていない」と返す。
 	if opts.LLM != nil {
