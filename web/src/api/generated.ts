@@ -693,13 +693,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 自分の図のドラフト生成のジョブを返す
+         * 図のドラフト生成のジョブを返す
          * @description ボードを開き直したとき、走っている生成と、終わっているが受け取って
          *     いない生成を知るための口（ADR 0091）。始めた順。**結果は含めず、入力
          *     （`request`）は含める。** 画面はそれで、どの指示への答えかを会話ごと戻す。
          *     結果を取るのは `getDiagramJob`。
          *
-         *     自分が始めたものだけ。他の利用者のジョブは存在も見せない。
+         *     このボードのジョブを、始めた利用者によらず返す（ADR 0124）。
          */
         get: operations["listDiagramJobs"];
         put?: never;
@@ -798,12 +798,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 自分の解釈のジョブを返す
+         * 解釈のジョブを返す
          * @description ボードを開き直したとき、走っている解釈と、終わっているが受け取って
          *     いない解釈を知るための口（ADR 0085）。始めた順。**結果は含めない。**
          *     取るのは `getInterpretationJob`。
          *
-         *     自分が始めたものだけ。他の利用者のジョブは存在も見せない。
+         *     このボードのジョブを、始めた利用者によらず返す（ADR 0124）。
          */
         get: operations["listInterpretationJobs"];
         put?: never;
