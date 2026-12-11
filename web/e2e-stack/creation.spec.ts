@@ -6,6 +6,7 @@ import {
   importBoardFile,
   interpret,
   saveScene,
+  waitForBoard,
 } from "../e2e/helpers/board";
 import {
   ANNOTATION_NAME,
@@ -105,6 +106,62 @@ test("作って、文字を直して保存すると変更ありになり、絵�
     newEpic.title,
     newEpic.title,
   ]);
+});
+
+/**
+ * 2 つのタブで同じ注釈を絵解き、両方で作る（ADR 0122、#506）。
+ *
+ * 同じ下書きからの押し直しは、作成の応答を受けた画面が塞いでいる（ADR 0052）。
+ * **応答を受けなかったタブは塞がれない。** 作成してもシーンは変わらないので、
+ * ハッシュの照合（ADR 0010）も通る。ここで見るのは、解釈が持ち帰った前提の run を
+ * 画面が送り返し、サーバーがいまの最新と比べて止めること。どちらかがずれると、
+ * 後のタブが同じ 3 件をもう一度作り、消せない draft issue が重複する。
+ */
+test("2 つのタブで絵解いて両方で作ると、後から作った側は作らずに止まる", async ({
+  page,
+  context,
+  request,
+}, testInfo) => {
+  const word = uniqueWord(testInfo);
+  const name = `二重作成 ${word}`;
+  await newBoard(page, name);
+  await importBoardFile(page, brainstormFile(word));
+  await saveScene(page);
+  await expect(page.getByText("未保存", { exact: true })).toBeHidden();
+
+  // 保存したあとに、もう 1 つのタブで同じボードを開く（ADR 0059）。
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await waitForBoard(other, name);
+
+  // 両方で、作る前に絵解く。
+  const card = annotationCard(page, ANNOTATION_NAME);
+  const detail = annotationDetail(page, ANNOTATION_NAME);
+  const otherCard = annotationCard(other, ANNOTATION_NAME);
+  const otherDetail = annotationDetail(other, ANNOTATION_NAME);
+  await interpret(card);
+  await interpret(otherCard);
+  await expect(
+    otherDetail.getByRole("button", { name: "GitHub に作成する" }),
+  ).toBeEnabled();
+
+  // 先のタブで作る。
+  await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+  await expect(detail.locator(".creation-result")).toContainText("3 件を作成しました");
+
+  // 後のタブは先の作成を知らない。押せるが、作らずに止まる。
+  await otherDetail.getByRole("button", { name: "GitHub に作成する" }).click();
+  await expect(
+    otherDetail.getByText(/別のタブか端末、または応答の届かなかった作成/),
+  ).toBeVisible();
+  // 取り直したので、後のタブのカードも作成済みになる。
+  await expect(otherCard).toContainText("作成済み");
+
+  // **偽の GitHub には 3 件だけ。** 画面の文だけでは、作ったうえで失敗を出す実装
+  // でも通る。
+  const items = await fakeItems(request, word);
+  expect(items).toHaveLength(3);
+  expect(items.map((item) => item.updates)).toEqual([0, 0, 0]);
 });
 
 /**

@@ -2,7 +2,12 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, boardsApi } from "../../api/boards";
-import type { CreatedRun, Interpretation, SyncItem } from "../../api/types";
+import type {
+  AnnotationStatus,
+  CreatedRun,
+  Interpretation,
+  SyncItem,
+} from "../../api/types";
 import { useExclusion } from "../exclusion";
 import { useCreation } from "./useCreation";
 
@@ -50,10 +55,23 @@ const created: CreatedRun = {
   items: [item],
 };
 
+function status(id: string, lastSyncedAt: string | undefined): AnnotationStatus {
+  return {
+    id,
+    name: id,
+    granularity: "",
+    interpretationInput: `input-${id}`,
+    state: lastSyncedAt === undefined ? "uncreated" : "created",
+    ...(lastSyncedAt === undefined ? {} : { lastSyncedAt }),
+  };
+}
+
 function setup() {
   const recordCreated = vi.fn();
   const discardRuns = vi.fn();
-  const refreshAnnotations = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const refreshAnnotations = vi
+    .fn<() => Promise<AnnotationStatus[] | null>>()
+    .mockResolvedValue(null);
   const onRunRecorded = vi.fn<(boardId: string) => void>();
   const hook = renderHook(() => {
     const exclusive = useExclusion();
@@ -82,7 +100,9 @@ describe("useCreation", () => {
     await act(() => hook.result.current.creation.create("a1", 3, interpretation));
 
     expect(createItems).toHaveBeenCalledWith("b1", "a1", interpretation);
-    expect(recordCreated).toHaveBeenCalledWith("a1", 3, [item]);
+    // 項目だけでなく応答ごと渡す。下書きはその runId を次の作成の前提にする
+    // （ADR 0122）。
+    expect(recordCreated).toHaveBeenCalledWith("a1", 3, created);
     expect(discardRuns).toHaveBeenCalledWith("a1");
     expect(refreshAnnotations).toHaveBeenCalledTimes(1);
     expect(hook.result.current.creation.states.a1).toEqual({
@@ -94,7 +114,7 @@ describe("useCreation", () => {
 
   it("注釈の状態を取り直すあいだは実行中のままにする", async () => {
     vi.spyOn(boardsApi, "createItems").mockResolvedValue(created);
-    const refreshing = deferred<void>();
+    const refreshing = deferred<AnnotationStatus[] | null>();
     const { hook, refreshAnnotations } = setup();
     refreshAnnotations.mockReturnValue(refreshing.promise);
 
@@ -110,7 +130,7 @@ describe("useCreation", () => {
     expect(hook.result.current.exclusive.running).toBe("creating");
 
     await act(async () => {
-      refreshing.resolve();
+      refreshing.resolve(null);
       await creating;
     });
     expect(hook.result.current.creation.states.a1).toEqual({
@@ -139,6 +159,169 @@ describe("useCreation", () => {
     // run を記録しなかったときだけ）。固定を立てると、まだ選び直せるボードで
     // 「作成先を変更」が消える。
     expect(onRunRecorded).not.toHaveBeenCalled();
+  });
+
+  // **作られているかもしれない失敗では、作られていないと言わず、状態を取り直す**
+  // （ADR 0122）。応答が届かなかった作成はサーバーが記録していることがあり、
+  // 取り直せばカードが作成済みになる。取り直してから失敗にする（成功と同じ）。
+  //
+  // 切れると: 「etoki に接続できませんでした」とだけ出て、作れていないと思って
+  // 絵解き直さずに押し直す。取り直しが抜けると、作れていてもカードが未作成のまま。
+  it("応答が届かなかったら、作られているかもしれないと言い、状態を取り直してから失敗にする", async () => {
+    vi.spyOn(boardsApi, "createItems").mockRejectedValue(
+      new TypeError("Failed to fetch"),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const refreshing = deferred<AnnotationStatus[] | null>();
+    const { hook, recordCreated, discardRuns, refreshAnnotations, onRunRecorded } =
+      setup();
+    refreshAnnotations.mockReturnValue(refreshing.promise);
+
+    let creating!: Promise<void>;
+    act(() => {
+      creating = hook.result.current.creation.create("a1", 3, interpretation);
+    });
+    await act(async () => {
+      await vi.waitFor(() => expect(refreshAnnotations).toHaveBeenCalledTimes(1));
+    });
+    expect(hook.result.current.creation.states.a1).toEqual({ status: "running" });
+    expect(hook.result.current.exclusive.running).toBe("creating");
+
+    await act(async () => {
+      refreshing.resolve(null);
+      await creating;
+    });
+    const state = hook.result.current.creation.states.a1;
+    expect(state?.status).toBe("error");
+    const message = state?.status === "error" ? state.failure.message : "";
+    expect(message).toContain("作成の応答が届きませんでした。");
+    expect(message).toContain("GitHub に作られているかもしれません。");
+    expect(message).toContain(
+      "GitHub にあるものを確かめてから、絵解きからやり直してください。",
+    );
+    expect(discardRuns).toHaveBeenCalledWith("a1");
+    expect(recordCreated).not.toHaveBeenCalled();
+    // 記録したかは分からない。固定を立てると、まだ選び直せるボードで
+    // 「作成先を変更」が消える。
+    expect(onRunRecorded).not.toHaveBeenCalled();
+    expect(hook.result.current.exclusive.running).toBeNull();
+  });
+
+  // etoki の手前（プロキシ）の時間切れも、応答が届かなかったのと同じ（ADR 0122）。
+  // サーバーは作って記録したあとかもしれない。手前の本文は契約の外なので、code は
+  // `internal` のまま届く（`boards.ts`）。
+  //
+  // 切れると: 「内部エラー」とだけ出て、作れたかもしれないことを言わず、カードも
+  // 未作成のまま残る。
+  it.each([502, 503, 504])(
+    "etoki の手前が %i を返したら、作られているかもしれないと言い、状態を取り直す",
+    async (status) => {
+      vi.spyOn(boardsApi, "createItems").mockRejectedValue(
+        new ApiError(status, "internal", "<html>Gateway Timeout</html>"),
+      );
+      const { hook, recordCreated, discardRuns, refreshAnnotations, onRunRecorded } =
+        setup();
+
+      await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+
+      const state = hook.result.current.creation.states.a1;
+      expect(state?.status).toBe("error");
+      const failure = state?.status === "error" ? state.failure : undefined;
+      // 案内の後半（作成済みなら確かめて絵解き直す）は応答が届かなかったときと
+      // 共有している。この分岐だけ削られても気づけるよう、ステータスごとに見る。
+      expect(failure?.message).toContain("作成の応答が届きませんでした。");
+      expect(failure?.message).toContain("GitHub に作られているかもしれません。");
+      expect(failure?.message).toContain(
+        "作成済みになっていたら、GitHub にあるものを確かめてから、絵解きからやり直してください。",
+      );
+      // 手前が返した本文は、手掛かりとして畳んだ側にだけ置く。
+      expect(failure?.detail).toBe("<html>Gateway Timeout</html>");
+      expect(refreshAnnotations).toHaveBeenCalledTimes(1);
+      expect(discardRuns).toHaveBeenCalledWith("a1");
+      expect(recordCreated).not.toHaveBeenCalled();
+      expect(onRunRecorded).not.toHaveBeenCalled();
+    },
+  );
+
+  // 応答が届かなくても、取り直した一覧にこの注釈の run があれば記録は確かにある
+  // （ADR 0014）。
+  //
+  // 切れると: カードは作成済みになるのに、開き直すまで「作成先を変更」が押せたまま
+  // 残り、押した先で 409 になる。
+  it("作られたか分からなくても、取り直した一覧に run があれば、run があるボードを伝える", async () => {
+    vi.spyOn(boardsApi, "createItems").mockRejectedValue(
+      new ApiError(504, "internal", "<html>Gateway Timeout</html>"),
+    );
+    const { hook, refreshAnnotations, onRunRecorded } = setup();
+    refreshAnnotations.mockResolvedValue([
+      status("a1", "2026-10-07T00:00:00Z"),
+      status("a2", undefined),
+    ]);
+
+    await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+
+    expect(onRunRecorded).toHaveBeenCalledTimes(1);
+    expect(onRunRecorded).toHaveBeenCalledWith("b1");
+  });
+
+  // 一覧で run があるのが別の注釈なら、この作成が記録されたかは分からないまま。
+  it("取り直した一覧でこの注釈に run が無ければ、固定を伝えない", async () => {
+    vi.spyOn(boardsApi, "createItems").mockRejectedValue(
+      new ApiError(504, "internal", "<html>Gateway Timeout</html>"),
+    );
+    const { hook, refreshAnnotations, onRunRecorded } = setup();
+    refreshAnnotations.mockResolvedValue([
+      status("a1", undefined),
+      status("a2", "2026-10-07T00:00:00Z"),
+    ]);
+
+    await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+
+    expect(onRunRecorded).not.toHaveBeenCalled();
+  });
+
+  // etoki 自身の 5xx は契約の code を載せ、作っていないと答えている。手前の時間切れと
+  // 取り違えて取り直さない。
+  it("etoki 自身が返した 500 の internal は、作られているかもしれないとは言わない", async () => {
+    vi.spyOn(boardsApi, "createItems").mockRejectedValue(
+      new ApiError(500, "internal", "etoki: internal error"),
+    );
+    const { hook, refreshAnnotations } = setup();
+
+    await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+
+    // 失敗の状態と、etoki の内部エラーという案内が残ること自体も見る。否定だけ
+    // では、状態を更新せずに終わる実装も通す。
+    const state = hook.result.current.creation.states.a1;
+    expect(state?.status).toBe("error");
+    const message = state?.status === "error" ? state.failure.message : "";
+    expect(message).toContain("etoki の内部でエラーが起きました。");
+    expect(message).not.toContain("作られているかもしれません");
+    expect(refreshAnnotations).not.toHaveBeenCalled();
+  });
+
+  // 解釈のあとに作成が記録されていた（ADR 0122）。記録は確かにあるので、状態を
+  // 取り直し、作成先の固定も伝える。
+  it("解釈のあとに作成が記録されていたら、状態を取り直し、run があるボードを伝える", async () => {
+    vi.spyOn(boardsApi, "createItems").mockRejectedValue(
+      new ApiError(409, "creation_conflict", "etoki: another creation was recorded"),
+    );
+    const { hook, recordCreated, discardRuns, refreshAnnotations, onRunRecorded } =
+      setup();
+
+    await act(() => hook.result.current.creation.create("a1", 3, interpretation));
+
+    const state = hook.result.current.creation.states.a1;
+    expect(state?.status).toBe("error");
+    const message = state?.status === "error" ? state.failure.message : "";
+    expect(message).toContain("別のタブか端末、または応答の届かなかった作成");
+    expect(message).toContain(
+      "GitHub にあるものを確かめてから、絵解きからやり直してください。",
+    );
+    expect(refreshAnnotations).toHaveBeenCalledTimes(1);
+    expect(discardRuns).toHaveBeenCalledWith("a1");
+    expect(onRunRecorded).toHaveBeenCalledWith("b1");
+    expect(recordCreated).not.toHaveBeenCalled();
   });
 
   // 切れると: 最初の作成のあと、開き直すまで「作成先を変更」が押せたまま残り、
@@ -260,7 +443,7 @@ describe("useCreation", () => {
       status: "done",
       run: created,
     });
-    expect(recordCreated).toHaveBeenCalledWith("a1", 3, [item]);
+    expect(recordCreated).toHaveBeenCalledWith("a1", 3, created);
   });
 
   it.each(["saving", "importing"] as const)("%s の最中は API を呼ばない", async (op) => {

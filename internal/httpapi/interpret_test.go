@@ -173,6 +173,10 @@ func TestInterpretAnnotation(t *testing.T) {
 	if got.ContentHash != currentHash(t, r, id) {
 		t.Errorf("contentHash = %v, want %s", got.ContentHash, currentHash(t, r, id))
 	}
+	// 一度も作っていないので、前提にした run は無い（ADR 0122）。
+	if got.BaseRunID != nil {
+		t.Errorf("baseRunId = %d, want 省略", *got.BaseRunID)
+	}
 
 	if len(got.Items) != 2 {
 		t.Fatalf("len(items) = %d, want 2", len(got.Items))

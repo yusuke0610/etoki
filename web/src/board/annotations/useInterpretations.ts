@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, boardsApi } from "../../api/boards";
 import { describeFailure } from "../../api/errorMessage";
-import type { AnnotationStatus, Granularity, SyncItem } from "../../api/types";
+import type { AnnotationStatus, CreatedRun, Granularity } from "../../api/types";
 import { exportAnnotationImage, imageDigest } from "../../excalidraw/image";
 import { createGenerations } from "../generation";
 import { JOB_POLL_INTERVAL_MS } from "../jobPolling";
@@ -70,7 +70,7 @@ export type Interpretations = {
   recordCreated: (
     annotationId: string,
     interpretationId: number,
-    items: SyncItem[],
+    created: CreatedRun,
   ) => void;
   /**
    * 保存のあとに比べる画像を、いまのキャンバスから書き出す（ADR 0123）。引いた
@@ -472,13 +472,13 @@ export function useInterpretations({
 
   // 下書きはこれを見て、作れた項目を同じ下書きから新規に作らせない（ADR 0052）。
   const recordCreated = useCallback(
-    (annotationId: string, interpretationId: number, items: SyncItem[]) => {
+    (annotationId: string, interpretationId: number, created: CreatedRun) => {
       apply((prev) => {
         const state = prev[annotationId];
         if (!state) return prev;
         return {
           ...prev,
-          [annotationId]: recordCreatedIn(state, interpretationId, items),
+          [annotationId]: recordCreatedIn(state, interpretationId, created),
         };
       });
     },

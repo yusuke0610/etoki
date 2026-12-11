@@ -1,5 +1,5 @@
 import type { Failure } from "../../api/errorMessage";
-import type { Granularity, InterpretationResult, SyncItem } from "../../api/types";
+import type { CreatedRun, Granularity, InterpretationResult } from "../../api/types";
 
 /**
  * 1 つの注釈に残す解釈の件数。
@@ -66,8 +66,12 @@ export type InterpretationRun = {
    *
    * **回ごとに分けて持つ。** 下書きが外すのは 1 回の作成で増えたぶんだけ
    * （`markCreated`）なので、平らにすると「どこまで反映したか」を数えられない。
+   *
+   * **応答をそのまま持つ。** 下書きは最後の回の `runId` を次の作成の前提にする
+   * （ADR 0122）。項目だけを持つと、この解釈から作ったあとに同じ下書きから
+   * 押した作成が、解釈が読んだ古い run を前提にして 409 で止まる。
    */
-  created?: SyncItem[][];
+  created?: CreatedRun[];
 };
 
 /** 1 つの注釈ぶんの解釈の状態。 */
@@ -229,13 +233,13 @@ export function selectInterpretation(
 export function recordCreated(
   prev: InterpretationState,
   id: number,
-  items: SyncItem[],
+  created: CreatedRun,
 ): InterpretationState {
   if (!prev.runs.some((r) => r.id === id)) return prev;
   return {
     ...prev,
     runs: prev.runs.map((r) =>
-      r.id === id ? { ...r, created: [...(r.created ?? []), items] } : r,
+      r.id === id ? { ...r, created: [...(r.created ?? []), created] } : r,
     ),
   };
 }

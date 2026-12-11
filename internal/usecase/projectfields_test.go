@@ -123,7 +123,7 @@ func TestCheckProjectFields_AgreesWithCreate(t *testing.T) {
 
 			gh := &fakeGitHub{fields: tc.fields}
 			_, createErr := newCreationService(t, gh, &fakeMappings{}).Create(
-				t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation())
+				t.Context(), "board-1", "annot-1", currentContentHash(t), nil, interpretation())
 			stopped := errors.Is(createErr, usecase.ErrProjectFieldMissing)
 
 			if (check.Status == usecase.ProjectFieldsMissing) != stopped {

@@ -164,11 +164,7 @@ func arrowSymbol(c domain.Connection) string {
 // 改行を空白に置き換えると日本語の語の途中に空白が入る（「チームの開 発者」）。
 // 小型モデルはそれを title にそのまま写した。
 func promptText(t domain.TextElement) string {
-	text := t.Text
-	if t.Original != "" {
-		text = t.Original
-	}
-	return strings.ReplaceAll(text, "\n", " ")
+	return strings.ReplaceAll(t.Unwrapped(), "\n", " ")
 }
 
 // promptTexts は要素ごとの文字を、解釈に渡す形（promptText）に置き換える。
