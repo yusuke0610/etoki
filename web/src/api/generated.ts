@@ -63,8 +63,11 @@ export interface paths {
         };
         /**
          * ログイン状態を返す
-         * @description **常に 200 を返す。** 未ログインを 401 で伝えると、認証を設定していない
-         *     構成の起動時にも 401 が出て、本当の失効と見分けがつかなくなる。
+         * @description **未ログインでも 200 を返す。** 未ログインを 401 で伝えると、認証を設定
+         *     していない構成の起動時にも 401 が出て、本当の失効と見分けがつかなくなる。
+         *
+         *     セッションを引けなかった（DB の失敗）ときは 500。未ログインとは答えない
+         *     （#515）。答えると画面はログインの画面に倒れ、障害がログアウトに見える。
          *
          *     `authRequired` が false なら認証を設定していない。画面はログインを
          *     求めない（ADR 0015）。
@@ -2304,9 +2307,15 @@ export interface operations {
     };
     completeLogin: {
         parameters: {
-            query: {
-                code: string;
-                state: string;
+            query?: {
+                /** @description 認可が通ったときに付く。`error` が付いたときは付かない */
+                code?: string;
+                state?: string;
+                /**
+                 * @description 認可が通らなかったときに認証基盤が付ける（RFC 6749 4.1.2.1）。
+                 *     認可の画面で取り消すと `access_denied`
+                 */
+                error?: string;
             };
             header?: never;
             path?: never;
@@ -2315,12 +2324,15 @@ export interface operations {
         requestBody?: never;
         responses: {
             /**
-             * @description 画面へ戻す。成功時だけでなく、state が古い・code を使い切った
-             *     場合もここに来る。ブラウザのトップレベル遷移に JSON を返すと
-             *     利用者が生のエラー本文を見ることになるため。
+             * @description 画面へ戻す。成功時だけでなく、失敗したときもここに来る。ブラウザの
+             *     トップレベル遷移に JSON を返すと、利用者が生のエラー本文を見る
+             *     ことになるため。失敗したときは理由の印を付けて戻す。画面はこれを
+             *     読んで理由を出し、URL から消す。
              *
-             *     ログインを通さない相手だったときは `/?login=denied` へ戻す
-             *     （#492）。画面はこれを読んで理由を出し、URL から消す
+             *     - `/?login=denied`: ログインを通さない相手だった（#492）
+             *     - `/?login=cancelled`: 認可の画面で取り消した（`error=access_denied`、#515）
+             *     - `/?login=failed`: それ以外（state が古い・code を使い切った・
+             *       引き換えの失敗・`error` のほかの値、#515）
              */
             302: {
                 headers: {
@@ -2328,7 +2340,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code か state が付いていない（直接叩かれた場合） */
+            /** @description code か state が付いておらず、`error` も無い（直接叩かれた場合） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2338,7 +2350,6 @@ export interface operations {
                 };
             };
             403: components["responses"]["Forbidden"];
-            500: components["responses"]["InternalError"];
             /** @description 認証が設定されていない */
             503: {
                 headers: {
