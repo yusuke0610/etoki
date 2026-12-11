@@ -870,6 +870,9 @@ export interface paths {
          *
          *     `contentHash` は解釈時点の保存済みシーンのもの。現在のシーンと食い違うと
          *     409 を返す（ADR 0010）。
+         *
+         *     `baseRunId` は解釈が前回ぶんとして読んだ run。この注釈の最新の run と
+         *     食い違うと、何も作らずに 409（`creation_conflict`）を返す（ADR 0122）。
          */
         post: operations["createItems"];
         delete?: never;
@@ -981,7 +984,7 @@ export interface components {
          *     別の code で返る。
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "edited_on_github" | "draft_unavailable" | "parent_unavailable" | "target_not_selected" | "project_field_missing" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "diagram_failed" | "diagram_chat_too_long" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
+        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "edited_on_github" | "draft_unavailable" | "parent_unavailable" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "diagram_failed" | "diagram_chat_too_long" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
         /** @description 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。 */
         ErrorResponse: {
             code: components["schemas"]["ErrorCode"];
@@ -1921,6 +1924,21 @@ export interface components {
              *     受け取ったものをそのまま送り返す
              */
             contentHash: string;
+            /**
+             * Format: int64
+             * @description 解釈が前回ぶんとして読んだ、この注釈の最新の run（ADR 0122）。
+             *     一度も作っていなければ省略する。
+             *
+             *     **作成はこれをいまの最新の run と照合する。** 食い違えば、解釈の
+             *     あとに別のタブや端末、または応答の届かなかった作成で記録が増えて
+             *     いる。前回ぶんを見ずに読んだ解釈のまま作ると、消せない draft issue が
+             *     重複するので 409（`creation_conflict`）で止める。
+             *
+             *     フロントは組み立てない。解釈の結果から受け取り、作成の応答が返ったら
+             *     その `runId` を同じ下書きの次の値にする（保存の `baseUpdatedAt` と
+             *     同じ形、ADR 0020）
+             */
+            baseRunId?: number;
             /**
              * @description 解釈の結果では空でありうる。空は「この囲みから作るものは無い」という
              *     LLM の答えで、そう読んだ理由は `summary` にある（ADR 0103）。
@@ -3423,9 +3441,11 @@ export interface operations {
             /**
              * @description どれも書かずに止めた。原因は `code` で分かれる。
              *
-             *     - `content_hash_mismatch` / `previous_item_unknown` … 解釈時点と
-             *       現在のシーンの contentHash が食い違うか、`previousItemId` か
-             *       `parentItemId` がその注釈のものではない。どちらも解釈からやり直す
+             *     - `content_hash_mismatch` / `previous_item_unknown` /
+             *       `creation_conflict` … 解釈時点と現在のシーンの contentHash が
+             *       食い違うか、`previousItemId` か `parentItemId` がその注釈のもの
+             *       ではないか、解釈のあとにこの注釈の作成が記録された。どれも解釈
+             *       からやり直す
              *     - `parent_unavailable` … `parentItemId` で指した epic が、GitHub で
              *       issue に変換されたか消されている（ADR 0134）。親を選び直して
              *       送り直す

@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type {
+  CreatedRun,
   Granularity,
   Interpretation,
   InterpretedItem,
@@ -92,7 +93,7 @@ export function DraftEditor({
   granularity: Granularity;
   result: Interpretation;
   /** この解釈から作ったもの。作成の 1 回ごとに 1 要素（ADR 0052）。 */
-  created: SyncItem[][];
+  created: CreatedRun[];
   creation?: CreationState;
   /** 保存中は入力も止める。保存が解釈ごと捨てうるため（ADR 0123）。 */
   saving: boolean;

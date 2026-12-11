@@ -255,3 +255,42 @@ func TestInterpretAnnotation_ReturnsOtherFramesItems(t *testing.T) {
 		t.Errorf("context.otherItems = %+v, want %+v", got, want)
 	}
 }
+
+// 解釈は、前回ぶんとして読んだこの注釈の最新の run を結果に載せる（ADR 0122）。
+// 作成はこれを送り返し、いまの最新と照合する。**別の絵の run は数えない。**
+// 別の絵の run を最後に積み、ボードで最新のものを返す実装を落とす。
+func TestInterpretAnnotation_ReturnsBaseRun(t *testing.T) {
+	t.Parallel()
+
+	llm := &stubLLM{text: validInterpretation}
+	boards, mappings := newRepos(t)
+	r := newInterpretRouterOn(t, llm, boards, mappings)
+	id := createBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+
+	var latest int64
+	for i, annotationID := range []string{"annot-1", "annot-1", "annot-other"} {
+		runID, err := mappings.SaveRun(t.Context(), port.SyncRun{
+			BoardID: id, AnnotationID: annotationID, ContentHash: "h",
+			CreatedAt: fixedTime, Outcome: port.OutcomeComplete,
+			Items: []port.SyncItem{{
+				ItemID: fmt.Sprintf("PVTI_%d", i), Kind: port.KindEpic, Title: "認証の整備", LocalID: "e1",
+				Action: port.ActionCreated, Confirmed: true, CreatedAt: fixedTime,
+			}},
+		})
+		if err != nil {
+			t.Fatalf("SaveRun: %v", err)
+		}
+		if annotationID == "annot-1" {
+			latest = runID
+		}
+	}
+
+	job := interpretAndWait(t, r, id, "annot-1", nil)
+	if job.Result == nil {
+		t.Fatalf("job = %+v, want 結果あり", job)
+	}
+	if got := job.Result.BaseRunID; got == nil || *got != latest {
+		t.Errorf("baseRunId = %v, want %d", got, latest)
+	}
+}

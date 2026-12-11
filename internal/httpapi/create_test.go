@@ -308,8 +308,20 @@ func TestCreateItems_KeepsPastRuns(t *testing.T) {
 	id := createTargetedBoard(t, r, "設計会")
 	saveAnnotatedScene(t, r, id)
 
-	first := decode[map[string]any](t, do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(currentHash(t, r, id))))
-	second := decode[map[string]any](t, do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(currentHash(t, r, id))))
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(currentHash(t, r, id)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("1 回目の status = %d, want 201 (%s)", rec.Code, rec.Body)
+	}
+	first := decode[map[string]any](t, rec)
+	// 2 回目は 1 回目の run を前提にする（画面が作成の応答の runId を次の前提に
+	// するのと同じ、ADR 0122）。
+	body := createBody(currentHash(t, r, id))
+	body["baseRunId"] = first["runId"]
+	rec = do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("2 回目の status = %d, want 201 (%s)", rec.Code, rec.Body)
+	}
+	second := decode[map[string]any](t, rec)
 
 	if first["runId"] == second["runId"] {
 		t.Errorf("2 回目が同じ run を上書きしている: %v", first["runId"])
@@ -818,15 +830,19 @@ func TestCreateItems_StopsWhenEditedOnGitHub(t *testing.T) {
 	saveAnnotatedScene(t, r, id)
 	hash := currentHash(t, r, id)
 
-	if rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash)); rec.Code != http.StatusCreated {
-		t.Fatalf("1 回目の作成: %d %s", rec.Code, rec.Body)
+	first := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", first.Code, first.Body)
 	}
+	// 書き換えは 1 回目の run を前提にする（ADR 0122）。
+	baseRunID := decode[map[string]any](t, first)["runId"]
 	// 作った issue（2 件目）を GitHub で直す。
 	gh.putDraft("PVTI_b", port.DraftIssue{Title: "Stripe SDK の更新", Body: "受け入れ条件を足した"})
 
 	update := func(overwriteVersion string) *httptest.ResponseRecorder {
 		t.Helper()
 		body := createBody(hash)
+		body["baseRunId"] = baseRunID
 		items, _ := body["items"].([]map[string]any)
 		items[0]["previousItemId"] = "PVTI_a"
 		items[1]["previousItemId"] = "PVTI_b"
@@ -889,13 +905,17 @@ func TestCreateItems_DraftUnreadableIsBadGateway(t *testing.T) {
 	saveAnnotatedScene(t, r, id)
 	hash := currentHash(t, r, id)
 
-	if rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash)); rec.Code != http.StatusCreated {
-		t.Fatalf("1 回目の作成: %d %s", rec.Code, rec.Body)
+	first := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", first.Code, first.Body)
 	}
+	// 書き換えは 1 回目の run を前提にする（ADR 0122）。
+	baseRunID := decode[map[string]any](t, first)["runId"]
 	// GitHub に繋がらず読めない。
 	gh.readErr = errors.New("github: connection reset by peer")
 
 	body := createBody(hash)
+	body["baseRunId"] = baseRunID
 	items, _ := body["items"].([]map[string]any)
 	items[0]["previousItemId"] = "PVTI_a"
 	seq := gh.seq
@@ -956,6 +976,77 @@ func TestCreateItems_RejectsMismatchedContentHash(t *testing.T) {
 	}
 	if run != nil {
 		t.Errorf("hash が食い違っているのに run が記録されている: %+v", run)
+	}
+}
+
+// 解釈のあとに作成が記録されていたら、何も作らずに 409 で止める（ADR 0122）。
+// 別のタブで作られた・応答が届かなかった作成のあとに、前回ぶんを見ずに読んだ
+// 解釈のまま押すと、消せない draft issue が重複する。
+//
+// 前提の省略（一度も作っていなかった解釈）と、古い前提（2 つ前の run）の両方を
+// 見る。どちらかだけを見ると、省略を「照合しない」に倒す実装か、ID を比べずに
+// 有無だけを見る実装が素通りする。
+func TestCreateItems_RejectsCreationAfterInterpretation(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		// base は 2 回作ったあとに送る前提。runs は記録された run の ID（古い順）。
+		base func(runs []any) any
+	}{
+		{"前提なし（一度も作っていなかった解釈）", func([]any) any { return nil }},
+		{"古い前提（2 つ前の run）", func(runs []any) any { return runs[0] }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			gh := &stubGitHub{}
+			r, mappings := newCreateRouter(t, gh)
+
+			id := createTargetedBoard(t, r, "設計会")
+			saveAnnotatedScene(t, r, id)
+
+			// 1 回目と、それを前提にした 2 回目。どちらも通る。
+			var runs []any
+			var base any
+			for range 2 {
+				body := createBody(currentHash(t, r, id))
+				if base != nil {
+					body["baseRunId"] = base
+				}
+				rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+				if rec.Code != http.StatusCreated {
+					t.Fatalf("前提どおりの作成: status = %d, want 201 (%s)", rec.Code, rec.Body)
+				}
+				base = decode[map[string]any](t, rec)["runId"]
+				runs = append(runs, base)
+			}
+			calls := gh.seq
+
+			body := createBody(currentHash(t, r, id))
+			if b := tc.base(runs); b != nil {
+				body["baseRunId"] = b
+			}
+			rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+			if rec.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409 (%s)", rec.Code, rec.Body)
+			}
+			got := decode[apitypes.ErrorResponse](t, rec)
+			if got.Code != apitypes.ErrorCodeCreationConflict {
+				t.Errorf("code = %q, want %q", got.Code, apitypes.ErrorCodeCreationConflict)
+			}
+			if gh.seq != calls {
+				t.Errorf("前提が食い違っているのに GitHub を呼んでいる: %d 回", gh.seq-calls)
+			}
+			run, err := mappings.FindLatestRun(t.Context(), id, "annot-1")
+			if err != nil {
+				t.Fatalf("FindLatestRun: %v", err)
+			}
+			if run == nil || float64(run.ID) != runs[1] {
+				t.Errorf("最新 run = %+v, want %v のまま（何も記録しない）", run, runs[1])
+			}
+		})
 	}
 }
 
@@ -1386,14 +1477,17 @@ func TestCreateItems_StopsWhenTheTargetIsNoLongerADraft(t *testing.T) {
 	saveAnnotatedScene(t, r, id)
 	hash := currentHash(t, r, id)
 
-	if rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash)); rec.Code != http.StatusCreated {
-		t.Fatalf("1 回目の作成: %d %s", rec.Code, rec.Body)
+	first := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", first.Code, first.Body)
 	}
 	// epic は issue に変換され、issue は直された。
 	gh.converted = map[string]bool{"PVTI_a": true}
 	gh.putDraft("PVTI_b", port.DraftIssue{Title: "Stripe SDK の更新", Body: "受け入れ条件を足した"})
 
 	body := createBody(hash)
+	// 書き換えは 1 回目の run を前提にする（ADR 0122）。
+	body["baseRunId"] = decode[map[string]any](t, first)["runId"]
 	items, _ := body["items"].([]map[string]any)
 	items[0]["previousItemId"] = "PVTI_a"
 	items[1]["previousItemId"] = "PVTI_b"

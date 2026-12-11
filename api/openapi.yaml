@@ -1297,6 +1297,9 @@ paths:
 
         `contentHash` は解釈時点の保存済みシーンのもの。現在のシーンと食い違うと
         409 を返す（ADR 0010）。
+
+        `baseRunId` は解釈が前回ぶんとして読んだ run。この注釈の最新の run と
+        食い違うと、何も作らずに 409（`creation_conflict`）を返す（ADR 0122）。
       requestBody:
         required: true
         description: 解釈のエンドポイントが返したものをそのまま送り返す
@@ -1325,9 +1328,11 @@ paths:
           description: |
             どれも書かずに止めた。原因は `code` で分かれる。
 
-            - `content_hash_mismatch` / `previous_item_unknown` … 解釈時点と
-              現在のシーンの contentHash が食い違うか、`previousItemId` か
-              `parentItemId` がその注釈のものではない。どちらも解釈からやり直す
+            - `content_hash_mismatch` / `previous_item_unknown` /
+              `creation_conflict` … 解釈時点と現在のシーンの contentHash が
+              食い違うか、`previousItemId` か `parentItemId` がその注釈のもの
+              ではないか、解釈のあとにこの注釈の作成が記録された。どれも解釈
+              からやり直す
             - `parent_unavailable` … `parentItemId` で指した epic が、GitHub で
               issue に変換されたか消されている（ADR 0134）。親を選び直して
               送り直す
@@ -1730,6 +1735,7 @@ components:
         - edited_on_github
         - draft_unavailable
         - parent_unavailable
+        - creation_conflict
         - target_not_selected
         - project_field_missing
         - llm_unavailable
@@ -2957,6 +2963,21 @@ components:
           description: |
             解釈の入力になった保存済みシーンのハッシュ。フロントでは組み立てず、
             受け取ったものをそのまま送り返す
+        baseRunId:
+          type: integer
+          format: int64
+          description: |
+            解釈が前回ぶんとして読んだ、この注釈の最新の run（ADR 0122）。
+            一度も作っていなければ省略する。
+
+            **作成はこれをいまの最新の run と照合する。** 食い違えば、解釈の
+            あとに別のタブや端末、または応答の届かなかった作成で記録が増えて
+            いる。前回ぶんを見ずに読んだ解釈のまま作ると、消せない draft issue が
+            重複するので 409（`creation_conflict`）で止める。
+
+            フロントは組み立てない。解釈の結果から受け取り、作成の応答が返ったら
+            その `runId` を同じ下書きの次の値にする（保存の `baseUpdatedAt` と
+            同じ形、ADR 0020）
         items:
           type: array
           description: |

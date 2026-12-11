@@ -44,7 +44,7 @@ func (h *handlers) createItems(c *gin.Context) {
 	}
 
 	run, err := h.creations.Create(
-		c.Request.Context(), c.Param("id"), c.Param("annotationId"), req.ContentHash,
+		c.Request.Context(), c.Param("id"), c.Param("annotationId"), req.ContentHash, req.BaseRunID,
 		toInterpretation(req), toOverwrites(req))
 
 	// 途中まで作れた場合は run が返る。エラーだけ返すと、開発者は何も作られて

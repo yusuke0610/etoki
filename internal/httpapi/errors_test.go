@@ -69,6 +69,8 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrDraftUnavailable, http.StatusConflict, apitypes.ErrorCodeDraftUnavailable},
 	"usecase.ErrParentUnavailable": {
 		usecase.ErrParentUnavailable, http.StatusConflict, apitypes.ErrorCodeParentUnavailable},
+	"usecase.ErrCreationConflict": {
+		usecase.ErrCreationConflict, http.StatusConflict, apitypes.ErrorCodeCreationConflict},
 
 	// 413 の 3 つ。**畳まない。** 「貼った画像を減らす」「会話をやり直す」
 	// 「送っているものを見直す」で打ち手が違う。

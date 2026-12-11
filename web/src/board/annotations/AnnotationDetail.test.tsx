@@ -1018,7 +1018,7 @@ describe("AnnotationDetail", () => {
                   basis: { input: "input-frame-1" },
                   granularity: "" as const,
                   result,
-                  created: creation?.status === "done" ? [items] : undefined,
+                  created: creation?.status === "done" ? [creation.run] : undefined,
                 },
               ],
               selectedId: 1,
@@ -1457,7 +1457,19 @@ describe("AnnotationDetail", () => {
           {...base}
           interpretation={{
             ...base.interpretation,
-            states: { "frame-1": { ...state, runs: [{ ...run, created: [[sent]] }] } },
+            states: {
+              "frame-1": {
+                ...state,
+                runs: [
+                  {
+                    ...run,
+                    created: [
+                      { runId: 1, createdAt: "2026-01-01T00:00:00Z", items: [sent] },
+                    ],
+                  },
+                ],
+              },
+            },
           }}
         />,
       );
