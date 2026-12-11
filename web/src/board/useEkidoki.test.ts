@@ -25,7 +25,13 @@ function deferred<T>() {
 }
 
 const annotation = (id: string) =>
-  ({ id, name: id, granularity: "", state: "uncreated" }) satisfies AnnotationStatus;
+  ({
+    id,
+    name: id,
+    granularity: "",
+    interpretationInput: `input-${id}`,
+    state: "uncreated",
+  }) satisfies AnnotationStatus;
 
 const meta = (granularity: AnnotationMeta["granularity"]): AnnotationMeta => ({
   granularity,

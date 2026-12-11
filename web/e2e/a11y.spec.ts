@@ -223,7 +223,13 @@ test.describe("押せない理由が本文として読める", () => {
     mock.annotations[BOARD_ID] = [
       ...annotations(),
       // シーンにこの ID の frame は無い。保存前に消したフレームの注釈。
-      { id: "frame-gone", name: "消したフレーム", granularity: "", state: "uncreated" },
+      {
+        id: "frame-gone",
+        name: "消したフレーム",
+        granularity: "",
+        interpretationInput: "input-frame-gone",
+        state: "uncreated",
+      },
     ];
     await openBoardWithMock(page, mock);
 
@@ -250,7 +256,7 @@ test.describe("押せない理由が本文として読める", () => {
     await page.goto("/");
     await openBoard(page, BOARD_NAME);
 
-    // 解釈してからでないと作成ボタンが出ない。保存は解釈結果を捨てるが、
+    // 解釈してからでないと作成ボタンが出ない。保存は解釈結果を捨てうるが、
     // 捨てるのは応答が返ってからなので、止めているあいだは並んでいる。
     const card = annotationCard(page, "ログイン");
     const detail = annotationDetail(page, "ログイン");

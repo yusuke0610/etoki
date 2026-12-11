@@ -677,6 +677,13 @@ func TestJobs_StartWhileRunningComparesSavedInput(t *testing.T) {
 			from: `"text":"返金導線が無い",`,
 			to:   `"text":"返金導線が無い","originalText":"返金導線がない",`,
 		},
+		// 折り返したあとの文字は作成が照合する content_hash に入る（ADR 0010）。
+		// プロンプトに載る文字が同じでも、残すとその解釈では作れない（#545）。
+		{
+			name: "折り返したあとの文字だけ変えた",
+			from: `"text":"返金導線が無い",`,
+			to:   `"text":"返金導線が\n無い","originalText":"返金導線が無い",`,
+		},
 		// どこにもつないでいない線は、テキストにもつながりにも出ない。画像は鍵に
 		// 入れないので、同じ入力として扱う。
 		{
@@ -705,12 +712,25 @@ func TestJobs_StartWhileRunningComparesSavedInput(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Start() = %v", err)
 			}
+			// 画面が保存のあとに比べる 2 つ（ADR 0123）。ジョブが読んだ値と、
+			// 注釈の状態に出る値は、同じ保存済みシーンなら等しい。
+			if got := stateInput(t, ctx, boards); first.Input.InterpretationInput == "" ||
+				got != first.Input.InterpretationInput {
+				t.Fatalf("状態の interpretationInput = %q, ジョブ = %q, want 等しい（空でない）",
+					got, first.Input.InterpretationInput)
+			}
 
 			changed := strings.Replace(interpretScene, tt.from, tt.to, 1)
 			if changed == interpretScene {
 				t.Fatalf("シーンが変わっていない（%q が無い）", tt.from)
 			}
 			boards.board.Scene = changed
+
+			// 鍵が同じ入力と読むものは、保存のあとも解釈を残す。違うと読むものは捨てる。
+			if got := stateInput(t, ctx, boards); (got == first.Input.InterpretationInput) != tt.sameJob {
+				t.Errorf("保存後の interpretationInput の一致 = %v, want %v",
+					got == first.Input.InterpretationInput, tt.sameJob)
+			}
 
 			second, err := jobs.Start(ctx, "board-1", "annot-1", nil)
 			if tt.sameJob {
@@ -726,4 +746,51 @@ func TestJobs_StartWhileRunningComparesSavedInput(t *testing.T) {
 			waitJob(t, jobs, ctx, first.ID)
 		})
 	}
+}
+
+// ボードの背景はジョブの鍵には入るが（ADR 0093）、解釈の入力の要約には入れない。
+// 背景はシーンの保存で変わらず、書き換えても引いた解釈は捨てない（ADR 0123）。
+func TestJobs_InterpretationInputLeavesOutPremise(t *testing.T) {
+	t.Parallel()
+
+	llm := newGatedLLM(validLLMOutput)
+	jobs, boards := newJobs(t, llm)
+	ctx := asUser(t.Context(), "u1")
+
+	first, err := jobs.Start(ctx, "board-1", "annot-1", nil)
+	if err != nil {
+		t.Fatalf("Start() = %v", err)
+	}
+	boards.board.Premise = "Go と React で作る社内ツール"
+
+	// 背景が変われば鍵は変わる。走っている古い背景のジョブは返らない。
+	second, err := jobs.Start(ctx, "board-1", "annot-1", nil)
+	if !errors.Is(err, usecase.ErrConcurrencyLimited) {
+		t.Fatalf("Start() = (%q, %v), want ErrConcurrencyLimited（背景が違うジョブを返さない）",
+			second.ID, err)
+	}
+	if got := stateInput(t, ctx, boards); got != first.Input.InterpretationInput {
+		t.Errorf("背景を変えたあとの interpretationInput = %q, want %q（背景は入れない）",
+			got, first.Input.InterpretationInput)
+	}
+
+	close(llm.release)
+	waitJob(t, jobs, ctx, first.ID)
+}
+
+// stateInput は注釈の状態の一覧から annot-1 の interpretationInput を引く。
+func stateInput(t *testing.T, ctx context.Context, boards *fakeBoards) string {
+	t.Helper()
+
+	states, _, err := usecase.NewAnnotationService(boards, &fakeMappings{}).ListStates(ctx, "board-1")
+	if err != nil {
+		t.Fatalf("ListStates() = %v", err)
+	}
+	for _, s := range states {
+		if s.Annotation.ID == "annot-1" {
+			return s.InterpretationInput
+		}
+	}
+	t.Fatalf("annot-1 が状態の一覧に無い")
+	return ""
 }

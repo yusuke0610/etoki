@@ -45,20 +45,35 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
   // 解釈は始めるのと受け取るのが別のリクエスト（ADR 0085）。始めたジョブは
   // ここで覚え、取りに来たら `mock.interpret` の応答で終わらせる。
   // サーバーと同じく、ジョブはボードで絞る。始めたときのボードを控える。
-  const jobs = new Map<string, { boardId: string; annotationId: string }>();
+  //
+  // ジョブが読んだ入力の要約（ADR 0123）は、始めた時点の注釈の状態の値を控える。
+  // 実物も同じ保存済みシーンから両方を作る。入力が変わった保存を表すには、spec が
+  // `mock.annotations` の `interpretationInput` を書き換える。
+  const jobs = new Map<
+    string,
+    { boardId: string; annotationId: string; interpretationInput: string }
+  >();
   let seq = 0;
   const jobOf = (
     id: string,
-    annotationId: string,
+    job: { annotationId: string; interpretationInput: string },
     withResult: boolean,
   ): InterpretationJob => {
+    const { annotationId, interpretationInput } = job;
     if (mock.interpretJobRunning) {
-      return { id, annotationId, status: "running", startedAt: "2026-10-19T09:00:00Z" };
+      return {
+        id,
+        annotationId,
+        interpretationInput,
+        status: "running",
+        startedAt: "2026-10-19T09:00:00Z",
+      };
     }
     if (mock.interpretJobError !== null) {
       return {
         id,
         annotationId,
+        interpretationInput,
         status: "failed",
         startedAt: "2026-10-19T09:00:00Z",
         error: mock.interpretJobError,
@@ -67,6 +82,7 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
     return {
       id,
       annotationId,
+      interpretationInput,
       status: "succeeded",
       startedAt: "2026-10-19T09:00:00Z",
       // 2xx のときだけジョブが作られるので、本文は解釈の結果。
@@ -108,11 +124,16 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
       if (id === undefined) {
         seq += 1;
         id = `job-${seq}`;
-        jobs.set(id, { boardId, annotationId });
+        const interpretationInput =
+          mock.annotations[boardId]?.find((a) => a.id === annotationId)
+            ?.interpretationInput ?? "";
+        jobs.set(id, { boardId, annotationId, interpretationInput });
       }
+      const job = jobs.get(id);
       await json(route, 202, {
         id,
         annotationId,
+        interpretationInput: job?.interpretationInput ?? "",
         status: "running",
         startedAt: "2026-10-19T09:00:00Z",
       } satisfies InterpretationJob);
@@ -132,7 +153,7 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
         200,
         [...jobs]
           .filter(([, job]) => job.boardId === boardId)
-          .map(([id, job]) => jobOf(id, job.annotationId, false)),
+          .map(([id, job]) => jobOf(id, job, false)),
       );
     },
   );
@@ -160,7 +181,7 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
         await route.fulfill({ status: 204 });
         return;
       }
-      await json(route, 200, jobOf(id, job.annotationId, true));
+      await json(route, 200, jobOf(id, job, true));
     },
   );
 

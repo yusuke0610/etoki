@@ -157,10 +157,11 @@ func toRunOutcome(o port.RunOutcome) (apitypes.RunOutcome, bool) {
 
 func toAnnotationStatus(s usecase.AnnotationState) apitypes.AnnotationStatus {
 	res := apitypes.AnnotationStatus{
-		ID:          s.Annotation.ID,
-		Name:        s.Annotation.Name,
-		Granularity: apitypes.Granularity(s.Annotation.Granularity),
-		State:       apitypes.SyncState(s.State),
+		ID:                  s.Annotation.ID,
+		Name:                s.Annotation.Name,
+		Granularity:         apitypes.Granularity(s.Annotation.Granularity),
+		State:               apitypes.SyncState(s.State),
+		InterpretationInput: s.InterpretationInput,
 	}
 
 	// **選んでいなければ省略する。** 空文字を載せると DiagramKind の enum に
