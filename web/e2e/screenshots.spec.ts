@@ -940,6 +940,14 @@ test.describe("スクリーンショット", () => {
       .waitFor();
     await shot(page, "09-login-denied");
 
+    // ログインを完了できなかったときと、取り消したとき（#515）。
+    await page.goto("/?login=failed");
+    await page.getByText("ログインを完了できませんでした", { exact: false }).waitFor();
+    await shot(page, "09-login-failed");
+    await page.goto("/?login=cancelled");
+    await page.getByText("GitHub でのログインを取り消しました。").waitFor();
+    await shot(page, "09-login-cancelled");
+
     // ログイン後は一覧の画面に利用者が出る。
     mock.session = { status: 200, body: signedIn() };
     await page.reload();
