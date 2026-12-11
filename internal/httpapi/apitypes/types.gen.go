@@ -1742,8 +1742,13 @@ type Unauthorized = ErrorResponse
 
 // CompleteLoginParams defines parameters for CompleteLogin.
 type CompleteLoginParams struct {
-	Code  string `form:"code" json:"code"`
-	State string `form:"state" json:"state"`
+	// Code 認可が通ったときに付く。`error` が付いたときは付かない
+	Code  *string `form:"code,omitempty" json:"code,omitempty"`
+	State *string `form:"state,omitempty" json:"state,omitempty"`
+
+	// Error 認可が通らなかったときに認証基盤が付ける（RFC 6749 4.1.2.1）。
+	// 認可の画面で取り消すと `access_denied`
+	Error *string `form:"error,omitempty" json:"error,omitempty"`
 }
 
 // GetOAuthAuthorizationParams defines parameters for GetOAuthAuthorization.
