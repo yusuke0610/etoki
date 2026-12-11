@@ -262,6 +262,23 @@ linux/amd64 のイメージを作り、`make image-check` で確かめてから
 e2e が落ちたときは Playwright のレポートが artifact（`playwright-report`）に、
 e2e-stack が落ちたときは `playwright-stack-report` に上がる。
 
+### 必須の check
+
+**main のルールセット「Require CI」が、3 つの job を必須の status check にしている**
+（[ADR 0133](docs/adr/0133-require-ci-checks-in-a-separate-ruleset.md)）。どれかが
+緑でないとマージできない。bypass を持たないので、管理者も通れない（外すには
+ルールセットを無効にする）。発行元は GitHub Actions に限り、「最新の main に追従
+していること」は課さない。`image.yml` は `paths` で走らない PR があるので入れて
+いない。ルールセットはリポジトリの設定で、ファイルには残らない。
+
+**job 名を変える PR は、マージの直前にルールセットの check 名も直す。** 必須の
+check は名前で照らすので、直さないと古い名前の check がいつまでも付かず、その PR
+を含めてどの PR もマージできなくなる。直すのはリポジトリの設定を変える外向きの
+操作なので、Claude が直すならユーザーの確認を取る。ほかの開いている PR は、
+`/land` の「CI を回し直す」で回し直し、新しい名前の check が付いたかを見る。
+付かなければ `/sync-prs` で main を取り込む。job を足す・減らすときも同じで、
+必須にするかを決めて ADR 0133 とこの節を直す。
+
 ## 依存の更新
 
 [`.github/dependabot.yml`](.github/dependabot.yml) が週次で更新の PR を出す

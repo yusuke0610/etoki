@@ -4,6 +4,12 @@ import type { Failure } from "../api/errorMessage";
 import { useNotify } from "../notification/NotificationProvider";
 import type { NotifyOptions } from "../notification/types";
 
+/**
+ * ボードの画面から出す通知の印（`NotifyOptions.scope`）。ボードを離れるときに、
+ * これを持つ通知を全部下げる（`dismissBoard`、#517）。
+ */
+export const BOARD_NOTIFICATION_SCOPE = "board";
+
 /** ボードの画面から失敗を通知に出す口。 */
 export type BoardErrorHandler = (
   failure: Failure,
@@ -16,10 +22,10 @@ export type BoardNotify = {
   /** key の通知を下げる。画面から外れたあとに呼ばれたら何もしない。 */
   dismissHere: (key: string) => void;
   /**
-   * key の通知を下げる。**印を見ない。** ボードを離れる時点の片付けに使う
-   * （`BoardPage` の `board.id` の cleanup）。
+   * このボードの画面から出した通知を全部下げる。**印を見ない。** ボードを離れる
+   * 時点の片付けに使う（`BoardPage` の `board.id` の cleanup）。
    */
-  dismissKey: (key: string) => void;
+  dismissBoard: () => void;
 };
 
 /**
@@ -32,7 +38,7 @@ export type BoardNotify = {
  * 作り直されないようにするため（web/CLAUDE.md の「関心をフックに切り出すとき」）。
  */
 export function useBoardNotify(): BoardNotify {
-  const { notify, dismissKey } = useNotify();
+  const { notify, dismissKey, dismissScope } = useNotify();
   // **画面から外れたあとに返った失敗は通知しない。** 通知はキャンバスより上に
   // 生きているので、ボードを離れる前に投げた保存が離れたあとで失敗すると、
   // 別のボードの画面に「保存できませんでした」が出る。その「再試行」が呼ぶのは
@@ -54,7 +60,7 @@ export function useBoardNotify(): BoardNotify {
   // いるボードに出ている同じ key の通知が消える。** 出す側（`onError`）だけを
   // 塞いでも、消える側からボードを跨いでしまう。
   //
-  // **離れる時点で下げるのは別の話**なので、そちらは `dismissKey` を直に呼ぶ
+  // **離れる時点で下げるのは別の話**なので、そちらは `dismissBoard` で下げる
   // （`BoardPage` の `board.id` の cleanup）。あれは「離れたから下げる」であって、
   // 「離れたのに下げる」ではない。
   const dismissHere = useCallback(
@@ -73,13 +79,21 @@ export function useBoardNotify(): BoardNotify {
         message: failure.message,
         detail: failure.detail,
         ...options,
+        // ボードを離れたら下げる。key の無い通知（取り込み・改名・削除などの
+        // 1 回きりの失敗）も、離れたボードについての文なので残さない（#517）。
+        scope: BOARD_NOTIFICATION_SCOPE,
       });
     },
     [notify],
   );
 
+  const dismissBoard = useCallback(
+    () => dismissScope(BOARD_NOTIFICATION_SCOPE),
+    [dismissScope],
+  );
+
   return useMemo(
-    () => ({ onError, dismissHere, dismissKey }),
-    [onError, dismissHere, dismissKey],
+    () => ({ onError, dismissHere, dismissBoard }),
+    [onError, dismissHere, dismissBoard],
   );
 }

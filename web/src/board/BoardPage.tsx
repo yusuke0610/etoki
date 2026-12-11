@@ -12,11 +12,9 @@ import {
   type CreationProps,
   type InterpretationProps,
 } from "./annotations/AnnotationDetail";
+import { markLabels } from "./annotations/annotationLabel";
 import { useAnnotationDetail } from "./annotations/useAnnotationDetail";
-import {
-  ANNOTATIONS_FAILED,
-  useAnnotationStates,
-} from "./annotations/useAnnotationStates";
+import { useAnnotationStates } from "./annotations/useAnnotationStates";
 import { useExclusion } from "./exclusion";
 import { useEditedDrafts } from "./annotations/useEditedDrafts";
 import { useInterpretations } from "./annotations/useInterpretations";
@@ -52,20 +50,25 @@ import {
 import { useConfirmLeave, useDirtyScene } from "./useDirtyScene";
 import { useCanvasAnnotations } from "./useCanvasAnnotations";
 import { useEkidoki } from "./useEkidoki";
-import { SCENE_UNREADABLE, useInitialScene } from "./useInitialScene";
+import { useInitialScene } from "./useInitialScene";
 import { useMenuTriggerName } from "./useMenuTriggerName";
 import { usePanelLayout } from "./usePanelLayout";
 import { useProjectAccess } from "./useProjectAccess";
 import { useSaveShortcut } from "./useSaveShortcut";
-import { SAVE_FAILED, useSceneSave } from "./useSceneSave";
+import { useSceneSave } from "./useSceneSave";
 import { useSceneSize } from "./useSceneSize";
 
 /**
- * 手直しした下書きがあるときに、保存の前に訊く文（#432）。保存は引いた解釈を
- * 捨てる（`discardAfterSave`）ので、失うものを言う。
+ * 手直しした下書きがあるときに、保存の前に訊く文（#432）。保存は入力が変わった
+ * 絵の解釈を捨てる（`discardAfterSave`、ADR 0123）ので、失うものを言う。
+ *
+ * **どの絵が変わったかは保存してみるまで分からない**（文字側はサーバーが決める）。
+ * 手直しがあれば訊き、変えていない絵のものは残ると添える。**残らない場合も言う。**
+ * 開き直して戻した結果は送った画像を知らず、保存のあとに一覧を取り直せなければ
+ * 比べられないので、変えていない絵のものも捨てる（`keepUnchanged`）。
  */
 const DRAFTS_LOST_BY_SAVE =
-  "保存すると、絵解いた結果は捨てられ、手直しした下書きも消えます。保存しますか？";
+  "保存すると、変えた絵の絵解いた結果は、手直しした下書きごと捨てられます。変えていない絵のものは残ります。ただし、開き直して戻した結果と、保存のあとに絵の状態を取り直せなかったときは、変えていない絵のものも捨てられます。保存しますか？";
 
 type Props = {
   /**
@@ -169,12 +172,17 @@ export function BoardPage({
 }: Props) {
   // 画面全体に出す失敗は通知へ（`useBoardNotify`、ADR 0058）。**束のまま
   // 持たない。** 中の関数を依存に置くフックが多い。
-  const { onError, dismissHere, dismissKey } = useBoardNotify();
+  const { onError, dismissHere, dismissBoard } = useBoardNotify();
 
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   // 保存済みの注釈の状態（`useAnnotationStates`）。開いたら 1 度引き、保存と作成の
   // あとに取り直す。`detached` は `annotations` と混ぜない（#111）。
-  const { annotations, detached, refreshAnnotations } = useAnnotationStates({
+  const {
+    annotations,
+    detached,
+    loaded: annotationsLoaded,
+    refreshAnnotations,
+  } = useAnnotationStates({
     boardId: board.id,
     onError,
     dismiss: dismissHere,
@@ -214,7 +222,9 @@ export function BoardPage({
     select: showInterpretation,
     cancel: cancelInterpretation,
     recordCreated,
-    discardAll: discardInterpretations,
+    captureImages,
+    noteSaved: noteInterpretationsSaved,
+    keepUnchanged: keepInterpretations,
   } = useInterpretations({
     api,
     boardId: board.id,
@@ -368,7 +378,7 @@ export function BoardPage({
   const {
     states: creations,
     create,
-    discardAll: discardCreations,
+    keepOnly: keepCreations,
   } = useCreation({
     boardId: board.id,
     exclusive,
@@ -381,28 +391,52 @@ export function BoardPage({
   /**
    * 保存が済んだら捨てるもの。**一覧はここ 1 箇所にある**（#146）。
    *
-   * - **引いた解釈。** 保存済みシーンに対する結果なので、対象が変わった。
-   * - **作成の結果。** どの解釈に対して作ったのかが読めなくなる。
+   * - **入力が変わった絵の引いた解釈と、走っている解釈**（ADR 0123）。保存前の
+   *   シーンに対する結果を、いまの内容の解釈として読ませない（#39）。**変えて
+   *   いない絵のものは残す。** 捨てると絵解き直して払い直すことになる（#510）。
+   *   比べるのは、解釈が読んだ入力と、保存のあとの入力。文字側は取り直した
+   *   注釈の状態、画像はいまのキャンバスから書き出したもの。
+   * - **解釈を捨てた絵の作成の結果。** どの解釈に対して作ったのかが読めなくなる。
    * - **それぞれの世代。** 実行中のものが後から返って復活すると、いまの内容を
    *   解釈したものだと誤読される。
+   *
+   * **画像は、キャンバスが保存したものと同じうちに書き出し始める。** 保存を
+   * 待つあいだに描き足していたら、いまのキャンバスは保存したものではないので、
+   * 比べられない。途中の回で止まった保存（`complete` が false）も、保存済み
+   * シーンがキャンバスと食い違うので比べられない。どちらも全部捨てる。
    *
    * **図のドラフトの会話は捨てない。** 生成は保存済みシーンを読まないので、
    * 保存しても前提が変わらない（解釈との非対称、ADR 0041）。
    *
-   * 最後に注釈の状態を取り直す。**これは etoki 自身の状態の読み直しであって
-   * GitHub への同期ではない**（`.claude/rules/async-ui.md`）。
+   * 注釈の状態の取り直しは**etoki 自身の状態の読み直しであって GitHub への
+   * 同期ではない**（`.claude/rules/async-ui.md`）。保存の排他の中で待つので、
+   * 比べ終わるまで作成は押せない（`useSceneSave`）。
    */
-  const discardAfterSave = useCallback(async () => {
-    discardInterpretations();
-    discardCreations();
-    await refreshAnnotations();
-  }, [discardCreations, discardInterpretations, refreshAnnotations]);
+  const discardAfterSave = useCallback(
+    async (complete: boolean) => {
+      // 保存が済んだ時点に印を付ける。比べ終えるまでのあいだに始めた解釈は、
+      // 保存のあとのシーンを読んでいるので捨てない（`noteSaved`）。
+      noteInterpretationsSaved();
+      const images = complete && !isDirty() ? captureImages() : null;
+      const listed = await refreshAnnotations();
+      keepCreations(keepInterpretations(listed, images ? await images : null));
+    },
+    [
+      captureImages,
+      isDirty,
+      keepCreations,
+      keepInterpretations,
+      noteInterpretationsSaved,
+      refreshAnnotations,
+    ],
+  );
 
   /**
    * 保存の前に訊くこと。保存の入口（`useSceneSave` の `save`）が、押した保存
    * （「保存」・⌘/Ctrl+S・絵解く前の保存）でも通知の「再試行」でも呼ぶ。
    *
-   * **保存は引いた解釈を捨てるので、手直しした下書きも消える**（`discardAfterSave`）。
+   * **保存は変えた絵の引いた解釈を捨てるので、手直しした下書きも消えうる**
+   * （`discardAfterSave`）。
    * 手直しがあれば、失うものを言って訊いてから保存する（#432、ADR 0021 の追記）。
    * 断られたら保存しない。絵解きの流れは「保存できなかったら進まない」（ADR 0077）
    * ので、そこで止まる。
@@ -441,7 +475,11 @@ export function BoardPage({
   });
 
   // **ボードを変えたら、そのボードについての通知は全部下げる。** 通知は
-  // キャンバスより上に生きているので、残すと別のボードの画面に並ぶ。
+  // キャンバスより上に生きているので、残すと別のボードの画面や一覧に並ぶ。
+  // **key の有無で選ばない**（#517）。ボードの画面から出した通知には印が付いて
+  // いる（`useBoardNotify`）ので、印で下げる。key で数え上げていたころは、key の
+  // 無い通知（取り込み・改名・削除・作成先の名前の取り直し・mermaid の貼り付けの
+  // 失敗）が一覧にも別のボードにも残った。とくに残せないのは次のもの。
   //
   // - `SAVE_FAILED` — 「再試行」が呼ぶのは押した時点の save、つまり**いま開いて
   //   いるボードの保存**なので、読んでいる文と起きることが食い違う。
@@ -451,14 +489,9 @@ export function BoardPage({
   //   残る。
   //
   // 次のボードが出す通知は消さない。前のボードの cleanup は、次のボードの effect
-  // より先に走る。
-  useEffect(
-    () => () => {
-      for (const key of [SAVE_FAILED, SCENE_UNREADABLE, ANNOTATIONS_FAILED])
-        dismissKey(key);
-    },
-    [board.id, dismissKey],
-  );
+  // より先に走る。App が出す通知（ログイン状態・ボード一覧など）は印を持たない
+  // ので残る。
+  useEffect(() => () => dismissBoard(), [board.id, dismissBoard]);
 
   // 未保存のあいだと、作成の実行中は離脱を確認する（ADR 0021 / 0051）。
   // ブレストは etoki の最初のフェーズなので、ここで失うと後段（注釈・解釈・
@@ -728,6 +761,14 @@ export function BoardPage({
    * ダイアログで開く（ADR 0078）。スマホの上の帯（`BoardBar`）も、同じタブから
    * 開くボタンを作る。中身と境界の包み方は `PanelTabContents`。
    */
+  // 印の札にも一覧と同じ見出しを出す（#517、ADR 0022 の追記）。名前はキャンバスの
+  // 値、番号は保存済みの一覧の位置で、カードと同じ規則。**パネルの境界の外で
+  // 引くので、壊れた一覧でも投げない形（`markLabels`）を使う。**
+  const overlayLabels = useMemo(
+    () => markLabels(annotations, canvasNames),
+    [annotations, canvasNames],
+  );
+
   const panelTabs: TabSpec[] = [
     {
       id: "annotations",
@@ -740,11 +781,14 @@ export function BoardPage({
         <AnnotationsTabContent
           annotations={annotations}
           detached={detached}
+          listed={annotationsLoaded}
           frames={{
             markable,
             unmarkable,
             canvasIds: canvasFrameIds,
             selectedIds: selectedFrames.map((f) => f.id),
+            metas: canvasMetas,
+            names: canvasNames,
             onMark: handleMark,
             onUnmark: handleUnmark,
           }}
@@ -865,6 +909,7 @@ export function BoardPage({
                 onError={onError}
                 renderTopRightUI={renderTopRightUI}
                 overlayBoxes={overlayBoxes}
+                overlayLabels={overlayLabels}
               >
                 {canvasChildren}
               </BoardCanvas>

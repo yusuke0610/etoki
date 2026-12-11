@@ -18,12 +18,13 @@ import (
 const DefaultLLMCallTimeout = 5 * time.Minute
 
 // errCallTimedOut は、1 回の呼び出しの上限に当たったことを ctx の原因として持つ印。
-// ジョブの上限や取り消しで切れたのかと分けて、文言を足すために使う。
+// ジョブの上限や取り消しで切れたのかと分けて、ErrLLMTimedOut に写すために使う
+// （callOnce）。
 //
 // **context.DeadlineExceeded を包み、文言も同じにしておく。** net/http は ctx が
 // 切れると ctx.Err() ではなく原因（context.Cause）を返す。別の文言の印にすると、
-// 実物のアダプタを通ったときだけ DeadlineExceeded を辿れなくなり、詳細にも印の
-// 名前が出る。
+// 実物のアダプタを通ったときだけ、実装の側で DeadlineExceeded を辿れなくなり、
+// 詳細にも印の名前が出る。
 var errCallTimedOut = fmt.Errorf("%w", context.DeadlineExceeded)
 
 // LLM の呼び出しが失敗した原因のうち、打ち手が違うもの（ADR 0087）。
@@ -46,6 +47,15 @@ var (
 	// 自身が置いた上限（ADR 0044）で、こちらは向こうが断った。畳むと、画面が
 	// 「etoki の設定で決まる上限」と「向こうの混雑」を言い分けられない。
 	ErrLLMOverloaded = errors.New("etoki: llm upstream is busy")
+
+	// ErrLLMTimedOut は 1 回の呼び出しを待つ上限（ADR 0104）に当たったことを表す
+	// （#444）。
+	//
+	// 打ち手は待つ上限を延ばす・速いモデルにする・一度に頼む量を減らすことで、
+	// 設定の誤りを見直す ErrLLMUnavailable とは違う。**上限を掛けたのはここなので、
+	// 見分けるのもここ。** port に sentinel は無く、LLMClient の実装は名乗らない。
+	// ジョブの上限や取り消しで切れたときは当たらない。
+	ErrLLMTimedOut = errors.New("etoki: llm call timed out")
 )
 
 // llmCallFailures は「呼び出しそのものが失敗した」ことを表す sentinel。
@@ -59,6 +69,7 @@ var llmCallFailures = []error{
 	ErrLLMTruncated,
 	ErrLLMRefused,
 	ErrLLMOverloaded,
+	ErrLLMTimedOut,
 }
 
 // IsLLMCallFailure は err が LLM の呼び出しそのものの失敗かを返す。
@@ -94,11 +105,19 @@ var llmCauses = []struct {
 // errors.Is が port の sentinel まで辿れてしまい、httpapi の表が「sentinel は
 // 入れ子にならない」前提で 1 つに決めている写し先が並び順しだいになる。
 //
+// **1 回の上限に当たったら、実装が何を名乗っていても ErrLLMTimedOut にする**
+// （#444）。待つのをやめたのはこちらで、実装の名乗りは切られたあとの読み方に
+// すぎない（切られた接続を「切断」と読む実装もある）。ここも入れ子にしない。
+//
 // 名乗らなければ ErrLLMUnavailable に落とす。外部の LLMClient 実装は名乗らなくて
 // よい（port の doc コメント）。こちらは元のエラーを %w のまま包む。
 // context.Canceled を辿って、取り消したジョブを障害として記録しないのに使っている
 // （jobTable.finish）。
 func llmCallError(attempt int, err error) error {
+	var timedOut *callTimedOutError
+	if errors.As(err, &timedOut) {
+		return fmt.Errorf("%w (attempt %d): %v", ErrLLMTimedOut, attempt, err) //nolint:errorlint // 入れ子にしないため %v で文言だけ残す
+	}
 	for _, c := range llmCauses {
 		if errors.Is(err, c.port) {
 			return fmt.Errorf("%w (attempt %d): %v", c.usecase, attempt, err) //nolint:errorlint // 入れ子にしないため %v で文言だけ残す
@@ -178,10 +197,10 @@ func (r llmRetry[T]) run(
 
 // callOnce は 1 回の上限を掛けて LLM を 1 回呼ぶ。
 //
-// 上限に当たったら、その値を文言に足す。待ちきれなかったのか向こうが断ったのかを、
-// 畳んだ詳細から見分けられるようにするため（どれだけ延ばせばよいかの手掛かりにも
-// なる）。元のエラーは %w のまま包み、context.DeadlineExceeded を辿れるように
-// しておく。**ジョブの上限や取り消しで切れたときは足さない。** 原因で見分ける。
+// 上限に当たったら callTimedOutError で包み、llmCallError が ErrLLMTimedOut に
+// 写す（#444）。**ジョブの上限や取り消しで切れたときは包まない。** ctx の原因で
+// 見分ける。期限が切れたかどうか（ctx.Err()）で見ると、ジョブの上限で切れた
+// ときも時間切れになる。
 func (r llmRetry[T]) callOnce(
 	ctx context.Context, llm port.LLMClient, req port.VisionRequest,
 ) (port.VisionResponse, error) {
@@ -190,10 +209,27 @@ func (r llmRetry[T]) callOnce(
 
 	resp, err := llm.Complete(callCtx, req)
 	if err != nil && errors.Is(context.Cause(callCtx), errCallTimedOut) {
-		return resp, fmt.Errorf("no response within %s (the limit for one call): %w", r.callTimeout, err)
+		return resp, &callTimedOutError{limit: r.callTimeout, err: err}
 	}
 	return resp, err
 }
+
+// callTimedOutError は、1 回の呼び出しを上限で切ったことを表す。
+//
+// **上限の値を文言に載せる。** 待ちきれなかったのか向こうが断ったのかを、畳んだ
+// 詳細から見分けられるようにするため（どれだけ延ばせばよいかの手掛かりにも
+// なる）。元のエラーは Unwrap で辿れるようにしておく。llmCallError より前に、
+// 失敗に添えた使用量（port.UsageError）を読むため。
+type callTimedOutError struct {
+	limit time.Duration
+	err   error
+}
+
+func (e *callTimedOutError) Error() string {
+	return fmt.Sprintf("no response within %s (the limit for one call): %v", e.limit, e.err)
+}
+
+func (e *callTimedOutError) Unwrap() error { return e.err }
 
 // llmUsage は 1 回の実行で LLM に払ったぶん。
 //

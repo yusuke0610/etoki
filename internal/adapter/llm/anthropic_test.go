@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -811,6 +812,112 @@ func TestComplete_NamesTheCause(t *testing.T) {
 	}
 }
 
+// 繋がったあとで向こうが接続を切ったら、混雑と同じ port.ErrLLMOverloaded を
+// 名乗る（#444）。打ち手（時間をおいて試し、続くなら接続先の状態を確かめる）が
+// 同じなので、port の sentinel は増やさない（ADR 0087）。名乗らないと、一時的な
+// 切断で設定を疑いにいく。
+//
+// **繋がらない失敗は名乗らない。** 接続を拒まれたのは接続先の設定の誤りが先に
+// 疑われ、いまの llm_unavailable の文が当たる。
+func TestComplete_NamesDroppedConnection(t *testing.T) {
+	t.Parallel()
+
+	// hijack は応答の途中で接続を切るハンドラを返す。head は切る前に送るもの。
+	// reset なら RST で切る（SO_LINGER 0）。
+	hijack := func(head string, reset bool) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			conn, buf, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Errorf("Hijack() = %v", err)
+				return
+			}
+			if head != "" {
+				_, _ = buf.WriteString(head)
+				_ = buf.Flush()
+			}
+			if tcp, ok := conn.(*net.TCPConn); ok && reset {
+				_ = tcp.SetLinger(0)
+			}
+			_ = conn.Close()
+		}
+	}
+
+	tests := []struct {
+		name    string
+		handler http.HandlerFunc
+	}{
+		{name: "応答の前に切れた", handler: hijack("", false)},
+		{name: "応答の前にリセットされた", handler: hijack("", true)},
+		{
+			name: "本文の途中で切れた",
+			handler: hijack("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"+
+				"Content-Length: 1000\r\n\r\n{\"content\":[", false),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newClient(t, tt.handler)
+			_, err := c.Complete(t.Context(), port.VisionRequest{Text: "x"})
+			if !errors.Is(err, port.ErrLLMOverloaded) {
+				t.Errorf("Complete() = %v, want ErrLLMOverloaded", err)
+			}
+		})
+	}
+
+	// 差し込んだ HTTPClient の中には、こちらが切った接続を、取り消しではなく
+	// 「途中で切れた」と返すものがある。切ったのはこちらなので名乗らない。名乗ると
+	// ユースケース層が混雑に写し、取り消し（context.Canceled）を辿れなくなって、
+	// 取り消したジョブが障害として記録に残る。
+	t.Run("こちらが切った接続を、実装が途中で切れたと返す", func(t *testing.T) {
+		t.Parallel()
+
+		c, err := llm.New(llm.Config{
+			BaseURL: "http://127.0.0.1:1", APIKey: testAPIKey,
+			HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				<-r.Context().Done()
+				return nil, io.ErrUnexpectedEOF
+			})},
+		})
+		if err != nil {
+			t.Fatalf("New() = %v", err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, err = c.Complete(ctx, port.VisionRequest{Text: "x"})
+		if err == nil {
+			t.Fatal("Complete() = nil, want error")
+		}
+		if errors.Is(err, port.ErrLLMOverloaded) {
+			t.Errorf("Complete() = %v, want not ErrLLMOverloaded（切ったのはこちら）", err)
+		}
+	})
+
+	t.Run("繋がらない", func(t *testing.T) {
+		t.Parallel()
+
+		// 待ち受けを閉じたあとのアドレス。接続を拒まれる。
+		srv := httptest.NewServer(http.NotFoundHandler())
+		addr := srv.URL
+		srv.Close()
+
+		c, err := llm.New(llm.Config{BaseURL: addr, APIKey: testAPIKey})
+		if err != nil {
+			t.Fatalf("New() = %v", err)
+		}
+		_, err = c.Complete(t.Context(), port.VisionRequest{Text: "x"})
+		if err == nil {
+			t.Fatal("Complete() = nil, want error")
+		}
+		if errors.Is(err, port.ErrLLMOverloaded) {
+			t.Errorf("Complete() = %v, want not ErrLLMOverloaded（繋がらないのは設定を見る話）", err)
+		}
+	})
+}
+
 // newBlockingServer は応答を返さないサーバーを返す。
 //
 // 後片付けで必ずハンドラを解放する。httptest.Server.Close は処理中の
@@ -847,8 +954,14 @@ func TestComplete_Timeout(t *testing.T) {
 		t.Fatalf("New() = %v", err)
 	}
 
-	if _, err := c.Complete(t.Context(), port.VisionRequest{Text: "x"}); err == nil {
+	_, err = c.Complete(t.Context(), port.VisionRequest{Text: "x"})
+	if err == nil {
 		t.Fatal("Complete() = nil, want error")
+	}
+	// 差し込んだクライアントが自分の上限で切ったのは、接続が切れたのではない
+	// （#444）。混雑と名乗ると「時間をおいて」と案内し、延ばす打ち手が見えない。
+	if errors.Is(err, port.ErrLLMOverloaded) {
+		t.Errorf("Complete() = %v, want not ErrLLMOverloaded", err)
 	}
 }
 
@@ -897,6 +1010,10 @@ func TestComplete_HonorsContextCancellation(t *testing.T) {
 	_, err = c.Complete(ctx, port.VisionRequest{Text: "x"})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Complete() = %v, want context.Canceled", err)
+	}
+	// 切ったのはこちら。接続が切れたと名乗らない（#444）。
+	if errors.Is(err, port.ErrLLMOverloaded) {
+		t.Errorf("Complete() = %v, want not ErrLLMOverloaded", err)
 	}
 }
 
@@ -1265,3 +1382,8 @@ func TestComplete_ToleratesMissingUsage(t *testing.T) {
 		t.Errorf("Usage = %+v, want zero", resp.Usage)
 	}
 }
+
+// roundTripFunc は関数を http.RoundTripper にする。
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

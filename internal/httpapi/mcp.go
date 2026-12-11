@@ -148,7 +148,7 @@ func newMCPHandler(h *handlers) http.Handler {
 // SDK は返した error を道具の失敗（isError）として包む。
 func (h *handlers) toolError(ctx context.Context, tool string, err error) error {
 	if m, ok := lookupError(err); ok {
-		return fmt.Errorf("%s: %s", m.code, hintFor(m, err))
+		return fmt.Errorf("%s: %s", m.code, h.hintFor(m, err))
 	}
 
 	h.logger.ErrorContext(ctx, "unhandled error",

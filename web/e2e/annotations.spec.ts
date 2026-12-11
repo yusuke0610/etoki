@@ -2,11 +2,13 @@ import { expect, test } from "@playwright/test";
 
 import type { SyncRun } from "../src/api/types";
 import { annotationCard, openAnnotationDetail, openBoardWithMock } from "./helpers/board";
+import { emptyScene } from "./helpers/boardData";
 import {
   ANNOTATION_IDS,
   BOARD_ID,
   annotations,
   baseMock,
+  board,
   historyRuns,
   mixedFramesMock,
   multiFrameMock,
@@ -175,9 +177,50 @@ test.describe("注釈の状態", () => {
     const marks = page.locator(".annotation-overlay-frame");
     await expect(marks).toHaveCount(2);
     // 粒度も見分けられる。パネルを開かないと epic か issue か分からない状態に
-    // しない。
-    await expect(marks.getByText("絵 epic")).toBeVisible();
-    await expect(marks.getByText("絵", { exact: true })).toBeVisible();
+    // しない。札は一覧と同じ見出しを出す（#517）。
+    await expect(marks.getByText("パスワード再設定 epic", { exact: true })).toBeVisible();
+    await expect(marks.getByText("ログイン", { exact: true })).toBeVisible();
+  });
+
+  // #517: カードの「絵2」がキャンバスのどれかを、選ばずに見て分かる。番号は
+  // 一覧の中の位置で振るので、札とカードで同じ注釈に同じ番号が出る（ADR 0022 の
+  // 追記）。
+  test("名前の無い注釈の札には、カードと同じ番号が出る", async ({ page }) => {
+    await openBoardWithMock(page, multiFrameMock());
+
+    await expect(annotationCard(page, "絵2")).toBeVisible();
+    const marks = page.locator(".annotation-overlay-frame");
+    await expect(marks.getByText("絵2", { exact: true })).toBeVisible();
+    await expect(marks.getByText("ログイン", { exact: true })).toBeVisible();
+  });
+
+  // #517: 詳細で選び直した値はキャンバスに書かれ、印はそれを読む。カードだけ
+  // 保存済みの値のまま残ると、保存するまで画面の場所によって違う値が出る。
+  test("詳細で選び直した粒度・種別・名前は、保存しなくてもカードに出る", async ({
+    page,
+  }) => {
+    await openBoardWithMock(page, baseMock());
+
+    const detail = await openAnnotationDetail(page, "ログイン");
+    await detail.getByLabel("粒度").selectOption("epic");
+    await detail.getByLabel("種別").selectOption("er");
+    await detail.getByRole("button", { name: "ログイン" }).click();
+    await detail.getByLabel("名前").fill("サインイン");
+    await detail.getByLabel("名前").press("Enter");
+    // 名前を変えると詳細の見出しも変わる。
+    await page
+      .getByRole("dialog", { name: "絵解き サインイン", exact: true })
+      .getByRole("button", { name: "閉じる" })
+      .click();
+
+    await expect(page.getByText("未保存の変更あり")).toBeVisible();
+    const card = annotationCard(page, "サインイン");
+    await expect(card).toBeVisible();
+    await expect(card.locator(".annotation-open-summary")).toHaveText(
+      "粒度 epic · 種別 ER 図",
+    );
+    // 3 状態は保存済みの判定のまま。保存するまで「未作成」から動かない。
+    await expect(card.locator(".badge")).toHaveText("未作成");
   });
 
   // 印はキャンバスの外に重ねているので、スクロールやズームに自分では追従
@@ -214,10 +257,37 @@ test.describe("注釈の状態", () => {
 
   test("注釈が無いボードでは案内を出す", async ({ page }) => {
     const mock = baseMock();
+    mock.details[BOARD_ID] = { ...board(), scene: emptyScene() };
     mock.annotations[BOARD_ID] = [];
     await openBoardWithMock(page, mock);
 
     await expect(page.getByText("保存済みの絵はありません。")).toBeVisible();
+    await expect(page.getByText(/保存していない絵が/)).toBeHidden();
+  });
+
+  // #517: 絵にした直後は、保存するまで一覧に出ない（状態は保存済みシーンが
+  // 基準）。「保存済みの絵はありません」のままにすると、絵にできたのかが
+  // パネルから読めない。数と、並ぶ条件（保存）を言う。保存したら消える。
+  test("絵にしたばかりの絵は、保存するまで数と案内が出る", async ({ page }) => {
+    const mock = mixedFramesMock();
+    await openBoardWithMock(page, mock);
+
+    await expect(page.getByText(/保存していない絵が/)).toBeHidden();
+    // 全部を選ぶと、ただの frame（メモ）が「絵にする」に並ぶ。
+    await page
+      .locator(".excalidraw canvas")
+      .last()
+      .click({ position: { x: 640, y: 120 } });
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.getByRole("button", { name: /^メモ\s*を絵にする$/ }).click();
+
+    await expect(
+      page.getByText("保存していない絵が 1 件あります。保存するとここに並びます。"),
+    ).toBeVisible();
+    // 札は番号なしの「絵」。一覧に無いので番号を持たない。
+    await expect(
+      page.locator(".annotation-overlay-frame").getByText("絵", { exact: true }),
+    ).toBeVisible();
   });
 });
 

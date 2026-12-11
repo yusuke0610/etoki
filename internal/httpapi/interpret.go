@@ -38,7 +38,7 @@ func (h *handlers) interpretAnnotation(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusAccepted, toInterpretationJobResponse(job, false))
+	c.JSON(http.StatusAccepted, h.toInterpretationJobResponse(job, false))
 }
 
 // listInterpretationJobs は自分の解釈のジョブを返す。結果は含めない。
@@ -47,7 +47,7 @@ func (h *handlers) listInterpretationJobs(c *gin.Context) {
 		h.llmNotConfigured(c)
 		return
 	}
-	listJobs(h, c, h.interpretationJobs, toInterpretationJobResponse)
+	listJobs(h, c, h.interpretationJobs, h.toInterpretationJobResponse)
 }
 
 // getInterpretationJob はジョブを 1 件返す。読んでも消えない。
@@ -56,7 +56,7 @@ func (h *handlers) getInterpretationJob(c *gin.Context) {
 		h.llmNotConfigured(c)
 		return
 	}
-	getJob(h, c, h.interpretationJobs, toInterpretationJobResponse)
+	getJob(h, c, h.interpretationJobs, h.toInterpretationJobResponse)
 }
 
 // discardInterpretationJob はジョブを捨てる。走っていれば止める。
@@ -73,12 +73,13 @@ func (h *handlers) discardInterpretationJob(c *gin.Context) {
 // 失敗の理由は、リクエストの失敗と同じ表（errors.go）で code に写す。写し替えを
 // 2 つ持つと、ジョブの失敗だけ画面の対応表から漏れる。withResult が false なら
 // 結果は載せない（一覧）。
-func toInterpretationJobResponse(job usecase.InterpretationJob, withResult bool) apitypes.InterpretationJob {
+func (h *handlers) toInterpretationJobResponse(job usecase.InterpretationJob, withResult bool) apitypes.InterpretationJob {
 	out := apitypes.InterpretationJob{
-		ID:           job.ID,
-		AnnotationID: job.Input.AnnotationID,
-		Status:       apitypes.InterpretationJobStatus(job.Status),
-		StartedAt:    job.StartedAt,
+		ID:                  job.ID,
+		AnnotationID:        job.Input.AnnotationID,
+		InterpretationInput: job.Input.InterpretationInput,
+		Status:              apitypes.InterpretationJobStatus(job.Status),
+		StartedAt:           job.StartedAt,
 	}
 
 	if withResult && job.Result != nil {
@@ -86,15 +87,15 @@ func toInterpretationJobResponse(job usecase.InterpretationJob, withResult bool)
 		out.Result = &result
 	}
 	if job.Err != nil {
-		out.Error = jobErrorResponse(job.Err)
+		out.Error = h.jobErrorResponse(job.Err)
 	}
 	return out
 }
 
 // jobErrorResponse はジョブの失敗を、失敗した応答の本文と同じ形にする。
-func jobErrorResponse(err error) *apitypes.ErrorResponse {
+func (h *handlers) jobErrorResponse(err error) *apitypes.ErrorResponse {
 	if m, ok := lookupError(err); ok {
-		return &apitypes.ErrorResponse{Code: m.code, Error: hintFor(m, err)}
+		return &apitypes.ErrorResponse{Code: m.code, Error: h.hintFor(m, err)}
 	}
 	return &apitypes.ErrorResponse{Code: apitypes.ErrorCodeInternal, Error: err.Error()}
 }

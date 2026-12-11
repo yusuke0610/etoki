@@ -1,6 +1,9 @@
 package port
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // ProjectFieldOption は単一選択フィールドの選択肢。
 type ProjectFieldOption struct {
@@ -123,6 +126,18 @@ type RepositoryList struct {
 	// 残っているかどうかは、辿るのをやめた以上こちらには分からない。
 	Truncated bool
 }
+
+// ErrNotAccepted は、相手が書き込みを受理していないと応答から言い切れることを
+// 表す（ADR 0056 の追記、#438）。
+//
+// **言い切れるときだけ名乗る。** 名乗らない失敗は、作成の記録で「届いたか分から
+// ない」に倒れる。名乗り損ねた実装は安全側に落ちるが、受理したかもしれない失敗で
+// 名乗ると、作られた draft issue が記録から消え、同じ下書きからもう一度作れて
+// しまう（消せない重複）。
+//
+// 原因を表す sentinel（ErrNotAuthenticated / ErrForbidden）の代わりではなく、
+// 一緒に包む印。画面の打ち手は原因の側で決まる。
+var ErrNotAccepted = errors.New("etoki: the upstream service did not accept the request")
 
 // GitHubClient は GitHub Projects v2 を操作する。
 type GitHubClient interface {

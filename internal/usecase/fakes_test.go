@@ -258,6 +258,13 @@ type fakeGitHub struct {
 	// failOnField が空でなければ、そのフィールドの設定で失敗する。
 	// draft issue は書けたが後続で失敗する並びを作るために使う。
 	failOnField string
+	// rejectOnTitle が空でなければ、その draft issue の作成と更新を「受理して
+	// いない」と名乗って断る（port.ErrNotAccepted、#438）。rejectErr があれば
+	// それも一緒に包む（原因の sentinel が残ることを見るため）。
+	rejectOnTitle string
+	// rejectOnField が空でなければ、そのフィールドの設定を受理していないと断る。
+	rejectOnField string
+	rejectErr     error
 	// listErr が非 nil なら ListProjectFields が失敗する。
 	listErr error
 	// afterCreate が非 nil なら、draft issue を 1 件作った直後に呼ぶ。
@@ -335,6 +342,9 @@ func (f *fakeGitHub) CreateDraftIssue(
 	if f.failOnTitle != "" && item.Title == f.failOnTitle {
 		return port.ProjectItemRef{}, errors.New("github: boom")
 	}
+	if f.rejectOnTitle != "" && item.Title == f.rejectOnTitle {
+		return port.ProjectItemRef{}, f.rejected()
+	}
 	f.seq++
 	id := "PVTI_" + string(rune('a'+f.seq-1))
 	f.calls = append(f.calls, githubCall{op: "create", title: item.Title, body: item.Body, itemID: id})
@@ -344,6 +354,14 @@ func (f *fakeGitHub) CreateDraftIssue(
 	// 識別子は ID ごとに違う値にする。全部に同じ値を返すと、取り違えた
 	// 詰め替えでも通る（.claude/rules/test-effectiveness.md）。
 	return port.ProjectItemRef{ItemID: id, DatabaseID: createdDatabaseID(f.seq)}, nil
+}
+
+// rejected は「受理していない」と名乗る失敗を返す。
+func (f *fakeGitHub) rejected() error {
+	if f.rejectErr != nil {
+		return fmt.Errorf("%w: %w: github: rejected", port.ErrNotAccepted, f.rejectErr)
+	}
+	return fmt.Errorf("%w: github: rejected", port.ErrNotAccepted)
 }
 
 // createdDatabaseID は seq 件目に作った item の識別子。
@@ -362,6 +380,9 @@ func (f *fakeGitHub) UpdateDraftIssue(
 	if f.failOnTitle != "" && item.Title == f.failOnTitle {
 		return port.ProjectItemRef{}, errors.New("github: boom")
 	}
+	if f.rejectOnTitle != "" && item.Title == f.rejectOnTitle {
+		return port.ProjectItemRef{}, f.rejected()
+	}
 	f.calls = append(f.calls, githubCall{
 		op: "update", itemID: itemID, title: item.Title, body: item.Body,
 	})
@@ -372,6 +393,9 @@ func (f *fakeGitHub) SetItemFieldValue(_ context.Context, projectID, itemID stri
 	f.projectIDs = append(f.projectIDs, projectID)
 	if f.failOnField != "" && v.FieldID == f.failOnField {
 		return errors.New("github: boom")
+	}
+	if f.rejectOnField != "" && v.FieldID == f.rejectOnField {
+		return f.rejected()
 	}
 	call := githubCall{op: "field", itemID: itemID, fieldID: v.FieldID}
 	if v.Text != nil {

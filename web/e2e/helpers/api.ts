@@ -104,6 +104,15 @@ export type ApiMock = {
    */
   interpretJobRunning: boolean;
   /**
+   * 解釈のジョブを失敗で終わらせる理由（ADR 0085）。`null` なら `interpret` の応答で終わる。
+   *
+   * LLM の呼び出しの失敗（時間切れなど）は、始めるリクエストの応答ではなく、
+   * 202 で始めたジョブの `failed` で届く（`internal/httpapi/interpret.go`）。
+   * `interpret` に 4xx/5xx を入れると始める時点で弾く形になり、失敗したジョブの
+   * `error` を画面へ渡す経路を通らない（#556）。
+   */
+  interpretJobError: ErrorResponse | null;
+  /**
    * 捨てさせたジョブの ID。届いた順に積む。
    *
    * 受け取り終えたジョブを捨てているか、保存で止めているかは、ここにしか現れない。

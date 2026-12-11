@@ -1,5 +1,5 @@
 import type { AnnotationStatus, DetachedAnnotation, Granularity } from "../../api/types";
-import type { SelectableFrame } from "../../excalidraw/annotation";
+import type { AnnotationMeta, SelectableFrame } from "../../excalidraw/annotation";
 import {
   OFF_CANVAS_NOTICE,
   STATE_LABEL,
@@ -44,6 +44,15 @@ type FramesProps = {
   canvasIds: string[] | null;
   /** キャンバスで選択中の frame の ID。対応するカードを強調するために使う。 */
   selectedIds: string[];
+  /**
+   * キャンバスにいま在る注釈の粒度と種別。まだ分からなければ null。
+   *
+   * カードの要約と、保存していない絵の数に使う（#517）。詳細と同じく、カードも
+   * キャンバスの値を出す。
+   */
+  metas: Record<string, AnnotationMeta> | null;
+  /** キャンバスにいま在る注釈の名前。まだ分からなければ null。 */
+  names: Record<string, string> | null;
   onMark: (frameId: string, granularity: Granularity) => void;
   onUnmark: (frameId: string) => void;
 };
@@ -61,6 +70,11 @@ type Props = {
    * カードと同じ形では出せない。
    */
   detached: DetachedAnnotation[];
+  /**
+   * 保存済みの一覧を一度でも引けたか。引けるまでの `annotations` は「無い」では
+   * なく「まだ分からない」ので、保存していない絵を数えない（#546）。
+   */
+  listed: boolean;
   frames: FramesProps;
   runs: RunsProps;
   /** 届いたか分からない書き込みを確かめた結果で解く口（ADR 0126）。 */
@@ -86,6 +100,7 @@ type Props = {
 export function AnnotationPanel({
   annotations,
   detached,
+  listed,
   frames,
   runs,
   resolution,
@@ -96,7 +111,8 @@ export function AnnotationPanel({
 }: Props) {
   // 見出しは 2 つの欄で共有する。同じ注釈が片方は名前、もう片方は番号で
   // 出ると、同じものが 2 つあるように見える。
-  const labels = annotationLabels(annotations);
+  const labels = annotationLabels(annotations, frames.names);
+  const unsaved = listed ? unsavedCount(annotations, frames.metas) : 0;
 
   return (
     <aside className="panel">
@@ -113,9 +129,16 @@ export function AnnotationPanel({
           {stale && <span className="stale"> （未保存の変更あり）</span>}
         </h3>
 
-        {annotations.length === 0 ? (
+        {/*
+          絵にしたばかりの注釈は、保存するまで一覧に出ない（状態は保存済みシーンが
+          基準）。**カードには混ぜない。** 3 状態の無いカードが並ぶと、一覧の意味が
+          2 つになる。代わりに数と、並ぶ条件を言う（#517）。0 件のときは「保存済みの
+          絵はありません」の代わりに出す。
+        */}
+        {annotations.length === 0 && unsaved === 0 && (
           <p className="hint">保存済みの絵はありません。</p>
-        ) : (
+        )}
+        {annotations.length > 0 && (
           <ul className="annotation-list">
             {sortByState(annotations).map((a) => {
               const onCanvas =
@@ -162,7 +185,7 @@ export function AnnotationPanel({
                       </span>
                     </span>
                     <span id={summaryId} className="annotation-open-summary">
-                      {annotationSummary(a)}
+                      {annotationSummary(a, frames.metas?.[a.id])}
                     </span>
                     <span className="annotation-open-chevron" aria-hidden="true">
                       ›
@@ -194,6 +217,7 @@ export function AnnotationPanel({
             })}
           </ul>
         )}
+        {unsaved > 0 && <p className="hint">{unsavedNotice(unsaved)}</p>}
       </section>
 
       <DetachedSection
@@ -249,4 +273,22 @@ export function AnnotationPanel({
       </section>
     </aside>
   );
+}
+
+/**
+ * キャンバスに在って、保存済みの一覧にまだ無い注釈の数（#517）。キャンバスを
+ * まだ読めていなければ 0。一覧を引けているかは呼ぶ側が見る（`listed`）。
+ */
+function unsavedCount(
+  annotations: AnnotationStatus[],
+  metas: Record<string, AnnotationMeta> | null,
+): number {
+  if (metas === null) return 0;
+  const listed = new Set(annotations.map((a) => a.id));
+  return Object.keys(metas).filter((id) => !listed.has(id)).length;
+}
+
+/** 保存していない絵があることの知らせ。並ぶ条件（保存）まで言う。 */
+export function unsavedNotice(count: number): string {
+  return `保存していない絵が ${count} 件あります。保存するとここに並びます。`;
 }
