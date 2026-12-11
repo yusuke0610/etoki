@@ -124,7 +124,7 @@ func signIn(t *testing.T, r *gin.Engine) *http.Cookie {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body)
 	}
 
-	authorizeURL := decode[map[string]any](t, rec)["authorizeUrl"].(string)
+	authorizeURL := decodeOK[map[string]any](t, rec)["authorizeUrl"].(string)
 	u, err := url.Parse(authorizeURL)
 	if err != nil {
 		t.Fatalf("parse authorize url: %v", err)
@@ -382,7 +382,7 @@ func TestCallback_RejectsReusedState(t *testing.T) {
 	r, _ := newAuthRouter(t, &stubProvider{})
 
 	rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
-	authorizeURL := decode[map[string]any](t, rec)["authorizeUrl"].(string)
+	authorizeURL := decodeOK[map[string]any](t, rec)["authorizeUrl"].(string)
 	u, _ := url.Parse(authorizeURL)
 	state := u.Query().Get("state")
 
@@ -435,7 +435,7 @@ func TestCallback_RedirectsWhenExchangeFails(t *testing.T) {
 			r, _ := newAuthRouter(t, provider)
 
 			rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
-			authorizeURL := decode[map[string]any](t, rec)["authorizeUrl"].(string)
+			authorizeURL := decodeOK[map[string]any](t, rec)["authorizeUrl"].(string)
 			u, _ := url.Parse(authorizeURL)
 
 			rec = do(t, r, http.MethodGet,
@@ -511,7 +511,7 @@ func TestCallback_RedirectsWithReasonWhenUserNotAllowed(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body)
 	}
-	u, err := url.Parse(decode[map[string]any](t, rec)["authorizeUrl"].(string))
+	u, err := url.Parse(decodeOK[map[string]any](t, rec)["authorizeUrl"].(string))
 	if err != nil {
 		t.Fatalf("parse authorize url: %v", err)
 	}
@@ -569,7 +569,7 @@ func TestLogin_BuildsRedirectURIFromHost(t *testing.T) {
 	r, _ := newAuthRouter(t, provider)
 
 	rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
-	authorizeURL := decode[map[string]any](t, rec)["authorizeUrl"].(string)
+	authorizeURL := decodeOK[map[string]any](t, rec)["authorizeUrl"].(string)
 
 	want := "http://" + loopbackHost + "/api/auth/callback"
 	if !strings.Contains(authorizeURL, url.QueryEscape(want)) {
@@ -785,7 +785,7 @@ func TestCallback_RedirectsToSavedReturnTo(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body)
 	}
-	u, err := url.Parse(decode[map[string]any](t, rec)["authorizeUrl"].(string))
+	u, err := url.Parse(decodeOK[map[string]any](t, rec)["authorizeUrl"].(string))
 	if err != nil {
 		t.Fatalf("parse authorize url: %v", err)
 	}
@@ -808,7 +808,7 @@ func TestCallback_RedirectsToRootWithoutReturnTo(t *testing.T) {
 	r, _ := newAuthRouter(t, &stubProvider{})
 
 	rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
-	u, err := url.Parse(decode[map[string]any](t, rec)["authorizeUrl"].(string))
+	u, err := url.Parse(decodeOK[map[string]any](t, rec)["authorizeUrl"].(string))
 	if err != nil {
 		t.Fatalf("parse authorize url: %v", err)
 	}
