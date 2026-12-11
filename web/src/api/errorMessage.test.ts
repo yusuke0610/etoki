@@ -127,6 +127,50 @@ describe("describeFailure", () => {
     );
   });
 
+  // 上流が待つ長さを名乗ったら、主文に足す（#443、ADR 0130）。分からないまま
+  // 「時間をおいて」と言われると、すぐ押し直して同じ失敗を重ねるか、必要以上に待つ。
+  it("待ち時間があれば、表の文に「N 秒ほど待ってから」を足す", () => {
+    const e = new ApiError(502, "llm_overloaded", "messages api: 529", 30);
+
+    expect(describeFailure("絵解きできませんでした", e)).toEqual({
+      message: `絵解きできませんでした: ${ERROR_MESSAGES.llm_overloaded}30 秒ほど待ってから試してください。`,
+      detail: "messages api: 529",
+    });
+  });
+
+  // 60 秒からは分で言う。切り上げる。切り捨てると、言った長さで押し直しても
+  // まだ早い。
+  it.each([
+    [59, "59 秒ほど"],
+    [60, "1 分ほど"],
+    [61, "2 分ほど"],
+    [3600, "60 分ほど"],
+  ])("%d 秒は「%s」と言う", (seconds, phrase) => {
+    const e = new ApiError(502, "github_unavailable", "rate limited", seconds);
+
+    expect(describeFailure("取得できませんでした", e).message).toBe(
+      `取得できませんでした: ${ERROR_MESSAGES.github_unavailable}${phrase}待ってから試してください。`,
+    );
+  });
+
+  it("待ち時間が無ければ、表の文だけを出す", () => {
+    const e = new ApiError(502, "llm_overloaded", "messages api: 529");
+
+    expect(describeFailure("絵解きできませんでした", e).message).toBe(
+      `絵解きできませんでした: ${ERROR_MESSAGES.llm_overloaded}`,
+    );
+  });
+
+  // 契約は 1 以上の整数。応答は契約より古いか新しいことがあり、ほかの値で
+  // 「0 秒ほど」「1.5 秒ほど」と言わない。
+  it.each([0, -1, 1.5, Number.NaN])("待ち時間が %d なら言わない", (seconds) => {
+    const e = new ApiError(502, "llm_overloaded", "messages api: 529", seconds);
+
+    expect(describeFailure("絵解きできませんでした", e).message).toBe(
+      `絵解きできませんでした: ${ERROR_MESSAGES.llm_overloaded}`,
+    );
+  });
+
   // 例外の中身は画面に出さない（`web/CLAUDE.md`）。畳んだ側にも置かない。
   // 置くと、`<details>` を開いた利用者に例外の文字列が届く。
   it("応答が返ってこなかったときは、例外の中身を画面に載せない", () => {
@@ -189,6 +233,21 @@ describe("code を持たない失敗", () => {
   // 契約上 SyncRun.error は任意。無くても detail は文字列でなければならない。
   it("本文が無ければ畳む側は空になる", () => {
     expect(partialCreationFailure("2 件は作成済み", undefined).detail).toBe("");
+  });
+
+  // 止まった理由が待ち時間を名乗っていれば、件数のあとに足す（ADR 0130）。
+  it("部分失敗に待ち時間があれば、件数のあとに「N 分ほど待ってから」を足す", () => {
+    expect(partialCreationFailure("1 件は作成済み", "rate limited", 90)).toEqual({
+      message: "途中で失敗しました（1 件は作成済み）。2 分ほど待ってから試してください。",
+      detail: "rate limited",
+    });
+  });
+
+  // 部分失敗は 201 の本文で届き、ApiError を通らない。言える値かはここでも見る。
+  it.each([0, 1.5])("部分失敗の待ち時間が %d なら言わない", (seconds) => {
+    expect(
+      partialCreationFailure("1 件は作成済み", "rate limited", seconds).message,
+    ).toBe("途中で失敗しました（1 件は作成済み）");
   });
 });
 

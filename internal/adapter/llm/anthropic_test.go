@@ -812,6 +812,57 @@ func TestComplete_NamesTheCause(t *testing.T) {
 	}
 }
 
+// 向こうが Retry-After で待つ長さを名乗ったら、待ち終わる時刻を添える（#443、
+// ADR 0130）。画面はそれで「N 秒ほど待ってから」と言う。
+//
+// **添えるのは混雑（port.ErrLLMOverloaded）のときだけ。** 鍵の誤り（401）に
+// 待ち時間を添えると、待っても直らない失敗で待ちにいく。
+func TestComplete_CarriesRetryAfter(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		status     int
+		retryAfter string
+		want       time.Duration // 0 なら添えない
+	}{
+		{name: "429 に秒数", status: http.StatusTooManyRequests, retryAfter: "30", want: 30 * time.Second},
+		{name: "529 に秒数", status: 529, retryAfter: "120", want: 2 * time.Minute},
+		{name: "429 で名乗らない", status: http.StatusTooManyRequests},
+		{name: "429 で読めない値", status: http.StatusTooManyRequests, retryAfter: "soon"},
+		{name: "401 には添えない", status: http.StatusUnauthorized, retryAfter: "30"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				if tt.retryAfter != "" {
+					w.Header().Set("retry-after", tt.retryAfter)
+				}
+				w.WriteHeader(tt.status)
+				_, _ = io.WriteString(w, `{"type":"error","error":{"type":"x","message":"y"}}`)
+			})
+
+			before := time.Now()
+			_, err := c.Complete(t.Context(), port.VisionRequest{Text: "x"})
+			after := time.Now()
+			if err == nil {
+				t.Fatal("Complete() = nil, want error")
+			}
+
+			at, ok := port.RetryAt(err)
+			if ok != (tt.want != 0) {
+				t.Fatalf("RetryAt(%v) ok = %v, want %v", err, ok, tt.want != 0)
+			}
+			if ok && (at.Before(before.Add(tt.want)) || at.After(after.Add(tt.want))) {
+				t.Errorf("RetryAt() = %v, want between %v and %v", at, before.Add(tt.want), after.Add(tt.want))
+			}
+		})
+	}
+}
+
 // 繋がったあとで向こうが接続を切ったら、混雑と同じ port.ErrLLMOverloaded を
 // 名乗る（#444）。打ち手（時間をおいて試し、続くなら接続先の状態を確かめる）が
 // 同じなので、port の sentinel は増やさない（ADR 0087）。名乗らないと、一時的な

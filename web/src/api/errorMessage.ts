@@ -268,7 +268,27 @@ export function describeFailure(
     return { message: `${action}: ${e.message}`, detail: "" };
   }
 
-  return { message: `${action}: ${known}`, detail: e.message };
+  return {
+    message: `${action}: ${known}${retryWait(e.retryAfterSeconds)}`,
+    detail: e.message,
+  };
+}
+
+/**
+ * 上流が名乗った待ち時間を、主文に足す一文にする（#443、ADR 0130）。無ければ空。
+ *
+ * **1 以上の整数のときだけ言う。** 契約はそう決めているが、応答は契約より古いか
+ * 新しいことがあり、ほかの値で「0 秒ほど」「1.5 秒ほど」と言わない。確かめるのは
+ * ここ 1 か所。失敗の応答・ジョブの失敗・作成の部分失敗の 3 つの口が全部ここを通る。
+ *
+ * **60 秒からは分で言い、切り上げる。** 切り捨てると、言った長さで押し直しても
+ * まだ早い。カウントダウンはせず、ボタンも止めない。待つか押し直すかは見た人が
+ * 決める（中核思想 3）。
+ */
+function retryWait(seconds: number | undefined): string {
+  if (seconds === undefined || !Number.isInteger(seconds) || seconds < 1) return "";
+  const length = seconds < 60 ? `${seconds} 秒` : `${Math.ceil(seconds / 60)} 分`;
+  return `${length}ほど待ってから試してください。`;
 }
 
 /**
@@ -414,7 +434,12 @@ export function mermaidPasteFailure(reason: PasteFailure, detail: string): Failu
 export function partialCreationFailure(
   summary: string,
   detail: string | undefined,
+  retryAfterSeconds?: number,
 ): Failure {
+  // 待ち時間は作成の応答（`CreatedRun`）にだけ載る。履歴（`SyncRun`）には
+  // 残さないので、履歴の一覧からは渡らない（ADR 0130）。
+  const wait = retryWait(retryAfterSeconds);
+  const message = `途中で失敗しました（${summary}）`;
   // 契約上は任意。incomplete なら必ず入るが、型に従って畳む。
-  return { message: `途中で失敗しました（${summary}）`, detail: detail ?? "" };
+  return { message: wait === "" ? message : `${message}。${wait}`, detail: detail ?? "" };
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -65,6 +66,9 @@ func (h *handlers) createItems(c *gin.Context) {
 			slog.String("path", c.Request.URL.Path), slog.Any("error", err))
 		out.Incomplete = true
 		out.Error = err.Error()
+		// 止まった理由が待ち時間を名乗っていれば載せる（ADR 0130）。記録（run）には
+		// 残さない。待つ長さは、いま返すこの応答でしか意味が無い。
+		out.RetryAfterSeconds = retryAfterSeconds(err, time.Now())
 	}
 
 	c.JSON(http.StatusCreated, out)

@@ -113,3 +113,4 @@
 | [0121](0121-llm-effort-setting.md)                               | 思考の深さ（effort）は設定にし、未設定なら送らない                           | 採用                 |
 | [0123](0123-keep-unchanged-interpretations-on-save.md)           | 保存のあと、入力が変わっていない絵の解釈は捨てない                           | 採用                 |
 | [0127](0127-name-llm-timeouts-and-dropped-connections.md)        | LLM の時間切れは自分の code で返し、途中で切れた接続は混雑に寄せる           | 採用                 |
+| [0130](0130-carry-upstream-retry-after.md)                       | 上流が名乗った待ち時間を、応答の本文で画面の主文まで運ぶ                     | 採用                 |

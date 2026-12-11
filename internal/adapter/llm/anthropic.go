@@ -23,9 +23,11 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/yusuke0610/etoki/internal/baseurl"
 	"github.com/yusuke0610/etoki/internal/loopback"
+	"github.com/yusuke0610/etoki/internal/retryafter"
 	"github.com/yusuke0610/etoki/port"
 )
 
@@ -315,7 +317,7 @@ func (c *Client) Complete(ctx context.Context, req port.VisionRequest) (port.Vis
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
-		return port.VisionResponse{}, statusError(httpResp.StatusCode, raw)
+		return port.VisionResponse{}, statusError(httpResp.StatusCode, httpResp.Header, raw)
 	}
 
 	var resp apiResponse
@@ -442,7 +444,11 @@ func truncatedError(outputTokens, maxTokens int) error {
 // 名乗る。時間をおけば通る見込みのある失敗で、設定を見直しても直らない
 // （ADR 0087）。それ以外の 4xx（401 / 403 / 400 など）は名乗らない。鍵・
 // 権限・リクエストの形の話で、打ち手は設定の側にある。
-func statusError(status int, raw []byte) error {
+//
+// 名乗ったうえで向こうが Retry-After を付けていれば、待ち終わる時刻を添える
+// （#443、ADR 0130）。**名乗らない失敗には添えない。** 鍵の誤りに待ち時間を
+// 添えると、待っても直らない失敗で待ちにいく。
+func statusError(status int, header http.Header, raw []byte) error {
 	var detail string
 	var resp apiError
 	if err := json.Unmarshal(raw, &resp); err == nil && resp.Error.Message != "" {
@@ -452,7 +458,11 @@ func statusError(status int, raw []byte) error {
 	}
 
 	if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
-		return fmt.Errorf("%w: %s", port.ErrLLMOverloaded, detail)
+		err := fmt.Errorf("%w: %s", port.ErrLLMOverloaded, detail)
+		if at, ok := retryafter.Parse(header.Get("retry-after"), time.Now()); ok {
+			return port.WithRetryAt(err, at)
+		}
+		return err
 	}
 	return errors.New(detail)
 }
