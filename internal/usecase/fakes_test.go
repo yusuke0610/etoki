@@ -445,6 +445,9 @@ type fakeMappings struct {
 	saveErr error
 	// itemSeq は item に振った最後の ID。
 	itemSeq int64
+	// afterListItemsByBoard は ListItemsByBoard が畳み込みを読んだ直後に呼ぶ。
+	// 読み終えてから別の記録が入る隙間を、テストから作るためにある。
+	afterListItemsByBoard func()
 }
 
 func (f *fakeMappings) SaveRun(ctx context.Context, run port.SyncRun) (int64, error) {
@@ -473,8 +476,23 @@ func (f *fakeMappings) SaveRun(ctx context.Context, run port.SyncRun) (int64, er
 	return run.ID, nil
 }
 
-func (f *fakeMappings) FindLatestRun(context.Context, string, string) (*port.SyncRun, error) {
-	return nil, nil
+// FindLatestRun は実装と同じく board_id と注釈で絞り、id がいちばん大きいものを
+// 返す。**常に nil を返すフェイクにしない。** 作成は解釈が読んだ run とこれを
+// 照合する（ADR 0122）ので、nil のままだと照合を外した実装が素通りする。
+func (f *fakeMappings) FindLatestRun(
+	_ context.Context, boardID, annotationID string,
+) (*port.SyncRun, error) {
+	var latest *port.SyncRun
+	for i := range f.runs {
+		run := f.runs[i]
+		if run.BoardID != boardID || run.AnnotationID != annotationID {
+			continue
+		}
+		if latest == nil || run.ID > latest.ID {
+			latest = &run
+		}
+	}
+	return latest, nil
 }
 
 // 実装は board_id で絞る。フェイクが全部返すと、別ボードの run が固定判定を
@@ -597,6 +615,9 @@ func (f *fakeMappings) ListUnconfirmedItemsByBoard(
 func (f *fakeMappings) ListItemsByBoard(
 	ctx context.Context, boardID string,
 ) (map[string][]port.SyncItem, error) {
+	if f.afterListItemsByBoard != nil {
+		defer f.afterListItemsByBoard()
+	}
 	byAnnotation := make(map[string][]port.SyncItem)
 	seen := map[string]struct{}{}
 

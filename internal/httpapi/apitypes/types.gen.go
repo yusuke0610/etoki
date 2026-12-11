@@ -75,6 +75,7 @@ const (
 	ErrorCodeAuthNotConfigured           ErrorCode = "auth_not_configured"
 	ErrorCodeConcurrencyLimited          ErrorCode = "concurrency_limited"
 	ErrorCodeContentHashMismatch         ErrorCode = "content_hash_mismatch"
+	ErrorCodeCreationConflict            ErrorCode = "creation_conflict"
 	ErrorCodeCreationIncomplete          ErrorCode = "creation_incomplete"
 	ErrorCodeCrossSiteRejected           ErrorCode = "cross_site_rejected"
 	ErrorCodeDiagramChatTooLong          ErrorCode = "diagram_chat_too_long"
@@ -117,6 +118,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeConcurrencyLimited:
 		return true
 	case ErrorCodeContentHashMismatch:
+		return true
+	case ErrorCodeCreationConflict:
 		return true
 	case ErrorCodeCreationIncomplete:
 		return true
@@ -1186,6 +1189,19 @@ type InterpretRequest struct {
 // 作成のリクエストボディとしてもこの形をそのまま使う。開発者が確認した
 // 結果を送り返す、という流れなので別の型にしない。
 type Interpretation struct {
+	// BaseRunID 解釈が前回ぶんとして読んだ、この注釈の最新の run（ADR 0122）。
+	// 一度も作っていなければ省略する。
+	//
+	// **作成はこれをいまの最新の run と照合する。** 食い違えば、解釈の
+	// あとに別のタブや端末、または応答の届かなかった作成で記録が増えて
+	// いる。前回ぶんを見ずに読んだ解釈のまま作ると、消せない draft issue が
+	// 重複するので 409（`creation_conflict`）で止める。
+	//
+	// フロントは組み立てない。解釈の結果から受け取り、作成の応答が返ったら
+	// その `runId` を同じ下書きの次の値にする（保存の `baseUpdatedAt` と
+	// 同じ形、ADR 0020）
+	BaseRunID *int64 `json:"baseRunId,omitempty"`
+
 	// ContentHash 解釈の入力になった保存済みシーンのハッシュ。フロントでは組み立てず、
 	// 受け取ったものをそのまま送り返す
 	ContentHash string `json:"contentHash"`
@@ -1256,6 +1272,19 @@ type InterpretationJobStatus string
 // 作成のリクエストボディは `Interpretation` のまま。`context` は確かめる
 // ためのもので、送り返すものではない。
 type InterpretationResult struct {
+	// BaseRunID 解釈が前回ぶんとして読んだ、この注釈の最新の run（ADR 0122）。
+	// 一度も作っていなければ省略する。
+	//
+	// **作成はこれをいまの最新の run と照合する。** 食い違えば、解釈の
+	// あとに別のタブや端末、または応答の届かなかった作成で記録が増えて
+	// いる。前回ぶんを見ずに読んだ解釈のまま作ると、消せない draft issue が
+	// 重複するので 409（`creation_conflict`）で止める。
+	//
+	// フロントは組み立てない。解釈の結果から受け取り、作成の応答が返ったら
+	// その `runId` を同じ下書きの次の値にする（保存の `baseUpdatedAt` と
+	// 同じ形、ADR 0020）
+	BaseRunID *int64 `json:"baseRunId,omitempty"`
+
 	// ContentHash 解釈の入力になった保存済みシーンのハッシュ。フロントでは組み立てず、
 	// 受け取ったものをそのまま送り返す
 	ContentHash string `json:"contentHash"`
