@@ -178,6 +178,11 @@ func (c *Client) do(ctx context.Context, query string, vars map[string]any, out 
 		// 全体が null になる形が仕様にある。
 		if len(envelope.Data) == 0 {
 			err = fmt.Errorf("%w: %w", port.ErrNotAccepted, err)
+		} else if allNotFound(envelope.Errors) && string(envelope.Data) != "null" {
+			// 消えた node を引くと、`node: null` に NOT_FOUND が添えて返る。
+			// 「無かった」と読むかは呼び出し側が決める（draftIssueContent）。
+			// data が丸ごと null なら、どこまで読めたのかが分からないので名乗らない。
+			err = fmt.Errorf("%w: %w", errNotFound, err)
 		}
 		return err
 	}
@@ -255,6 +260,23 @@ func statusError(resp *http.Response, raw []byte) error {
 // GitHub は権限で拒むとき type に FORBIDDEN、スコープ不足のときに
 // INSUFFICIENT_SCOPES を入れる。前者は相手の権限、後者はトークンの権限で、
 // 利用者から見ればどちらも「書けない」。
+// errNotFound は、field error がどれも NOT_FOUND だったことを表す。
+//
+// アダプタの外へは出さない。何が無かったのかはクエリごとに違うので、意味の
+// ある sentinel への写しは呼び出し側が行う。
+var errNotFound = errors.New("github graphql: not found")
+
+// allNotFound は、エラーがどれも NOT_FOUND かを返す。ほかの種類が混ざれば、
+// 無かったとは言えない。
+func allNotFound(errs []graphQLError) bool {
+	for _, e := range errs {
+		if e.Type != "NOT_FOUND" {
+			return false
+		}
+	}
+	return len(errs) > 0
+}
+
 func hasForbidden(errs []graphQLError) bool {
 	for _, e := range errs {
 		if e.Type == "FORBIDDEN" || e.Type == "INSUFFICIENT_SCOPES" {

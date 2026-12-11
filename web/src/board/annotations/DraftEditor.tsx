@@ -19,6 +19,7 @@ import {
   blockingReasons,
   canRemove,
   canResend,
+  canCreateInstead,
   buildInterpretation,
   createDraft,
   createsBesideConverted,
@@ -255,7 +256,7 @@ export function DraftEditor({
         githubEdit={pendingGitHubEdit(d)}
         overwrite={d.overwrite ?? false}
         unavailable={pendingUnavailable(d)?.reason}
-        canCreateInstead={!d.createdItemId && canResend(d)}
+        canCreateInstead={canCreateInstead(d)}
         selected={d.selected}
         frozen={frozen}
         onOverwrite={(overwrite) =>

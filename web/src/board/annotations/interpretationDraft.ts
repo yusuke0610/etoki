@@ -334,6 +334,17 @@ export function canResend(d: DraftItem): boolean {
 }
 
 /**
+ * 「新しく作る」に切り替えられるか。
+ *
+ * この下書きから作った項目は更新にしか送れない（`setUpdatesPrevious` が
+ * 切り替えを受け付けない）。送り先の分からない項目は選び直させない（ADR 0056）。
+ * 項目の中の案内と、作成ボタンを止める理由の両方がこれを見る。
+ */
+export function canCreateInstead(d: DraftItem): boolean {
+  return !d.createdItemId && canResend(d);
+}
+
+/**
  * その項目が実際に持てる親の localId。持てないなら undefined。
  *
  * **この 1 つの規則で、親を失う 3 つの経路がまとめて片づく。** 親の epic を
@@ -642,10 +653,18 @@ export function blockingReasons(draft: Draft, granularity: Granularity): string[
     reasons.push("GitHub で直された項目があります。上書きするか、選択を外してください。");
   }
   // etoki は draft issue でないものを書き換えない（#434）。送れば同じ 409 が返る。
-  if (selected.some((d) => pendingUnavailable(d) !== undefined)) {
-    reasons.push(
-      "GitHub で issue に変換されたか消された項目があります。選択を外すか、「新しく作る」に切り替えてください。",
-    );
+  // **切り替えられない項目に「新しく作る」を案内しない。** この下書きから送った
+  // 項目は更新にしか送れない（`setUpdatesPrevious`）ので、出口は選択を外すだけ。
+  const unavailable = selected.filter((d) => pendingUnavailable(d) !== undefined);
+  if (unavailable.length > 0) {
+    const switchable = unavailable.filter(canCreateInstead).length;
+    const exit =
+      switchable === unavailable.length
+        ? "選択を外すか、「新しく作る」に切り替えてください。"
+        : switchable === 0
+          ? "選択を外してください。"
+          : "選択を外すか、切り替えられる項目は「新しく作る」に切り替えてください。";
+    reasons.push(`GitHub で issue に変換されたか消された項目があります。${exit}`);
   }
   if (granularity === "epic" && !selected.some((d) => d.item.kind === "epic")) {
     reasons.push(
