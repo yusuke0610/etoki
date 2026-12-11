@@ -65,6 +65,8 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrPreviousItemUnknown, http.StatusConflict, apitypes.ErrorCodePreviousItemUnknown},
 	"usecase.ErrEditedOnGitHub": {
 		usecase.ErrEditedOnGitHub, http.StatusConflict, apitypes.ErrorCodeEditedOnGithub},
+	"usecase.ErrCreationConflict": {
+		usecase.ErrCreationConflict, http.StatusConflict, apitypes.ErrorCodeCreationConflict},
 
 	// 413 の 3 つ。**畳まない。** 「貼った画像を減らす」「会話をやり直す」
 	// 「送っているものを見直す」で打ち手が違う。

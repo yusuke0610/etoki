@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import type { Interpretation, InterpretedItem, SyncItem } from "../../api/types";
+import type {
+  CreatedRun,
+  Interpretation,
+  InterpretedItem,
+  SyncItem,
+} from "../../api/types";
 import {
   addItem,
   blockingReasons,
@@ -27,6 +32,11 @@ import {
   shownParentOf,
   toggleItem,
 } from "./interpretationDraft";
+
+/** 作成の応答 1 回ぶん。前提の run（ADR 0122）を見ないテストは ID を気にしない。 */
+function createdRun(items: SyncItem[], runId = 1): CreatedRun {
+  return { runId, createdAt: "2026-01-01T00:00:00Z", items };
+}
 
 function epic(localId: string, title = localId): InterpretedItem {
   return { localId, kind: "epic", title, body: "" };
@@ -525,17 +535,20 @@ describe("selectedActions", () => {
   // 新規に数えると、重複を作るように読める。
   it("この下書きから作った項目を選び直すと更新に数える", () => {
     let draft = draftWith([{ localId: "n1", kind: "issue", title: "t", body: "" }]);
-    draft = markCreated(draft, [
-      {
-        itemId: "PVTI_new",
-        kind: "issue",
-        title: "t",
-        body: "",
-        localId: "n1",
-        action: "created",
-        confirmed: true,
-      },
-    ]);
+    draft = markCreated(
+      draft,
+      createdRun([
+        {
+          itemId: "PVTI_new",
+          kind: "issue",
+          title: "t",
+          body: "",
+          localId: "n1",
+          action: "created",
+          confirmed: true,
+        },
+      ]),
+    );
     draft = toggleItem(draft, "n1");
 
     expect(selectedActions(draft)).toEqual({ create: 0, update: 1 });
@@ -582,6 +595,42 @@ describe("setUpdatesPrevious", () => {
 });
 
 // 対応づけは開発者が確かめたまま送り返す（ADR 0026）。
+// 作成は、解釈が前回ぶんとして読んだ run といまの最新を照合する（ADR 0122）。
+// 下書きはその値を持ち回り、この下書きから作ったら作った run に進める。
+//
+// 切れると: 持ち回らなければ、作ったあとの押し直しも別のタブの押し直しも
+// 前提なしで送られ、どちらも 409 になる（前提なしは「一度も作っていない」）。
+// 進めなければ、作った項目の選び直しや途中で失敗した残りが、自分の作った run と
+// 食い違って 409 になる。
+describe("作成の前提（baseRunId）", () => {
+  it("解釈が読んだ run を送り返す", () => {
+    const built = buildInterpretation(createDraft({ ...sample(), baseRunId: 4 }));
+
+    expect(built.baseRunId).toBe(4);
+  });
+
+  it("一度も作っていない解釈では送らない", () => {
+    const built = buildInterpretation(createDraft(sample()));
+
+    expect(built).not.toHaveProperty("baseRunId");
+  });
+
+  it("この下書きから作ったら、次は作った run を前提にする", () => {
+    const first = markCreated(
+      createDraft({ ...sample(), baseRunId: 4 }),
+      createdRun([created("e1", "PVTI_e1")], 9),
+    );
+    expect(buildInterpretation(first).baseRunId).toBe(9);
+
+    // 前提なしで始めた下書きも進む。
+    const fresh = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")], 1),
+    );
+    expect(buildInterpretation(fresh).baseRunId).toBe(1);
+  });
+});
+
 describe("buildInterpretation と previousItemId", () => {
   it("選んだ項目の previousItemId が載る", () => {
     const draft = createDraft({
@@ -616,10 +665,10 @@ function created(localId: string, itemId: string): SyncItem {
 // draft issue は削除できないので、押し直しの重複は取り消せない。
 describe("markCreated", () => {
   it("作れた項目は選択が外れ、残りは選ばれたまま", () => {
-    const draft = markCreated(createDraft(sample()), [
-      created("e1", "PVTI_e1"),
-      created("i1", "PVTI_i1"),
-    ]);
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1"), created("i1", "PVTI_i1")]),
+    );
 
     expect(selectedIds(draft)).toEqual(["i2", "i3"]);
   });
@@ -630,7 +679,7 @@ describe("markCreated", () => {
   it("全部作れたら、送り終えたことだけを理由にして止まる", () => {
     const draft = markCreated(
       createDraft(sample()),
-      ["e1", "i1", "i2", "i3"].map((id) => created(id, `PVTI_${id}`)),
+      createdRun(["e1", "i1", "i2", "i3"].map((id) => created(id, `PVTI_${id}`))),
     );
 
     expect(blockingReasons(draft, "")).toEqual([
@@ -646,7 +695,9 @@ describe("markCreated", () => {
   it("届いたか分からない項目だけを送ったあとも、送り終えたと言う", () => {
     const draft = markCreated(
       createDraft(sample()),
-      ["e1", "i1", "i2", "i3"].map((id) => ({ ...created(id, ""), confirmed: false })),
+      createdRun(
+        ["e1", "i1", "i2", "i3"].map((id) => ({ ...created(id, ""), confirmed: false })),
+      ),
     );
 
     expect(blockingReasons(draft, "")).toEqual([
@@ -657,7 +708,7 @@ describe("markCreated", () => {
   it("送ったあとに選び直したなら、送り終えたとは言わない", () => {
     let draft = markCreated(
       createDraft(sample()),
-      ["e1", "i1", "i2", "i3"].map((id) => created(id, `PVTI_${id}`)),
+      createdRun(["e1", "i1", "i2", "i3"].map((id) => created(id, `PVTI_${id}`))),
     );
     draft = toggleItem(draft, "i3");
 
@@ -671,10 +722,13 @@ describe("markCreated", () => {
   // 作ったのか書き換えたのかは応答の action で控える（#513）。下書きの印が
   // 「作成した」しか持たないと、書き換えたものを新しく作ったと読む。
   it("作ったか書き換えたかを、応答の action のまま控える", () => {
-    const draft = markCreated(createDraft(sample()), [
-      created("e1", "PVTI_e1"),
-      { ...created("i1", "PVTI_i1"), action: "updated" },
-    ]);
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([
+        created("e1", "PVTI_e1"),
+        { ...created("i1", "PVTI_i1"), action: "updated" },
+      ]),
+    );
     const byId = new Map(draft.items.map((d) => [d.item.localId, d]));
 
     expect(byId.get("e1")?.lastAction).toBe("created");
@@ -686,9 +740,15 @@ describe("markCreated", () => {
   // 作ったものを選び直して送ると、2 回目は書き換えになる。印は最後に送ったときの
   // ものにする。
   it("作ったあとに選び直して送ったら、最後に送ったときの action に置き換える", () => {
-    let draft = markCreated(createDraft(sample()), [created("e1", "PVTI_e1")]);
+    let draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
     draft = toggleItem(draft, "e1");
-    draft = markCreated(draft, [{ ...created("e1", "PVTI_e1"), action: "updated" }]);
+    draft = markCreated(
+      draft,
+      createdRun([{ ...created("e1", "PVTI_e1"), action: "updated" }]),
+    );
 
     expect(draft.items.find((d) => d.item.localId === "e1")?.lastAction).toBe("updated");
   });
@@ -696,14 +756,20 @@ describe("markCreated", () => {
   // **選び直しても新規には戻らない。** 作った ID を更新先として送るので、
   // 押し直しは書き換えになり、重複は増えない。
   it("選び直した作成済みの項目は、作った ID の更新として送る", () => {
-    let draft = markCreated(createDraft(sample()), [created("e1", "PVTI_e1")]);
+    let draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
     draft = toggleItem(draft, "e1");
 
     expect(sentItem(draft, "e1").previousItemId).toBe("PVTI_e1");
   });
 
   it("作成済みの項目は「新しく作る」に倒せない", () => {
-    let draft = markCreated(createDraft(sample()), [created("e1", "PVTI_e1")]);
+    let draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
     draft = toggleItem(draft, "e1");
     draft = setUpdatesPrevious(draft, "e1", false);
 
@@ -716,7 +782,7 @@ describe("markCreated", () => {
     result.items[0] = { ...epic("e1"), previousItemId: "PVTI_old" };
     // LLM の対応づけと、実際に作った ID を別の値にする。同じ値だと、どちらを
     // 送っているのかをテストが見分けられない。
-    let draft = markCreated(createDraft(result), [created("e1", "PVTI_new")]);
+    let draft = markCreated(createDraft(result), createdRun([created("e1", "PVTI_new")]));
     draft = toggleItem(draft, "e1");
 
     expect(draft.items[0]?.item.previousItemId).toBe("PVTI_old");
@@ -727,7 +793,10 @@ describe("markCreated", () => {
   // 残る。子だけ送ると親に紐づけられないので、epic を選び直せば
   // 「epic の更新 + 子の作成」で親子がつながる。
   it("部分失敗のあと、epic を選び直すと子は親つきで作られる", () => {
-    let draft = markCreated(createDraft(sample()), [created("e1", "PVTI_e1")]);
+    let draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
 
     // epic が外れたままでは、子は親なしになることを見せる。
     expect(orphanedLocalIds(draft)).toEqual(new Set(["i1", "i2"]));
@@ -741,7 +810,10 @@ describe("markCreated", () => {
   });
 
   it("下書きに無い localId は無視する", () => {
-    const draft = markCreated(createDraft(sample()), [created("x9", "PVTI_x9")]);
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("x9", "PVTI_x9")]),
+    );
 
     expect(selectedIds(draft)).toEqual(["e1", "i1", "i2", "i3"]);
   });
@@ -749,7 +821,10 @@ describe("markCreated", () => {
   // 作ったばかりの item は畳み込みに入ってくる。どの項目からも指されていない
   // ので、数えると「今回の作成では書き換わらない」一覧に自分が作ったものが並ぶ。
   it("作った item は選択を外していても取り残しに数えない", () => {
-    const draft = markCreated(createDraft(sample()), [created("e1", "PVTI_e1")]);
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
     const previous = [created("e1", "PVTI_e1"), created("zz", "PVTI_other")];
 
     expect(leftBehindItemIds(draft, previous)).toEqual(new Set(["PVTI_other"]));
@@ -772,7 +847,7 @@ function lostUpdate(localId: string, itemId: string): SyncItem {
 // 開発者に GitHub を見てもらうほうを選ぶ（中核思想 3）。
 describe("markCreated（届いたか分からない項目）", () => {
   it("応答を失った作成は選択が外れ、選び直せない", () => {
-    const draft = markCreated(createDraft(sample()), [lostCreate("e1")]);
+    const draft = markCreated(createDraft(sample()), createdRun([lostCreate("e1")]));
     const e1 = draft.items.find((d) => d.item.localId === "e1");
 
     expect(e1?.selected).toBe(false);
@@ -784,19 +859,22 @@ describe("markCreated（届いたか分からない項目）", () => {
   });
 
   it("選び直そうとしても選択は変わらない", () => {
-    const draft = markCreated(createDraft(sample()), [lostCreate("e1")]);
+    const draft = markCreated(createDraft(sample()), createdRun([lostCreate("e1")]));
 
     expect(selectedIds(toggleItem(draft, "e1"))).not.toContain("e1");
   });
 
   it("送り先が分からない項目は、送信対象にも入らない", () => {
-    const draft = markCreated(createDraft(sample()), [lostCreate("e1")]);
+    const draft = markCreated(createDraft(sample()), createdRun([lostCreate("e1")]));
 
     expect(sentIds(draft)).not.toContain("e1");
   });
 
   it("届いたか分からない更新は、相手の ID が分かるので選び直せる", () => {
-    const draft = markCreated(createDraft(sample()), [lostUpdate("e1", "PVTI_e1")]);
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([lostUpdate("e1", "PVTI_e1")]),
+    );
     const e1 = draft.items.find((d) => d.item.localId === "e1");
 
     expect(e1?.selected).toBe(false);
@@ -810,7 +888,10 @@ describe("markCreated（届いたか分からない項目）", () => {
   });
 
   it("確定した項目は、これまでどおり作成済みとして扱う", () => {
-    const draft = markCreated(createDraft(sample()), [created("e1", "PVTI_e1")]);
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
     const e1 = draft.items.find((d) => d.item.localId === "e1");
 
     expect(e1?.unconfirmed).toBeFalsy();
@@ -865,35 +946,41 @@ describe("draftEdited", () => {
 
   // 作った項目の手直しは GitHub に届いている。離れても失わない。
   it("送った項目の手直しは数えない", () => {
-    const sent = markCreated(setTitle(createDraft(sample()), "i1", "直したタイトル"), [
-      created("i1", "PVTI_i1"),
-    ]);
+    const sent = markCreated(
+      setTitle(createDraft(sample()), "i1", "直したタイトル"),
+      createdRun([created("i1", "PVTI_i1")]),
+    );
     expect(draftEdited(sent, original)).toBe(false);
   });
 
   // 届いたか分からない項目も、送ったところまで記録にある。
   it("届いたか分からない項目の手直しも数えない", () => {
-    const sent = markCreated(setBody(createDraft(sample()), "i1", "直した本文"), [
-      { ...created("i1", ""), confirmed: false },
-    ]);
+    const sent = markCreated(
+      setBody(createDraft(sample()), "i1", "直した本文"),
+      createdRun([{ ...created("i1", ""), confirmed: false }]),
+    );
     expect(draftEdited(sent, original)).toBe(false);
   });
 
   // 作ったあとに残る選択は、作った残り。失っても困らない。
   it("何か送ったあとは、選択の違いを数えない", () => {
-    const after = markCreated(toggleItem(createDraft(sample()), "i3"), [
-      created("e1", "PVTI_e1"),
-      created("i1", "PVTI_i1"),
-      created("i2", "PVTI_i2"),
-    ]);
+    const after = markCreated(
+      toggleItem(createDraft(sample()), "i3"),
+      createdRun([
+        created("e1", "PVTI_e1"),
+        created("i1", "PVTI_i1"),
+        created("i2", "PVTI_i2"),
+      ]),
+    );
     expect(draftEdited(after, original)).toBe(false);
   });
 
   // 送ったあとでも、まだ送っていない項目の文の手直しは失えば戻らない。
   it("何か送ったあとも、送っていない項目の文の手直しは数える", () => {
-    const after = markCreated(setTitle(createDraft(sample()), "i3", "直したタイトル"), [
-      created("e1", "PVTI_e1"),
-    ]);
+    const after = markCreated(
+      setTitle(createDraft(sample()), "i3", "直したタイトル"),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
     expect(draftEdited(after, original)).toBe(true);
   });
 });
@@ -1109,7 +1196,10 @@ describe("項目を足す・取り除く（#436）", () => {
   it("送った項目は、足したものでも取り除けない", () => {
     let draft = addItem(createDraft(sample()));
     const id = last(draft).item.localId;
-    draft = markCreated(setTitle(draft, id, "足した"), [created(id, "PVTI_added")]);
+    draft = markCreated(
+      setTitle(draft, id, "足した"),
+      createdRun([created(id, "PVTI_added")]),
+    );
 
     expect(removeItem(draft, id)).toBe(draft);
   });
@@ -1136,7 +1226,10 @@ describe("親の epic を付け替える（#436）", () => {
       items: [epic("e1"), epic("e2"), epic("e3"), issue("i1", "e1"), issue("i2")],
     });
     draft = setKind(draft, "e2", "issue");
-    draft = markCreated(draft, [{ ...created("e3", "PVTI_e3"), kind: "epic" }]);
+    draft = markCreated(
+      draft,
+      createdRun([{ ...created("e3", "PVTI_e3"), kind: "epic" }]),
+    );
     return draft;
   }
 

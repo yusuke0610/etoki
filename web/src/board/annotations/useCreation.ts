@@ -1,8 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { ApiError, boardsApi } from "../../api/boards";
-import { describeFailure } from "../../api/errorMessage";
-import type { Interpretation, SyncItem } from "../../api/types";
+import {
+  describeCreationFailure,
+  isCreationOutcomeUnknown,
+} from "../../api/errorMessage";
+import type { AnnotationStatus, CreatedRun, Interpretation } from "../../api/types";
 import type { Exclusion } from "../exclusion";
 import { createGenerations } from "../generation";
 import type { CreationState } from "./panelShared";
@@ -15,12 +18,17 @@ type Options = {
   recordCreated: (
     annotationId: string,
     interpretationId: number,
-    items: SyncItem[],
+    created: CreatedRun,
   ) => void;
   /** 引いてある実行の履歴を捨てる（`useRunHistories`）。 */
   discardRuns: (annotationId: string) => void;
-  /** 注釈の状態を取り直す。失敗は自分で出す。返す一覧は使わない。 */
-  refreshAnnotations: () => Promise<unknown>;
+  /**
+   * 注釈の状態を取り直す。失敗は自分で出し、`null` を返す。
+   *
+   * 返す一覧を読むのは、作られたか分からない失敗のあとだけ。取り直した一覧で
+   * この注釈に run があれば、作成先の固定を伝える。
+   */
+  refreshAnnotations: () => Promise<AnnotationStatus[] | null>;
   /**
    * 作成の応答が届いた、つまりサーバーがこのボードに run を記録したことを伝える
    * （#514）。作成先の固定は run の有無で決まる（ADR 0014）ので、受け取った側は
@@ -101,7 +109,7 @@ export function useCreation({
           // 作ったものを解釈に結びつける。下書きはこれを見て、作れた項目を
           // 同じ下書きから新規に作らせない（ADR 0052）。応答を受けた時点で
           // 入れる。実行中は下書きが止まっているので、ここで外れても押せない。
-          recordCreated(annotationId, interpretationId, run.items);
+          recordCreated(annotationId, interpretationId, run);
           // 履歴は 1 件増えたので、引いてあるものは捨てる（`useRunHistories`）。
           discardRuns(annotationId);
           await refreshAnnotations();
@@ -115,12 +123,39 @@ export function useCreation({
             [annotationId]: { status: "done", run },
           }));
         } catch (e) {
+          // **作られているかもしれない失敗では、状態を取り直す**（ADR 0122）。
+          // 応答が届かなかった作成（プロキシの時間切れを含む。分類は
+          // `isCreationOutcomeUnknown`）は、サーバーが記録しているかもしれない。
+          // 解釈のあとに作成が記録されていた（`creation_conflict`）なら、記録は
+          // 確かにある。どちらも取り直せば、作られていたらカードが作成済みになり、
+          // 「GitHub にある」から確かめられる。取り直しの失敗は自分で出す。
+          //
+          // **取り直してから失敗にする。** 成功のときと同じで、先に失敗にすると、
+          // 作成済みが畳み込みに入る前の隙間で押し直しと競合する。
+          const conflict = e instanceof ApiError && e.code === "creation_conflict";
+          // 409 はこの注釈に run があるという答えなので、作成先も固定されている
+          // （ADR 0014）。成功と同じく世代を見る前に伝える。
+          if (conflict) onRunRecorded(boardId);
+          if (conflict || isCreationOutcomeUnknown(e)) {
+            discardRuns(annotationId);
+            const listed = await refreshAnnotations();
+            // 取り直した一覧でこの注釈に run があれば、記録は確かにある。固定を
+            // 伝えないと、カードは作成済みなのに「作成先を変更」が押せたまま残り、
+            // 押した先で 409 になる。取り直しに失敗した（null）か run が無いなら、
+            // 記録したかは分からないままなので立てない。
+            if (
+              !conflict &&
+              listed?.some((a) => a.id === annotationId && a.lastSyncedAt !== undefined)
+            ) {
+              onRunRecorded(boardId);
+            }
+          }
           if (!generations.isCurrent(annotationId, generation)) return;
           setStates((prev) => ({
             ...prev,
             [annotationId]: {
               status: "error",
-              failure: describeFailure("作成できませんでした", e),
+              failure: describeCreationFailure(e),
               // GitHub で直されていた（ADR 0125）。何も書いていないので、下書きに
               // 載せて選び直させる。
               editedOnGitHub:

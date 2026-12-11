@@ -870,6 +870,9 @@ export interface paths {
          *
          *     `contentHash` は解釈時点の保存済みシーンのもの。現在のシーンと食い違うと
          *     409 を返す（ADR 0010）。
+         *
+         *     `baseRunId` は解釈が前回ぶんとして読んだ run。この注釈の最新の run と
+         *     食い違うと、何も作らずに 409（`creation_conflict`）を返す（ADR 0122）。
          */
         post: operations["createItems"];
         delete?: never;
@@ -981,7 +984,7 @@ export interface components {
          *     別の code で返る。
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "edited_on_github" | "target_not_selected" | "project_field_missing" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "diagram_failed" | "diagram_chat_too_long" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
+        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "diagram_failed" | "diagram_chat_too_long" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
         /** @description 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。 */
         ErrorResponse: {
             code: components["schemas"]["ErrorCode"];
@@ -1756,39 +1759,6 @@ export interface components {
              *     書いて無関係な draft issue を書き換えられる
              */
             previousItemId?: string;
-            /**
-             * @description GitHub で直されていた draft issue を上書きしてよい、という開発者の
-             *     選択（ADR 0125）。作成のリクエストでだけ意味を持ち、値は
-             *     `edited_on_github` の 409 が返した `EditedDraftIssue.version`。
-             *
-             *     **上書きを許すのは、そのとき見せた内容に対してだけ。** 見せたあとで
-             *     GitHub がまた直されていれば、版が合わずにもう一度止まる。
-             *     `previousItemId` が無い項目では無視する
-             */
-            overwriteVersion?: string;
-        };
-        /**
-         * @description 作成を書く前に止めた 409 の本文。`ErrorResponse` に、GitHub で直されて
-         *     いた項目のいまの内容を足したもの（ADR 0125）
-         */
-        CreationConflict: components["schemas"]["ErrorResponse"] & {
-            /**
-             * @description `edited_on_github` のときだけ載る。前回 etoki が書いた内容
-             *     （`SyncItem` の `title` / `body`）と GitHub のいまの内容が違った
-             *     項目。**読んだ内容は保存しない。** 画面が差分を見せるためだけに返す
-             */
-            editedItems?: components["schemas"]["EditedDraftIssue"][];
-        };
-        /** @description GitHub で直されていた draft issue の、いまの内容 */
-        EditedDraftIssue: {
-            itemId: string;
-            title: string;
-            body: string;
-            /**
-             * @description この内容を指す値。上書きを選ぶなら `InterpretedItem.overwriteVersion`
-             *     に入れて送り返す。中身の形に意味は無く、同じかどうかだけを見る
-             */
-            version: string;
         };
         /**
          * @description 注釈の frame 範囲だけを写した画像。frame の外にある要素は含めない。
@@ -1889,6 +1859,21 @@ export interface components {
              *     受け取ったものをそのまま送り返す
              */
             contentHash: string;
+            /**
+             * Format: int64
+             * @description 解釈が前回ぶんとして読んだ、この注釈の最新の run（ADR 0122）。
+             *     一度も作っていなければ省略する。
+             *
+             *     **作成はこれをいまの最新の run と照合する。** 食い違えば、解釈の
+             *     あとに別のタブや端末、または応答の届かなかった作成で記録が増えて
+             *     いる。前回ぶんを見ずに読んだ解釈のまま作ると、消せない draft issue が
+             *     重複するので 409（`creation_conflict`）で止める。
+             *
+             *     フロントは組み立てない。解釈の結果から受け取り、作成の応答が返ったら
+             *     その `runId` を同じ下書きの次の値にする（保存の `baseUpdatedAt` と
+             *     同じ形、ADR 0020）
+             */
+            baseRunId?: number;
             /**
              * @description 解釈の結果では空でありうる。空は「この囲みから作るものは無い」という
              *     LLM の答えで、そう読んだ理由は `summary` にある（ADR 0103）。
@@ -3389,22 +3374,17 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /**
-             * @description どれも書かずに止めた。原因は `code` で分かれる。
-             *
-             *     - `content_hash_mismatch` / `previous_item_unknown` … 解釈時点と
-             *       現在のシーンの contentHash が食い違うか、`previousItemId` が
-             *       その注釈のものではない。どちらも解釈からやり直す
-             *     - `edited_on_github` … 書き換える draft issue が、前回 etoki が
-             *       書いたあとに GitHub で直されている（ADR 0125）。`editedItems` に
-             *       GitHub のいまの内容が載る。上書きするなら、その項目の
-             *       `overwriteVersion` に `version` を入れて送り直す
+             * @description 解釈時点と現在のシーンの contentHash が食い違う
+             *     （`content_hash_mismatch`）、`previousItemId` がその注釈のものではない
+             *     （`previous_item_unknown`）、解釈のあとにこの注釈の作成が記録された
+             *     （`creation_conflict`）のどれか。どれも解釈からやり直す
              */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreationConflict"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             413: components["responses"]["RequestTooLarge"];
@@ -3421,11 +3401,7 @@ export interface operations {
                 };
             };
             500: components["responses"]["InternalError"];
-            /**
-             * @description GitHub への作成が 1 件も成功しなかった（`creation_incomplete`）か、
-             *     書き換える draft issue のいまの内容を読めなかった
-             *     （`github_unavailable`、ADR 0125）。後者は何も書いていない
-             */
+            /** @description GitHub への作成が 1 件も成功しなかった */
             502: {
                 headers: {
                     [name: string]: unknown;

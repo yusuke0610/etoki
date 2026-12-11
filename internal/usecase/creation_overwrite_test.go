@@ -74,7 +74,7 @@ func TestCreate_StopsBeforeWritingWhenEditedOnGitHub(t *testing.T) {
 	gh, mappings := seedEdited(t)
 	svc := newCreationService(t, gh, mappings)
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), updateBoth(), nil)
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
 	items := editedItems(t, err)
 
 	if run != nil {
@@ -113,7 +113,7 @@ func TestCreate_ReportsEveryEditedItem(t *testing.T) {
 	gh.putDraft("PVTI_epic", port.DraftIssue{Title: "決済フローの見直し（GitHub で直した）", Body: "全体の方針"})
 	svc := newCreationService(t, gh, mappings)
 
-	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), updateBoth(), nil)
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
 	items := editedItems(t, err)
 
 	var ids []string
@@ -133,10 +133,10 @@ func TestCreate_OverwritesWhatTheDeveloperSaw(t *testing.T) {
 	gh, mappings := seedEdited(t)
 	svc := newCreationService(t, gh, mappings)
 
-	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), updateBoth(), nil)
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
 	seen := editedItems(t, err)[0]
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), updateBoth(),
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(),
 		usecase.Overwrites{seen.ItemID: seen.Version})
 	if err != nil {
 		t.Fatalf("Create(上書きを選んで) = %v", err)
@@ -157,12 +157,12 @@ func TestCreate_StopsAgainWhenEditedAfterItWasShown(t *testing.T) {
 	gh, mappings := seedEdited(t)
 	svc := newCreationService(t, gh, mappings)
 
-	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), updateBoth(), nil)
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
 	seen := editedItems(t, err)[0]
 
 	gh.putDraft("PVTI_issue", port.DraftIssue{Title: "Stripe SDK の更新", Body: "さらに直した"})
 
-	_, err = svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), updateBoth(),
+	_, err = svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(),
 		usecase.Overwrites{seen.ItemID: seen.Version})
 	items := editedItems(t, err)
 	if len(items) != 1 || items[0].Body != "さらに直した" {
@@ -184,7 +184,7 @@ func TestCreate_OverwriteAppliesOnlyToTheChosenItem(t *testing.T) {
 	gh.putDraft("PVTI_epic", port.DraftIssue{Title: "決済フローの見直し（GitHub で直した）", Body: "全体の方針"})
 	svc := newCreationService(t, gh, mappings)
 
-	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), updateBoth(), nil)
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
 	var issueVersion string
 	for _, it := range editedItems(t, err) {
 		if it.ItemID == "PVTI_issue" {
@@ -193,7 +193,7 @@ func TestCreate_OverwriteAppliesOnlyToTheChosenItem(t *testing.T) {
 	}
 
 	// issue の上書きだけを選び、epic の欄にも同じ値を入れてみる。
-	_, err = svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), updateBoth(),
+	_, err = svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(),
 		usecase.Overwrites{"PVTI_issue": issueVersion, "PVTI_epic": issueVersion})
 	items := editedItems(t, err)
 	if len(items) != 1 || items[0].ItemID != "PVTI_epic" {
@@ -261,7 +261,7 @@ func TestCreate_ComparesWithWhatEtokiWroteLast(t *testing.T) {
 			in := domain.Interpretation{Summary: "文言を直した", Items: []domain.InterpretedItem{
 				{LocalID: "e1", Kind: domain.KindEpic, Title: "新しい題", Body: "新しい本文", PreviousItemID: &previous},
 			}}
-			_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil)
+			_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), in, nil)
 
 			if got := errors.Is(err, usecase.ErrEditedOnGitHub); got != tt.want {
 				t.Fatalf("止まった = %v (%v), want %v", got, err, tt.want)
@@ -291,7 +291,7 @@ func TestCreate_ComparesWithTheLatestSnapshot(t *testing.T) {
 	in := domain.Interpretation{Summary: "文言を直した", Items: []domain.InterpretedItem{
 		{LocalID: "e1", Kind: domain.KindEpic, Title: "また直した題", PreviousItemID: &previous},
 	}}
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), in, nil); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), in, nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 }
@@ -303,7 +303,7 @@ func TestCreate_DoesNotReadWhenOnlyCreating(t *testing.T) {
 	gh := &fakeGitHub{fields: projectFields()}
 	svc := newCreationService(t, gh, &fakeMappings{})
 
-	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), interpretation(), nil); err != nil {
+	if _, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), nil, interpretation(), nil); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 	if len(gh.reads) != 0 {
@@ -319,7 +319,7 @@ func TestCreate_StopsWhenTheDraftCannotBeRead(t *testing.T) {
 	gh.readErr = errors.New("github: item PVTI_issue is not a draft issue (Issue)")
 	svc := newCreationService(t, gh, mappings)
 
-	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), updateBoth(), nil)
+	run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
 	if !errors.Is(err, usecase.ErrDraftUnreadable) {
 		t.Fatalf("Create() = %v, want ErrDraftUnreadable", err)
 	}
@@ -348,7 +348,7 @@ func TestCreate_ReadForbiddenIsForbidden(t *testing.T) {
 	gh.readErr = fmt.Errorf("github: read: %w", port.ErrForbidden)
 	svc := newCreationService(t, gh, mappings)
 
-	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), updateBoth(), nil)
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
 	if !errors.Is(err, port.ErrForbidden) {
 		t.Fatalf("Create() = %v, want port.ErrForbidden", err)
 	}
