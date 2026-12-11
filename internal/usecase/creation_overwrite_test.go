@@ -183,6 +183,37 @@ func TestCreate_StopsAgainWhenEditedAfterItWasShown(t *testing.T) {
 	}
 }
 
+// 見せたあとでタイトルだけが直されても、同じく止める。版は本文だけから作って
+// いないことを見る。本文が同じでもタイトルが違えば、見せていない内容である。
+func TestCreate_StopsAgainWhenOnlyTheTitleChangedAfterItWasShown(t *testing.T) {
+	t.Parallel()
+
+	gh, mappings := seedEdited(t)
+	svc := newCreationService(t, gh, mappings)
+
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
+	seen := editedItems(t, err)[0]
+	runs := len(mappings.runs)
+
+	gh.putDraft("PVTI_issue", port.DraftIssue{Title: "Stripe SDK の更新（また直した）", Body: seen.Body})
+
+	_, err = svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(),
+		usecase.Overwrites{seen.ItemID: seen.Version})
+	items := editedItems(t, err)
+	if len(items) != 1 || items[0].Title != "Stripe SDK の更新（また直した）" {
+		t.Fatalf("items = %+v, want いまのタイトルで止まる", items)
+	}
+	if items[0].Version == seen.Version {
+		t.Error("タイトルが変わったのに Version が同じ。見せていない内容を上書きする")
+	}
+	if len(gh.calls) != 0 {
+		t.Errorf("GitHub に書いている: %+v", gh.calls)
+	}
+	if len(mappings.runs) != runs {
+		t.Errorf("run の数 = %d, want %d（止めた回は記録しない）", len(mappings.runs), runs)
+	}
+}
+
 // 上書きの選択は、選んだ項目にだけ効く。別の項目の版を送っても通らない。
 func TestCreate_OverwriteAppliesOnlyToTheChosenItem(t *testing.T) {
 	t.Parallel()

@@ -1063,6 +1063,10 @@ describe("GitHub で直されていた項目（ADR 0125）", () => {
 
     expect(first(draft).overwrite).toBe(false);
     expect(pendingGitHubEdit(first(draft))?.body).toBe("さらに直した");
+    // 選び直したら、新しく見せた版を送る。古い版のままだとサーバーがまた止める。
+    expect(pendingGitHubEdit(first(draft))?.version).toBe("v2");
+    draft = setOverwrite(draft, "n1", true);
+    expect(sentItem(draft, "n1").overwriteVersion).toBe("v2");
   });
 
   // 上書きを選んだ項目は、版が合えばサーバーが通すので次の 409 に載らない。
