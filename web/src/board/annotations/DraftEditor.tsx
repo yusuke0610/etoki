@@ -234,7 +234,18 @@ export function DraftEditor({
 
   // 書き換える項目の差分（ADR 0125）。作るだけの項目には比べる相手が無い。
   // **送り終えて選択を外した項目には出さない。** 選び直すまで何も送らない。
-  // 比べる相手は前回 etoki が書いた内容（畳み込みの控え）。
+  // 比べる相手は前回 etoki が書いた内容。
+  //
+  // **この下書きから書いた内容を、畳み込みの控えより先に見る。** 作成のあとの
+  // 状態の取り直しだけが失敗すると、畳み込みは書く前のまま残る。控えだけを
+  // 見ると、選び直した項目に、直前に書いた内容ではなくその前の内容との差分を出す。
+  const writtenOf = (itemId: string): SyncItem | undefined => {
+    for (let i = created.length - 1; i >= 0; i--) {
+      const hit = created[i]?.items.find((it) => it.itemId === itemId);
+      if (hit) return hit;
+    }
+    return previous.find((it) => it.itemId === itemId);
+  };
   const updateDiffOf = (item: InterpretedItem): ReactNode => {
     const d = draftOf.get(item.localId);
     const target = d && targetItemIdOf(d);
@@ -245,7 +256,7 @@ export function DraftEditor({
         annotationId={annotationId}
         ordinal={d.ordinal}
         item={item}
-        written={previous.find((it) => it.itemId === target)}
+        written={writtenOf(target)}
         githubEdit={pendingGitHubEdit(d)}
         overwrite={d.overwrite ?? false}
         selected={d.selected}
