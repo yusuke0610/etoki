@@ -443,7 +443,7 @@ func TestAnnotationHash_IsChildTextsAndMetadataOnly(t *testing.T) {
 	want := domain.ComputeContentHash([]domain.TextElement{
 		{ID: "t1", Text: "Stripe の SDK が古い"},
 		{ID: "t2", Text: "Webhook の冪等化"},
-	}, domain.GranularityEpic, domain.DiagramKindUnspecified)
+	}, nil, domain.GranularityEpic, domain.DiagramKindUnspecified)
 
 	if got := s.AnnotationHash(s.Annotations()[0]); got != want {
 		t.Errorf("AnnotationHash = %s, want %s（子のテキストとメタデータだけの値）", got, want)

@@ -33,8 +33,8 @@ const SEPARATE_SIGNATURE_FIELDS: ReadonlySet<string> = new Set([
  * `getSceneElements()` は含まない。同じシーンを別の入口から見たときに署名が
  * 食い違うと、編集していないのに未保存になる。
  *
- * **`content_hash` とは別物。** あちらは 3 状態の判定用でテキストしか見ないが、
- * こちらは「保存すべき変更があるか」を見る。保存はシーン全体を書くので、図形を
+ * **`content_hash` とは別物。** あちらは 3 状態の判定用で文字と矢印のつなぎ方
+ * しか見ないが、こちらは「保存すべき変更があるか」を見る。保存はシーン全体を書くので、図形を
  * 動かしただけでも未保存にする必要がある。揃えてはならない。
  */
 export function sceneSignature(

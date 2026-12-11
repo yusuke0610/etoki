@@ -115,4 +115,5 @@
 | [0123](0123-keep-unchanged-interpretations-on-save.md)           | 保存のあと、入力が変わっていない絵の解釈は捨てない                           | 採用                 |
 | [0125](0125-read-github-before-overwriting.md)                   | 書き換える直前に GitHub を読み、etoki が書いたものと違えば止める             | 採用                 |
 | [0127](0127-name-llm-timeouts-and-dropped-connections.md)        | LLM の時間切れは自分の code で返し、途中で切れた接続は混雑に寄せる           | 採用                 |
+| [0129](0129-hash-unwrapped-text-and-arrow-links.md)              | ハッシュは折り返す前の文字で見て、人がつないだ矢印も入れる                   | 採用                 |
 | [0133](0133-require-ci-checks-in-a-separate-ruleset.md)          | CI の job を bypass の無いルールセットで必須にし、main 追従は課さない        | 採用                 |
