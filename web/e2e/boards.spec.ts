@@ -143,6 +143,25 @@ test.describe("ボード", () => {
     await expect((await newBoardDialog(page)).getByLabel("ひな形")).toHaveValue("");
   });
 
+  // #517: 押したもの（一覧のカード・ダイアログの「次へ」）は画面ごと外れる。
+  // 焦点を移さないと body に落ち、Tab がページの頭からやり直しになる。
+  // 切れると: 画面を切り替えた直後の焦点が body に残る。
+  test("画面を切り替えた直後の焦点は、開いた画面の中にある", async ({ page }) => {
+    await installApi(page, baseMock());
+    await page.goto("/");
+
+    // ボードを開いたらキャンバスの枠。開いてすぐ矢印キーで動かせる（ADR 0080）。
+    await openBoard(page, BOARD_NAME);
+    await expect(page.locator(".excalidraw-container")).toBeFocused();
+
+    // 作成先の選択に入ったら、その画面の見出し（ボード名）。
+    await backToList(page);
+    await startNewBoard(page, "焦点を見るブレスト");
+    await expect(
+      picker(page).getByRole("heading", { name: "焦点を見るブレスト", level: 1 }),
+    ).toBeFocused();
+  });
+
   // 選び直すために戻った人に、名前を打ち直させない（#200）。
   test("作成先の選択から戻ると、入力を残したままダイアログが開き直す", async ({
     page,

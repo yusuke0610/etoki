@@ -63,6 +63,7 @@ describe("railBadgesOf", () => {
     id: state,
     name: state,
     granularity: "",
+    interpretationInput: `input-${state}`,
     state,
   });
 
