@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import type {
   EditedDraftIssue,
   InterpretedItem,
@@ -56,6 +58,9 @@ export function UpdateDiff({
   // 控えを取り始める前（ADR 0023）に作った item は、控えが空のまま残っている。
   const noSnapshot =
     written === undefined || (written.title === "" && written.body === "");
+  // 畳んだ差分は、開くまで組み立てない。書き換える項目には必ず出るので、閉じた
+  // ままでも全行を描くと、長い本文を 1 文字直すたびに項目の数だけ作り直す。
+  const [writtenOpen, setWrittenOpen] = useState(false);
 
   if (unavailable !== undefined) {
     return (
@@ -104,15 +109,18 @@ export function UpdateDiff({
         </div>
       )}
 
-      <details className="update-diff">
+      <details
+        className="update-diff"
+        onToggle={(e) => setWrittenOpen(e.currentTarget.open)}
+      >
         <summary>前回 etoki が書いた内容 → 今回送る内容</summary>
         {noSnapshot ? (
           <p className="hint">
             前回書いた内容が記録されていません。GitHub で確かめてください。
           </p>
-        ) : (
+        ) : writtenOpen ? (
           <DiffView before={{ title: written.title, body: written.body }} after={item} />
-        )}
+        ) : null}
       </details>
     </>
   );

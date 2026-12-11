@@ -1307,6 +1307,11 @@ describe("AnnotationDetail", () => {
         .closest("details");
       if (!(diff instanceof HTMLElement)) throw new Error("差分が無い");
       expect(diff).not.toHaveAttribute("open");
+      // 畳んでいるあいだは組み立てない。長い本文を直すたびに全行を描き直さない。
+      expect(within(diff).queryByText("前に書いた本文")).toBeNull();
+
+      diff.setAttribute("open", "");
+      fireEvent(diff, new Event("toggle"));
       expect(within(diff).getByText("前に書いた本文")).toBeInTheDocument();
       expect(within(diff).getByText("今回の本文")).toBeInTheDocument();
       expect(screen.queryByText(/GitHub で直されています/)).toBeNull();
