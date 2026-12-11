@@ -141,6 +141,10 @@ var notMapped = map[string]string{
 	// ReadDraftIssue が名乗る、書き換え先が draft issue でなくなった理由（#434）。
 	"port.ErrDraftConverted": "usecase.ErrDraftUnavailable に項目ごとの理由として、親なら usecase.ErrParentUnavailable に写して返す",
 	"port.ErrDraftGone":      "usecase.ErrDraftUnavailable に項目ごとの理由として、親なら usecase.ErrParentUnavailable に写して返す",
+	// 原因ではなく「GitHub が受理していない」という印（ADR 0056 の追記、#438）。
+	// 原因の sentinel（ErrNotAuthenticated / ErrForbidden）と一緒に、作成では
+	// usecase.ErrCreationIncomplete に包まれて届くので、打ち手はそちらで決まる。
+	"port.ErrNotAccepted": "原因の sentinel か usecase.ErrCreationIncomplete と一緒に届く印",
 	// ログインのコールバックはブラウザのトップレベル遷移で、JSON を返さない。
 	"usecase.ErrLoginNotAllowed": "failAuth がログインの画面へ理由つきで戻す（#492）",
 }
