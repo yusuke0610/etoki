@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { authApi } from "../api/boards";
 import { describeFailure, type Failure } from "../api/errorMessage";
 import { ErrorNotice } from "../app/ErrorNotice";
-import { parseLoginDenied, withoutLoginDenied } from "../app/location";
+import { parseLoginReturn, withoutLoginReturn } from "../app/location";
 import { Wordmark } from "../app/Wordmark";
 
 /**
@@ -19,6 +19,26 @@ const DENIED: Failure = {
 };
 
 /**
+ * 取り消し以外の理由でログインを完了できなかったとき（#515）。
+ *
+ * 理由（state が古い・GitHub の 5xx など）は画面に出さず、サーバーのログに
+ * ある。読むのはサーバーを動かしている本人（ADR 0108）なので、ログを指す。
+ */
+const FAILED: Failure = {
+  message:
+    "ログインを完了できませんでした。もう一度ログインしてください。繰り返すときは etoki のログを確かめてください。",
+  detail: "",
+};
+
+/**
+ * GitHub の認可の画面で取り消したとき（#515）。
+ *
+ * **失敗として出さない。** 自分の操作なので、やり直しやログの確認を促す文を
+ * 並べると、何かが壊れたように読める。
+ */
+const CANCELLED = "GitHub でのログインを取り消しました。";
+
+/**
  * ログインを促す画面。
  *
  * 遷移そのものはここで行う。サーバーからリダイレクトさせないのは、fetch での
@@ -28,30 +48,32 @@ const DENIED: Failure = {
 export function LoginPage() {
   const [error, setError] = useState<Failure | null>(null);
   const [starting, setStarting] = useState(false);
-  // 通さない相手だったとして戻ってきたか。**読むのは開いたときの 1 度だけ。**
-  // 読んだら URL から消すので、読み直すと消えている。
-  const [denied, setDenied] = useState(() => parseLoginDenied(window.location.search));
+  // ログインを通せなかったとして戻ってきたか、その理由。**読むのは開いたときの
+  // 1 度だけ。** 読んだら URL から消すので、読み直すと消えている。
+  const [returned, setReturned] = useState(() =>
+    parseLoginReturn(window.location.search),
+  );
 
   // 印を URL に残さない。残すと読み込み直すたびに同じ断りが出て、下の戻り先
   // （いま見えている場所）にも載る。積まずに置き換える（引き返す先ではない）。
   //
   // **state から URL を導く effect ではない**（`web/src/app/CLAUDE.md` の
-  // 「開いているボードと URL」が禁じている形）。開いたときに 1 度だけ、サーバーが付けてきた印を外す。
-  // 押して `denied` が下りても URL は触らない。
+  // 「開いているボードと URL」が禁じている形）。開いたときに 1 度だけ、サーバーが
+  // 付けてきた印を外す。押して `returned` が下りても URL は触らない。
   useEffect(() => {
-    if (!denied) return;
+    if (returned === null) return;
     const { pathname, search, hash } = window.location;
     window.history.replaceState(
       window.history.state,
       "",
-      pathname + withoutLoginDenied(search) + hash,
+      pathname + withoutLoginReturn(search) + hash,
     );
-  }, [denied]);
+  }, [returned]);
 
   const start = useCallback(async () => {
     setStarting(true);
     setError(null);
-    setDenied(false);
+    setReturned(null);
     try {
       // **いま見えている場所を戻り先として渡す**（ADR 0059）。セッションが
       // 切れてここへ落ちた人は、ボードの URL を開いたまま立っている。渡さないと
@@ -109,7 +131,13 @@ export function LoginPage() {
           <path className="art-text" d="M223 59h54M223 66h38" />
         </svg>
 
-        {denied && <ErrorNotice failure={DENIED} />}
+        {returned === "denied" && <ErrorNotice failure={DENIED} />}
+        {returned === "failed" && <ErrorNotice failure={FAILED} />}
+        {returned === "cancelled" && (
+          <p className="login-notice" role="status">
+            {CANCELLED}
+          </p>
+        )}
         {error && <ErrorNotice failure={error} />}
 
         <button
