@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, boardsApi } from "../../api/boards";
 import { describeFailure } from "../../api/errorMessage";
 import type { AnnotationStatus, CreatedRun, Granularity } from "../../api/types";
-import { exportAnnotationImage } from "../../excalidraw/image";
+import { exportAnnotationImage, imageDigest } from "../../excalidraw/image";
 import { createGenerations } from "../generation";
 import { JOB_POLL_INTERVAL_MS } from "../jobPolling";
 import {
@@ -12,11 +12,14 @@ import {
   cancelFailed,
   cancelInterpretation,
   failInterpretation,
+  keepUnchanged as keepUnchangedIn,
   recordCreated as recordCreatedIn,
+  sameBasis,
   selectInterpretation,
   startCancel,
   startInterpretation,
   trackJob,
+  type InterpretationBasis,
   type InterpretationState,
 } from "./interpretationHistory";
 import { awaitJob } from "./interpretationJobs";
@@ -70,11 +73,34 @@ export type Interpretations = {
     created: CreatedRun,
   ) => void;
   /**
-   * 引いた解釈と、走っている解釈をすべて捨てる。サーバーのジョブも止める。
+   * 保存のあとに比べる画像を、いまのキャンバスから書き出す（ADR 0123）。引いた
+   * 解釈か走っている解釈のある注釈だけ。書き出せなかった注釈は「知らない」
+   * （undefined）にする。
+   *
+   * **キャンバスの要素は呼んだその場で読む。** 保存したものと同じキャンバスの
+   * うちに呼ぶ（`BoardPage` の `discardAfterSave`）。待ってから読むと、待つあいだの
+   * 描き足しを写し、保存したものと違う画像で比べる。
+   */
+  captureImages: () => Promise<ReadonlyMap<string, string | null | undefined>>;
+  /**
+   * 保存が済んだ時点に印を付ける。保存が済んだその場で、`keepUnchanged` より先に
+   * 呼ぶ。印のあとに始めた解釈は保存のあとのシーンを読むので、`keepUnchanged` が
+   * 捨てない（#545）。
+   */
+  noteSaved: () => void;
+  /**
+   * 保存のあと、入力が変わっていない注釈の解釈だけを残す（ADR 0123）。走って
+   * いるジョブも同じ条件で残し、残さないものはサーバーでも止める。
+   *
+   * `listed`（取り直した注釈の状態）か `images` が無ければ、入力を確かめられない
+   * ので全部捨てる。返すのは何も捨てなかった注釈。作成の状態はそこだけ残す。
    *
    * 呼ぶのは保存だけ。**何を捨てるかの一覧は `BoardPage` の 1 箇所にある**（#146）。
    */
-  discardAll: () => void;
+  keepUnchanged: (
+    listed: readonly AnnotationStatus[] | null,
+    images: ReadonlyMap<string, string | null | undefined> | null,
+  ) => ReadonlySet<string>;
 };
 
 /**
@@ -92,6 +118,21 @@ export function useInterpretations({
   pollIntervalMs = JOB_POLL_INTERVAL_MS,
 }: Options): Interpretations {
   const [states, setStates] = useState<Record<string, InterpretationState>>({});
+  // 同じものを ref でも持つ。保存のあとに残すかを決めるとき（`keepUnchanged`）、
+  // 応答の届いた結果まで含めてその場で読む。state は描画のあとでしか新しく
+  // ならない。**書くのは必ず `apply` を通す。**
+  const statesRef = useRef<Record<string, InterpretationState>>({});
+  const apply = useCallback(
+    (
+      update: (
+        prev: Record<string, InterpretationState>,
+      ) => Record<string, InterpretationState>,
+    ) => {
+      statesRef.current = update(statesRef.current);
+      setStates(statesRef.current);
+    },
+    [],
+  );
   // 実行中の解釈を無効にするための世代。useState の初期化関数で 1 度だけ作る。
   const [generations] = useState(createGenerations);
 
@@ -101,6 +142,14 @@ export function useInterpretations({
   // 保存で捨てた回数。始めたあと、応答が返る前に保存が挟まったかを見る。世代は
   // 「同じ注釈の新しい要求」でも進むので、そちらでは区別できない。
   const epoch = useRef(0);
+  // 保存が済んだ時点の印（`noteSaved`）。比べ終える（`keepUnchanged`）まで持つ。
+  // `startedAfter` は、印のあとに解釈を始めた注釈と、その最初の世代。印のあとに
+  // 始めた解釈は保存のあとのシーンを読むので、比べる対象から外す。
+  //
+  // **境界は始めた世代で引く。** 結果の ID は始めたときの世代なので、それより前の
+  // ID の結果は印の前に始めたもの。印のあとに届いても比べる。受け取った時点で
+  // 分けると、印の前に始めて印のあとに届いた結果を比べずに残す。
+  const savedMark = useRef<{ startedAfter: Map<string, number> } | null>(null);
   // いま手元で追っているジョブ。保存で捨てるときに、サーバーのジョブも止める。
   const jobIds = useRef(new Set<string>());
   // 注釈ごとに、いま見に行っているジョブ。取り消すときに引く。state の `jobId` と
@@ -141,6 +190,7 @@ export function useInterpretations({
       generation: number,
       jobId: string,
       granularity: Granularity,
+      basis: InterpretationBasis,
     ) => {
       const isCurrent = () =>
         alive.current && generations.isCurrent(annotationId, generation);
@@ -167,7 +217,7 @@ export function useInterpretations({
       } catch (e) {
         if (!(await currentAfterCancel())) return;
         untrack();
-        setStates((prev) => ({
+        apply((prev) => ({
           ...prev,
           [annotationId]: failInterpretation(
             prev[annotationId],
@@ -181,17 +231,18 @@ export function useInterpretations({
 
       if (outcome.kind === "done") {
         const { result } = outcome;
-        setStates((prev) => ({
+        apply((prev) => ({
           ...prev,
           [annotationId]: addInterpretation(prev[annotationId], {
             id: generation,
             at: new Date().toISOString(),
             granularity,
             result,
+            basis,
           }),
         }));
       } else {
-        setStates((prev) => ({
+        apply((prev) => ({
           ...prev,
           [annotationId]: failInterpretation(
             prev[annotationId],
@@ -203,18 +254,24 @@ export function useInterpretations({
       // もう一度出る。
       discardJob(jobId);
     },
-    [boardId, discardJob, generations, pollIntervalMs],
+    [apply, boardId, discardJob, generations, pollIntervalMs],
   );
 
-  /** 見に行くジョブを控える。保存と取り消しで、サーバーのジョブを止めるのに使う。 */
-  const track = useCallback((annotationId: string, jobId: string) => {
-    jobIds.current.add(jobId);
-    tracked.current.set(annotationId, jobId);
-    setStates((prev) => {
-      const state = prev[annotationId];
-      return state ? { ...prev, [annotationId]: trackJob(state, jobId) } : prev;
-    });
-  }, []);
+  /**
+   * 見に行くジョブと、それが読んだ入力を控える。保存と取り消しで、サーバーの
+   * ジョブを止めるのに使う。
+   */
+  const track = useCallback(
+    (annotationId: string, jobId: string, basis: InterpretationBasis) => {
+      jobIds.current.add(jobId);
+      tracked.current.set(annotationId, jobId);
+      apply((prev) => {
+        const state = prev[annotationId];
+        return state ? { ...prev, [annotationId]: trackJob(state, jobId, basis) } : prev;
+      });
+    },
+    [apply],
+  );
 
   /**
    * 注釈を解釈させる。
@@ -228,6 +285,12 @@ export function useInterpretations({
       // 履歴に積むかどうかもこれで決める。
       const generation = generations.start(annotationId);
       const startedEpoch = epoch.current;
+      // 保存が済んでから比べ終えるまでのあいだに始めた（`noteSaved`）。最初の
+      // 世代だけを控える。それ以降の世代も印のあとに始めたもの。
+      const mark = savedMark.current;
+      if (mark && !mark.startedAfter.has(annotationId)) {
+        mark.startedAfter.set(annotationId, generation);
+      }
       // 実行したときの粒度を控える。並べて見比べるとき、同じ指定で引き直した
       // のか指定を変えたのかが読めないと選ぶ理由が無い。判定に使う粒度は
       // これまでどおり保存済みシーン側（AnnotationStatus）のもの。
@@ -236,23 +299,27 @@ export function useInterpretations({
         annotations.find((a) => a.id === annotationId)?.granularity ??
         "";
 
-      setStates((prev) => ({
+      apply((prev) => ({
         ...prev,
         [annotationId]: startInterpretation(prev[annotationId]),
       }));
 
-      let jobId: string;
+      let job: { id: string; interpretationInput: string };
+      let image: string | null;
       try {
         // 画像は画面から書き出す。テキストは保存済みシーンから取るので、
         // 未保存なら保存してから呼ぶ（ADR 0018 / 0077、`BoardPage` の
         // `interpretAfterSave`）。ここに来た時点で両者は揃っている。
-        const image = api ? await exportAnnotationImage(api, annotationId) : undefined;
+        const exported = api ? await exportAnnotationImage(api, annotationId) : undefined;
+        // 送った画像の要約を控える。保存のあと、いまのキャンバスの画像と比べる
+        // （ADR 0123）。
+        image = await imageDigest(exported);
         if (!generations.isCurrent(annotationId, generation)) return;
 
-        jobId = (await boardsApi.interpret(boardId, annotationId, image)).id;
+        job = await boardsApi.interpret(boardId, annotationId, exported);
       } catch (e) {
         if (!generations.isCurrent(annotationId, generation)) return;
-        setStates((prev) => ({
+        apply((prev) => ({
           ...prev,
           [annotationId]: failInterpretation(
             prev[annotationId],
@@ -265,15 +332,16 @@ export function useInterpretations({
       // 始めている間に保存が挟まった。保存前のシーンの解釈なので、受け取らずに
       // サーバーでも止める。
       if (epoch.current !== startedEpoch) {
-        discardJob(jobId);
+        discardJob(job.id);
         return;
       }
       if (!generations.isCurrent(annotationId, generation)) return;
 
-      track(annotationId, jobId);
-      await settle(annotationId, generation, jobId, granularity);
+      const basis = { input: job.interpretationInput, image };
+      track(annotationId, job.id, basis);
+      await settle(annotationId, generation, job.id, granularity, basis);
     },
-    [annotations, api, boardId, discardJob, generations, settle, track],
+    [annotations, api, apply, boardId, discardJob, generations, settle, track],
   );
 
   // 開いたとき、走っている解釈と、終わったが受け取っていない解釈を画面に戻す。
@@ -308,12 +376,15 @@ export function useInterpretations({
         const generation = generations.start(annotationId);
         const granularity =
           latestAnnotations.current.find((a) => a.id === annotationId)?.granularity ?? "";
-        setStates((prev) => ({
+        apply((prev) => ({
           ...prev,
           [annotationId]: startInterpretation(prev[annotationId]),
         }));
-        track(annotationId, job.id);
-        void settle(annotationId, generation, job.id, granularity);
+        // **送った画像は知らない**（`InterpretationBasis.image` を省く）。保存の
+        // あとは、入力が変わっていなくても捨てる。
+        const basis = { input: job.interpretationInput };
+        track(annotationId, job.id, basis);
+        void settle(annotationId, generation, job.id, granularity, basis);
       }
     })();
 
@@ -321,7 +392,7 @@ export function useInterpretations({
       cancelled = true;
       alive.current = false;
     };
-  }, [boardId, discardJob, enabled, generations, settle, track]);
+  }, [apply, boardId, discardJob, enabled, generations, settle, track]);
 
   /** サーバーのジョブを取り消し、取り消せたら画面も止める。失敗は state に出す。 */
   const discardTracked = useCallback(
@@ -331,7 +402,7 @@ export function useInterpretations({
       } catch (e) {
         // 404 はもうサーバーに無い（受け取り済みや期限切れ）。取り消せている。
         if (!(e instanceof ApiError && e.status === 404)) {
-          setStates((prev) => {
+          apply((prev) => {
             const state = prev[annotationId];
             if (!state) return prev;
             return {
@@ -353,19 +424,19 @@ export function useInterpretations({
       // 世代を進めて、見に行っているぶんを止める。止めたジョブを見に行き続けると、
       // 消えたジョブの 404 を失敗として出す。
       generations.start(annotationId);
-      setStates((prev) => {
+      apply((prev) => {
         const state = prev[annotationId];
         return state ? { ...prev, [annotationId]: cancelInterpretation(state) } : prev;
       });
     },
-    [boardId, generations],
+    [apply, boardId, generations],
   );
 
   const cancel = useCallback(
     async (annotationId: string) => {
       const jobId = tracked.current.get(annotationId);
       if (jobId === undefined || cancelling.current.has(annotationId)) return;
-      setStates((prev) => {
+      apply((prev) => {
         const state = prev[annotationId];
         return state ? { ...prev, [annotationId]: startCancel(state) } : prev;
       });
@@ -378,7 +449,7 @@ export function useInterpretations({
         cancelling.current.delete(annotationId);
       }
     },
-    [discardTracked],
+    [apply, discardTracked],
   );
 
   /**
@@ -388,18 +459,21 @@ export function useInterpretations({
    * 返ってきたら、そちらが選ばれ直す（`addInterpretation`）。引き直した直後に
    * 前の結果が出ていると、押した操作と画面が食い違うため。
    */
-  const select = useCallback((annotationId: string, runId: number) => {
-    setStates((prev) => {
-      const state = prev[annotationId];
-      if (!state) return prev;
-      return { ...prev, [annotationId]: selectInterpretation(state, runId) };
-    });
-  }, []);
+  const select = useCallback(
+    (annotationId: string, runId: number) => {
+      apply((prev) => {
+        const state = prev[annotationId];
+        if (!state) return prev;
+        return { ...prev, [annotationId]: selectInterpretation(state, runId) };
+      });
+    },
+    [apply],
+  );
 
   // 下書きはこれを見て、作れた項目を同じ下書きから新規に作らせない（ADR 0052）。
   const recordCreated = useCallback(
     (annotationId: string, interpretationId: number, created: CreatedRun) => {
-      setStates((prev) => {
+      apply((prev) => {
         const state = prev[annotationId];
         if (!state) return prev;
         return {
@@ -408,21 +482,123 @@ export function useInterpretations({
         };
       });
     },
-    [],
+    [apply],
   );
 
-  const discardAll = useCallback(() => {
+  /**
+   * 保存が済んだ時点に印を付ける（ADR 0123）。**保存が済んだその場で呼ぶ。**
+   *
+   * 保存のあと、比べる画像の書き出しと一覧の取り直しを待つあいだにも、解釈は
+   * 始められる（保存の前に押した「絵解く」が、保存のあとの一覧を受け取って始める、
+   * `useEkidoki`）。その解釈は保存のあとのシーンを読んでいるので、比べ終えたときに
+   * 捨ててはいけない。印のあとに始めたものは `keepUnchanged` が触らない（#545）。
+   *
+   * 印の前に始め、ジョブがまだ分からないものは、何を読んだか分からないので捨てる
+   * （応答が届いたときに保存が挟まったと気づく、`interpret`）。
+   */
+  const noteSaved = useCallback(() => {
     epoch.current += 1;
-    generations.invalidateAll();
-    setStates({});
-    tracked.current.clear();
-    // サーバーで走っているものも止める。残すと、保存前のシーンを解釈した結果が
-    // 開き直したときに戻り、走っているあいだ枠を握り続ける。
-    for (const jobId of [...jobIds.current]) discardJob(jobId);
-  }, [discardJob, generations]);
+    savedMark.current = { startedAfter: new Map() };
+  }, []);
+
+  const captureImages = useCallback(() => {
+    const ids = Object.keys(statesRef.current);
+    // **ここで待たない。** 書き出しはどれも、呼んだその場でキャンバスの要素を
+    // 読んでから待つ（`exportAnnotationImage`）。1 つ目を待ってから 2 つ目を
+    // 呼ぶと、待つあいだの描き足しを 2 つ目が写す。
+    const pending = ids.map(async (id) => {
+      try {
+        const exported = api ? await exportAnnotationImage(api, id) : undefined;
+        return [id, await imageDigest(exported)] as const;
+      } catch {
+        // 書き出せなかった。同じと読まず、知らないものとして捨てる。
+        return [id, undefined] as const;
+      }
+    });
+    return Promise.all(pending).then((entries) => new Map(entries));
+  }, [api]);
+
+  const keepUnchanged = useCallback(
+    (
+      listed: readonly AnnotationStatus[] | null,
+      images: ReadonlyMap<string, string | null | undefined> | null,
+    ): ReadonlySet<string> => {
+      const mark = savedMark.current;
+      savedMark.current = null;
+      // 印が無ければ（保存が済んだ時点を知らされていない）、いまを保存の時点にする。
+      // 始めている途中のもの（ジョブがまだ分からない）は何を読んだか分からない。
+      // 始め終えたときに、保存が挟まったことに気づいて捨てる（`interpret`）。
+      if (!mark) epoch.current += 1;
+      // 一覧か画像が無ければ比べられない。印の前からのものは全部捨てる。
+      const comparable = listed !== null && images !== null;
+      const inputs = new Map((listed ?? []).map((a) => [a.id, a.interpretationInput]));
+      const intact = new Set<string>();
+      const keptJobs = new Set<string>();
+      const next: Record<string, InterpretationState> = {};
+
+      for (const [id, state] of Object.entries(statesRef.current)) {
+        const input = comparable ? inputs.get(id) : undefined;
+        const now = input === undefined ? undefined : { input, image: images?.get(id) };
+        const firstAfter = mark?.startedAfter.get(id);
+        if (firstAfter !== undefined) {
+          // 印のあとに始めた解釈は保存のあとのシーンを読んでいる。比べるのは印の
+          // 前に始めた結果（ID が境界より前）だけで、走っているものと、印のあとに
+          // 始めた結果には触らない。
+          const runs = state.runs.filter(
+            (r) => r.id >= firstAfter || sameBasis(r.basis, now),
+          );
+          const selectedId = runs.some((r) => r.id === state.selectedId)
+            ? state.selectedId
+            : (runs[0]?.id ?? null);
+          next[id] = { ...state, runs, selectedId };
+          if (runs.length === state.runs.length) intact.add(id);
+          const jobId = tracked.current.get(id);
+          if (jobId !== undefined) keptJobs.add(jobId);
+          continue;
+        }
+        const kept = keepUnchangedIn(state, now);
+        if (kept.state) next[id] = kept.state;
+        if (kept.intact) intact.add(id);
+        if (kept.keepsJob && state.jobId !== undefined) {
+          keptJobs.add(state.jobId);
+        } else if (state.running) {
+          // 残さないものを見に行くのをやめる。返ってきても積まない。
+          generations.start(id);
+          tracked.current.delete(id);
+        }
+      }
+
+      apply(() => next);
+      // サーバーで走っているものも止める。残すと、変わる前の絵を解釈した結果が
+      // 開き直したときに戻り、走っているあいだ枠を握り続ける。
+      for (const jobId of [...jobIds.current]) {
+        if (!keptJobs.has(jobId)) discardJob(jobId);
+      }
+      return comparable ? intact : new Set<string>();
+    },
+    [apply, discardJob, generations],
+  );
 
   return useMemo(
-    () => ({ states, interpret, select, cancel, recordCreated, discardAll }),
-    [states, interpret, select, cancel, recordCreated, discardAll],
+    () => ({
+      states,
+      interpret,
+      select,
+      cancel,
+      recordCreated,
+      captureImages,
+      noteSaved,
+      keepUnchanged,
+    }),
+    [
+      states,
+      interpret,
+      select,
+      cancel,
+      recordCreated,
+      captureImages,
+      noteSaved,
+      keepUnchanged,
+    ],
   );
 }

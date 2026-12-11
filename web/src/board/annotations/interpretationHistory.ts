@@ -10,6 +10,27 @@ import type { CreatedRun, Granularity, InterpretationResult } from "../../api/ty
  */
 export const MAX_INTERPRETATIONS = 5;
 
+/**
+ * 解釈が読んだ入力（ADR 0123）。保存のあと、いまの入力と比べて解釈を残すかを
+ * 決める。
+ *
+ * **文字側はサーバーが、画像は画面が持つ。** 文字・名前・粒度・種別・矢印の
+ * つながりは保存済みシーンから読むので、サーバーが要約を返す
+ * （`InterpretationJob.interpretationInput`）。画像はキャンバスから書き出す
+ * （ADR 0018）ので、送った画像の要約を手元で持つ。
+ */
+export type InterpretationBasis = {
+  /** サーバーが返した文字側の入力の要約。値に意味は無く、等しいかだけを見る。 */
+  input: string;
+  /**
+   * 送った画像の要約（`imageDigest`）。画像なしで読んだなら null。
+   *
+   * **省略は「知らない」。** 開き直して戻したジョブは、どの画像を送ったかが
+   * 手元に無い。知らないものを同じと読まず、保存のあとは捨てる。
+   */
+  image?: string | null;
+};
+
 /** 1 回ぶんの解釈。 */
 export type InterpretationRun = {
   /**
@@ -34,12 +55,14 @@ export type InterpretationRun = {
    * 添えたものは「この結果がなぜこうなったか」の材料なので、結果と一緒に持つ。
    */
   result: InterpretationResult;
+  /** この解釈が読んだ入力。保存のあとに残すかを決める（ADR 0123）。 */
+  basis: InterpretationBasis;
   /**
    * この解釈から作ったもの。作成の 1 回ごとに 1 要素で、古い順。
    *
    * **下書きではなく解釈の側に持つ**（ADR 0052）。下書きは解釈を選び直すと
    * 作り直されるので、そちらだけに持つと、戻ってきたときに作成済みの項目が
-   * 全部選ばれた状態に戻る。解釈と同じく保存で捨てる（前提のシーンが変わる）。
+   * 全部選ばれた状態に戻る。解釈と同じく、保存で入力が変わったら捨てる。
    *
    * **回ごとに分けて持つ。** 下書きが外すのは 1 回の作成で増えたぶんだけ
    * （`markCreated`）なので、平らにすると「どこまで反映したか」を数えられない。
@@ -75,6 +98,11 @@ export type InterpretationState = {
    */
   jobId?: string;
   /**
+   * 走っているジョブが読んだ入力（ADR 0123）。`jobId` と一緒に入る。保存の
+   * あと、いまの入力と同じならジョブを止めずに待ち続ける。
+   */
+  jobBasis?: InterpretationBasis;
+  /**
    * 取り消しを送って、返事を待っているあいだ。**取り消せたと分かるまでは走って
    * いる扱いのまま**（`running` は true）。サーバーが受けていないのに画面だけ
    * 止めると、ジョブは走り続けて枠を握り、開き直すと戻ってくる。
@@ -103,13 +131,18 @@ export function startInterpretation(
     running: true,
     failure: undefined,
     jobId: undefined,
+    jobBasis: undefined,
     cancelling: undefined,
   };
 }
 
-/** 走っているジョブが分かった。 */
-export function trackJob(prev: InterpretationState, jobId: string): InterpretationState {
-  return { ...prev, jobId };
+/** 走っているジョブと、それが読んだ入力が分かった。 */
+export function trackJob(
+  prev: InterpretationState,
+  jobId: string,
+  basis: InterpretationBasis,
+): InterpretationState {
+  return { ...prev, jobId, jobBasis: basis };
 }
 
 /**
@@ -119,7 +152,13 @@ export function trackJob(prev: InterpretationState, jobId: string): Interpretati
  * 過去の結果と選択は残す（引き直しを始める前と同じ）。
  */
 export function cancelInterpretation(prev: InterpretationState): InterpretationState {
-  return { ...prev, running: false, jobId: undefined, cancelling: false };
+  return {
+    ...prev,
+    running: false,
+    jobId: undefined,
+    jobBasis: undefined,
+    cancelling: false,
+  };
 }
 
 /** 取り消しを送った。返事が来るまでは走っている扱いのまま。 */
@@ -162,7 +201,14 @@ export function failInterpretation(
   prev: InterpretationState = emptyInterpretation,
   failure: Failure,
 ): InterpretationState {
-  return { ...prev, running: false, failure, jobId: undefined, cancelling: false };
+  return {
+    ...prev,
+    running: false,
+    failure,
+    jobId: undefined,
+    jobBasis: undefined,
+    cancelling: false,
+  };
 }
 
 /**
@@ -196,6 +242,62 @@ export function recordCreated(
       r.id === id ? { ...r, created: [...(r.created ?? []), created] } : r,
     ),
   };
+}
+
+/**
+ * 2 つの入力が同じか。**どちらかを知らなければ同じと読まない。** 知らないものを
+ * 同じと読むと、変わった絵の古い解釈をいまの解釈として読ませる（#39）。
+ */
+export function sameBasis(
+  read: InterpretationBasis | undefined,
+  now: InterpretationBasis | undefined,
+): boolean {
+  if (!read || !now) return false;
+  if (read.image === undefined || now.image === undefined) return false;
+  return read.input === now.input && read.image === now.image;
+}
+
+/** `keepUnchanged` の答え。 */
+export type KeptInterpretation = {
+  /** 残した状態。残すものが無ければ undefined。 */
+  state?: InterpretationState;
+  /** 走っているジョブを残したか。残さなかったら、呼ぶ側が止める。 */
+  keepsJob: boolean;
+  /** 何も捨てなかったか。作成の状態を残すかをこれで決める。 */
+  intact: boolean;
+};
+
+/**
+ * 保存のあと、いまの入力で読んだのと同じ解釈だけを残す（ADR 0123）。
+ *
+ * **捨てるのは入力が変わった解釈だけ。** 変えていない絵の解釈まで捨てると、
+ * 絵解き直して払い直すことになる（#510）。`now` が無い（保存で注釈が消えた、
+ * 入力を確かめられなかった）なら全部捨てる。
+ *
+ * 走っているジョブも同じ条件で残す。ジョブが分かる前（始めている途中）のものは
+ * 何を読んだか分からないので残さない。**失敗は残さない。** 失敗した回が何を
+ * 読んだかは持っていないので、いまの絵についての知らせかどうかが分からない
+ * （保存が全部捨てていたころと同じ扱い）。
+ */
+export function keepUnchanged(
+  prev: InterpretationState,
+  now: InterpretationBasis | undefined,
+): KeptInterpretation {
+  const runs = prev.runs.filter((r) => sameBasis(r.basis, now));
+  const keepsJob = prev.running && sameBasis(prev.jobBasis, now);
+  const intact = runs.length === prev.runs.length && (!prev.running || keepsJob);
+
+  if (runs.length === 0 && !keepsJob) {
+    return { state: undefined, keepsJob, intact };
+  }
+
+  const selectedId = runs.some((r) => r.id === prev.selectedId)
+    ? prev.selectedId
+    : (runs[0]?.id ?? null);
+  const state: InterpretationState = keepsJob
+    ? { ...prev, runs, selectedId, failure: undefined }
+    : { running: false, runs, selectedId };
+  return { state, keepsJob, intact };
 }
 
 /** いま見ている解釈。1 件も無ければ undefined。 */

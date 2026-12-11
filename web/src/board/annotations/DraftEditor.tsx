@@ -82,7 +82,7 @@ export function DraftEditor({
   /** この解釈から作ったもの。作成の 1 回ごとに 1 要素（ADR 0052）。 */
   created: CreatedRun[];
   creation?: CreationState;
-  /** 保存中は入力も止める。保存が解釈ごと捨てるため。 */
+  /** 保存中は入力も止める。保存が解釈ごと捨てうるため（ADR 0123）。 */
   saving: boolean;
   /** いま作成を始められない理由。押せるなら null（表は `exclusion.ts`）。 */
   creationBlocked: string | null;

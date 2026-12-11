@@ -95,6 +95,7 @@ test.describe("スクリーンショット", () => {
         id: "frame-uncreated",
         name: "ログイン",
         granularity: "",
+        interpretationInput: "input-frame-uncreated",
         state: "created",
         lastSyncedAt: "2026-08-05T10:00:00Z",
       },

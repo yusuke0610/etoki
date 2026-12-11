@@ -81,6 +81,7 @@ const status = (id: string, state: SyncState): AnnotationStatus => ({
   id,
   name: id,
   granularity: "",
+  interpretationInput: `input-${id}`,
   state,
 });
 

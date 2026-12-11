@@ -801,3 +801,28 @@ func TestInterpretJobs_WithoutLLM(t *testing.T) {
 		}
 	}
 }
+
+// 画面は保存のあと、ジョブが読んだ入力の要約と注釈の状態の要約を比べて、引いた
+// 解釈を残すかを決める（ADR 0123）。どちらの応答にも同じ値が出ること。
+func TestInterpretJobs_ReportsInterpretationInput(t *testing.T) {
+	t.Parallel()
+
+	r := newInterpretRouter(t, &stubLLM{text: validInterpretation})
+	id := createBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+
+	job := interpretAndWait(t, r, id, "annot-1", nil)
+	if job.InterpretationInput == "" {
+		t.Fatalf("job.interpretationInput が空")
+	}
+
+	states := decodeOK[apitypes.BoardAnnotations](t, do(t, r, http.MethodGet,
+		"/api/boards/"+id+"/annotations", nil)).Annotations
+	if len(states) != 1 {
+		t.Fatalf("注釈 = %d 件, want 1", len(states))
+	}
+	if states[0].InterpretationInput != job.InterpretationInput {
+		t.Errorf("状態の interpretationInput = %q, want ジョブと同じ %q",
+			states[0].InterpretationInput, job.InterpretationInput)
+	}
+}

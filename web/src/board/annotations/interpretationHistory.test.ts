@@ -15,13 +15,16 @@ import {
   emptyInterpretation,
   failInterpretation,
   interpretationOrderLabel,
+  keepUnchanged,
   MAX_INTERPRETATIONS,
   recordCreated,
   selectedInterpretation,
+  sameBasis,
   selectInterpretation,
   startCancel,
   startInterpretation,
   trackJob,
+  type InterpretationBasis,
   type InterpretationRun,
 } from "./interpretationHistory";
 
@@ -30,12 +33,20 @@ function createdRun(items: SyncItem[], runId = 1): CreatedRun {
   return { runId, createdAt: "2026-01-01T00:00:00Z", items };
 }
 
-function run(id: number, granularity: Granularity = ""): InterpretationRun {
+// 読んだ入力。比べる 2 つを同じ値から組めるよう、既定を 1 つに決めておく。
+const BASIS: InterpretationBasis = { input: "in-1", image: "img-1" };
+
+function run(
+  id: number,
+  granularity: Granularity = "",
+  basis: InterpretationBasis = BASIS,
+): InterpretationRun {
   return {
     id,
     at: `2026-08-26T0${id}:00:00.000Z`,
     granularity,
     result: interpretation(`要約 ${id}`),
+    basis,
   };
 }
 
@@ -223,18 +234,18 @@ describe("走っているジョブ", () => {
     const started = startInterpretation(emptyInterpretation);
     expect(started.jobId).toBeUndefined();
 
-    expect(trackJob(started, "job-1").jobId).toBe("job-1");
+    expect(trackJob(started, "job-1", BASIS).jobId).toBe("job-1");
   });
 
   it("結果が返るか失敗すると、ジョブは手放す", () => {
-    const tracked = trackJob(startInterpretation(emptyInterpretation), "job-1");
+    const tracked = trackJob(startInterpretation(emptyInterpretation), "job-1", BASIS);
 
     expect(addInterpretation(tracked, run(1)).jobId).toBeUndefined();
     expect(failInterpretation(tracked, failure).jobId).toBeUndefined();
   });
 
   it("押し直すと、前のジョブは手放してから始める", () => {
-    const tracked = trackJob(startInterpretation(emptyInterpretation), "job-1");
+    const tracked = trackJob(startInterpretation(emptyInterpretation), "job-1", BASIS);
 
     expect(startInterpretation(tracked).jobId).toBeUndefined();
   });
@@ -242,7 +253,7 @@ describe("走っているジョブ", () => {
   // 取り消しは失敗ではない。失敗の帯を出さず、前の結果と選択は残す。
   it("取り消すと走るのをやめ、失敗にはせず、前の結果は残す", () => {
     let state = addInterpretation(emptyInterpretation, run(1));
-    state = trackJob(startInterpretation(state), "job-2");
+    state = trackJob(startInterpretation(state), "job-2", BASIS);
 
     const cancelled = cancelInterpretation(state);
     expect(cancelled.running).toBe(false);
@@ -257,7 +268,7 @@ describe("走っているジョブ", () => {
 describe("取り消しの返事", () => {
   it("返事を待つあいだは走ったまま、取り消し中にする", () => {
     const state = startCancel(
-      trackJob(startInterpretation(emptyInterpretation), "job-1"),
+      trackJob(startInterpretation(emptyInterpretation), "job-1", BASIS),
     );
 
     expect(state.running).toBe(true);
@@ -267,7 +278,7 @@ describe("取り消しの返事", () => {
 
   it("取り消せなかったら、走ったまま理由を出す", () => {
     const pending = startCancel(
-      trackJob(startInterpretation(emptyInterpretation), "job-1"),
+      trackJob(startInterpretation(emptyInterpretation), "job-1", BASIS),
     );
     const state = cancelFailed(pending, failure);
 
@@ -275,5 +286,134 @@ describe("取り消しの返事", () => {
     expect(state.jobId).toBe("job-1");
     expect(state.cancelling).toBe(false);
     expect(state.failure).toBe(failure);
+  });
+});
+
+// 保存のあと、入力が変わっていない解釈だけを残す（ADR 0123、#510）。
+describe("入力が同じか", () => {
+  it("文字側と画像の両方が同じときだけ同じ", () => {
+    expect(sameBasis(BASIS, { input: "in-1", image: "img-1" })).toBe(true);
+    expect(sameBasis(BASIS, { input: "in-2", image: "img-1" })).toBe(false);
+    expect(sameBasis(BASIS, { input: "in-1", image: "img-2" })).toBe(false);
+  });
+
+  it("画像なしで読んだものは、いまも画像が無いときだけ同じ", () => {
+    const textOnly = { input: "in-1", image: null };
+    expect(sameBasis(textOnly, { input: "in-1", image: null })).toBe(true);
+    expect(sameBasis(textOnly, BASIS)).toBe(false);
+  });
+
+  // 開き直して戻したジョブは、どの画像を送ったかを知らない。書き出せなかった
+  // いまの画像も知らない。どちらも同じと読まない。
+  it("どちらかの画像を知らなければ、同じとは読まない", () => {
+    expect(sameBasis({ input: "in-1" }, { input: "in-1" })).toBe(false);
+    expect(sameBasis({ input: "in-1" }, BASIS)).toBe(false);
+    expect(sameBasis(BASIS, { input: "in-1" })).toBe(false);
+    expect(sameBasis(BASIS, undefined)).toBe(false);
+    expect(sameBasis(undefined, BASIS)).toBe(false);
+  });
+});
+
+describe("保存のあとに残すもの", () => {
+  const changed: InterpretationBasis = { input: "in-2", image: "img-1" };
+
+  it("入力が変わっていなければ、結果も選択も作ったものも残す", () => {
+    let state = addInterpretation(addInterpretation(emptyInterpretation, run(1)), run(2));
+    state = recordCreated(selectInterpretation(state, 1), 1, [syncItem("e1", "PVTI_a")]);
+
+    const kept = keepUnchanged(state, BASIS);
+    expect(kept.intact).toBe(true);
+    expect(kept.keepsJob).toBe(false);
+    expect(kept.state).toEqual(state);
+  });
+
+  it("入力が変わったら、何も残さない", () => {
+    const state = addInterpretation(emptyInterpretation, run(1));
+
+    const kept = keepUnchanged(state, changed);
+    expect(kept.state).toBeUndefined();
+    expect(kept.intact).toBe(false);
+  });
+
+  it("保存で注釈が消えたら、何も残さない", () => {
+    const kept = keepUnchanged(addInterpretation(emptyInterpretation, run(1)), undefined);
+    expect(kept.state).toBeUndefined();
+    expect(kept.intact).toBe(false);
+  });
+
+  // 前の入力で読んだ結果と、いまの入力で読んだ結果が並ぶことがある（描き変えて
+  // 保存し、絵解き直し、元に戻して保存した、など）。いまと同じものだけを残す。
+  it("いまと同じ入力で読んだ結果だけを残し、選択はその中で選び直す", () => {
+    let state = addInterpretation(emptyInterpretation, run(1, "", changed));
+    state = addInterpretation(state, run(2));
+    state = addInterpretation(state, run(3, "", changed));
+
+    const kept = keepUnchanged(state, BASIS);
+    expect(kept.state?.runs.map((r) => r.id)).toEqual([2]);
+    expect(kept.state?.selectedId).toBe(2);
+    expect(kept.intact).toBe(false);
+  });
+
+  it("選んでいた結果が残れば、選択はそのまま", () => {
+    let state = addInterpretation(emptyInterpretation, run(1));
+    state = addInterpretation(state, run(2, "", changed));
+    state = selectInterpretation(state, 1);
+
+    expect(keepUnchanged(state, BASIS).state?.selectedId).toBe(1);
+  });
+
+  it("走っているジョブは、同じ入力を読んでいれば残す", () => {
+    const state = trackJob(
+      startInterpretation(addInterpretation(emptyInterpretation, run(1))),
+      "job-2",
+      BASIS,
+    );
+
+    const kept = keepUnchanged(state, BASIS);
+    expect(kept.keepsJob).toBe(true);
+    expect(kept.intact).toBe(true);
+    expect(kept.state).toEqual(state);
+  });
+
+  it("走っているジョブが変わる前の入力を読んでいれば、止めて結果だけを見る", () => {
+    const state = trackJob(
+      startInterpretation(addInterpretation(emptyInterpretation, run(1))),
+      "job-2",
+      changed,
+    );
+
+    const kept = keepUnchanged(state, BASIS);
+    expect(kept.keepsJob).toBe(false);
+    expect(kept.intact).toBe(false);
+    expect(kept.state).toEqual({ running: false, runs: [run(1)], selectedId: 1 });
+  });
+
+  // 始めている途中（画像の書き出しと始める要求の往復）は、何を読むのかがまだ
+  // 分からない。
+  it("ジョブが分かる前のものは、何を読んだか分からないので残さない", () => {
+    const state = startInterpretation(emptyInterpretation);
+
+    const kept = keepUnchanged(state, BASIS);
+    expect(kept.keepsJob).toBe(false);
+    expect(kept.intact).toBe(false);
+    expect(kept.state).toBeUndefined();
+  });
+
+  // 失敗した回が何を読んだかは持っていない。いまの絵の知らせか分からない。
+  it("失敗は、入力が変わっていなくても残さない", () => {
+    const failed = failInterpretation(
+      startInterpretation(addInterpretation(emptyInterpretation, run(1))),
+      failure,
+    );
+
+    const kept = keepUnchanged(failed, BASIS);
+    expect(kept.state).toEqual({ running: false, runs: [run(1)], selectedId: 1 });
+    expect(kept.intact).toBe(true);
+
+    const onlyFailure = failInterpretation(
+      startInterpretation(emptyInterpretation),
+      failure,
+    );
+    expect(keepUnchanged(onlyFailure, BASIS).state).toBeUndefined();
   });
 });
