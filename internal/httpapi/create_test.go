@@ -1393,14 +1393,17 @@ func TestCreateItems_StopsWhenTheTargetIsNoLongerADraft(t *testing.T) {
 	saveAnnotatedScene(t, r, id)
 	hash := currentHash(t, r, id)
 
-	if rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash)); rec.Code != http.StatusCreated {
-		t.Fatalf("1 回目の作成: %d %s", rec.Code, rec.Body)
+	first := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", first.Code, first.Body)
 	}
 	// epic は issue に変換され、issue は直された。
 	gh.converted = map[string]bool{"PVTI_a": true}
 	gh.putDraft("PVTI_b", port.DraftIssue{Title: "Stripe SDK の更新", Body: "受け入れ条件を足した"})
 
 	body := createBody(hash)
+	// 書き換えは 1 回目の run を前提にする（ADR 0122）。
+	body["baseRunId"] = decode[map[string]any](t, first)["runId"]
 	items, _ := body["items"].([]map[string]any)
 	items[0]["previousItemId"] = "PVTI_a"
 	items[1]["previousItemId"] = "PVTI_b"

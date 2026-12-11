@@ -1154,17 +1154,20 @@ describe("draft issue でなくなっていた更新先（#434）", () => {
   describe("この下書きから送った項目", () => {
     function sentThenReselected(): Draft {
       let draft = setUpdatesPrevious(updating(), "n1", false);
-      draft = markCreated(draft, [
-        {
-          localId: "n1",
-          itemId: "PVTI_new",
-          kind: "issue",
-          title: "t",
-          body: "",
-          action: "created",
-          confirmed: true,
-        },
-      ]);
+      draft = markCreated(
+        draft,
+        createdRun([
+          {
+            localId: "n1",
+            itemId: "PVTI_new",
+            kind: "issue",
+            title: "t",
+            body: "",
+            action: "created",
+            confirmed: true,
+          },
+        ]),
+      );
       return toggleItem(draft, "n1");
     }
     const sentGone = { itemId: "PVTI_new", reason: "deleted" } as const;
@@ -1227,17 +1230,20 @@ describe("draft issue でなくなっていた更新先（#434）", () => {
   // 「別にもう 1 つできる」と言い続ける。
   it("送れた項目からは止まった更新先を外す", () => {
     let draft = setUpdatesPrevious(markUnavailable(updating(), [converted]), "n1", false);
-    draft = markCreated(draft, [
-      {
-        localId: "n1",
-        itemId: "PVTI_new",
-        kind: "issue",
-        title: "t",
-        body: "",
-        action: "created",
-        confirmed: true,
-      },
-    ]);
+    draft = markCreated(
+      draft,
+      createdRun([
+        {
+          localId: "n1",
+          itemId: "PVTI_new",
+          kind: "issue",
+          title: "t",
+          body: "",
+          action: "created",
+          confirmed: true,
+        },
+      ]),
+    );
 
     expect(item(draft, "n1").unavailable).toBeUndefined();
     expect(createsBesideConverted(item(draft, "n1"))).toBe(false);

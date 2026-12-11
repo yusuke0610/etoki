@@ -397,7 +397,7 @@ func TestCreate_StopsWhenTheTargetIsNoLongerADraft(t *testing.T) {
 			tt.change(gh)
 			svc := newCreationService(t, gh, mappings)
 
-			run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), updateBoth(), nil)
+			run, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
 			if !errors.Is(err, usecase.ErrDraftUnavailable) {
 				t.Fatalf("Create() = %v, want ErrDraftUnavailable", err)
 			}
@@ -434,7 +434,7 @@ func TestCreate_ReportsEditedAndUnavailableTogether(t *testing.T) {
 	gh.converted = map[string]bool{"PVTI_epic": true}
 	svc := newCreationService(t, gh, mappings)
 
-	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), updateBoth(), nil)
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", currentContentHash(t), latestRunID(t, mappings), updateBoth(), nil)
 	// 外すか作り直すまで進めない理由のほうを code にする。上書きを選んでも通らない。
 	if !errors.Is(err, usecase.ErrDraftUnavailable) {
 		t.Fatalf("Create() = %v, want ErrDraftUnavailable", err)
