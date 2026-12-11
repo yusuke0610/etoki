@@ -150,6 +150,18 @@
 }
 
 /*
+ * 認可の画面で取り消して戻ってきたとき（#515）。**失敗の帯（`.error`）にしない。**
+ * 自分の操作なので、赤で出すと何かが壊れたように読める。形だけ帯に揃える。
+ */
+.login-notice {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+}
+
+/*
  * スマホ（#199）。画面の左右の余白を 16px にする。条件は一覧（`boards.css`）と
  * 同じ式。
  */

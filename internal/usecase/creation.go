@@ -72,6 +72,11 @@ var (
 	// どちらも打ち手は同じで、解釈からやり直す。
 	ErrPreviousItemUnknown = errors.New("etoki: previous item does not belong to this annotation")
 
+	// ErrCreationConflict は、解釈が前回ぶんとして読んだ run のあとに、この注釈の
+	// 作成が記録されたことを表す（ADR 0122）。別のタブや端末、または応答が
+	// 届かなかった作成で記録が増えている。
+	ErrCreationConflict = errors.New("etoki: another creation was recorded after interpretation")
+
 	// ErrTargetNotSelected はボードに作成先が設定されていないことを表す。
 	//
 	// 作成先はボードごとに持つ（ADR 0014）。未選択のまま作ると、どこにも
@@ -144,8 +149,12 @@ func NewCreationService(
 // 途中で失敗しても、作れたところまでを run に記録してから
 // ErrCreationIncomplete を返す。GitHub 側に作られた draft issue は削除しないので、
 // 記録しないと etoki から追跡できなくなる（ADR 0009）。
+//
+// baseRunID は解釈が前回ぶんとして読んだ run。nil は「一度も作っていなかった」。
+// いまの最新の run と食い違えば何も作らずに ErrCreationConflict を返す（ADR 0122）。
 func (s *CreationService) Create(
-	ctx context.Context, boardID, annotationID, contentHash string, in domain.Interpretation,
+	ctx context.Context, boardID, annotationID, contentHash string, baseRunID *int64,
+	in domain.Interpretation,
 ) (*port.SyncRun, error) {
 	// 作成先を読んでから run を記録するまで、このボードの作成先を動かさせない。
 	// 途中で変えられると、作った先と記録が指す先がずれる（BoardLocks を参照）。
@@ -194,6 +203,23 @@ func (s *CreationService) Create(
 	currentHash := string(scene.AnnotationHash(annotation))
 	if contentHash != currentHash {
 		return nil, fmt.Errorf("%w: interpret again before creating draft issues", ErrContentHashMismatch)
+	}
+
+	// 解釈が読んだ前回ぶんのあとに作成が記録されていたら作らない（ADR 0122）。
+	// 作成してもシーンは変わらないので、ハッシュの照合は同じ解釈からの 2 回目を
+	// 通す。画面は作った項目を新規に送らない（ADR 0052）が、その作成の応答を
+	// 受け取れなかった画面（別のタブ、届かなかった応答）は知らないまま押せる。
+	//
+	// **ロックの中で照合する。** run を書くのはこのロックの中だけなので、照合
+	// してから記録するまでのあいだに別の作成は割り込まない。
+	// **任意にしない。** 省略を「照合しない」に倒すと、API を直接叩く経路と古い
+	// 画面で素通りする（contentHash と同じ理由）。省略は「一度も作っていない」。
+	latest, err := s.mappings.FindLatestRun(ctx, boardID, annotationID)
+	if err != nil {
+		return nil, err
+	}
+	if !sameRun(latest, baseRunID) {
+		return nil, fmt.Errorf("%w: interpret again before creating draft issues", ErrCreationConflict)
 	}
 
 	// リクエストで受け取った内容は信用せず、ここで検証し直す。フロントを
@@ -540,4 +566,13 @@ func itemIDs(items []port.SyncItem) string {
 		ids[i] = it.ItemID
 	}
 	return strings.Join(ids, ", ")
+}
+
+// sameRun は、解釈が読んだ run（base）がいまの最新の run と同じかを返す。
+// どちらも無ければ同じ。
+func sameRun(latest *port.SyncRun, base *int64) bool {
+	if latest == nil || base == nil {
+		return latest == nil && base == nil
+	}
+	return latest.ID == *base
 }

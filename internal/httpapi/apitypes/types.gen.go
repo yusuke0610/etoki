@@ -72,38 +72,40 @@ func (e DiagramKind) Valid() bool {
 
 // Defines values for ErrorCode.
 const (
-	ErrorCodeAuthNotConfigured    ErrorCode = "auth_not_configured"
-	ErrorCodeConcurrencyLimited   ErrorCode = "concurrency_limited"
-	ErrorCodeContentHashMismatch  ErrorCode = "content_hash_mismatch"
-	ErrorCodeCreationIncomplete   ErrorCode = "creation_incomplete"
-	ErrorCodeCrossSiteRejected    ErrorCode = "cross_site_rejected"
-	ErrorCodeDiagramChatTooLong   ErrorCode = "diagram_chat_too_long"
-	ErrorCodeDiagramFailed        ErrorCode = "diagram_failed"
-	ErrorCodeForbiddenProject     ErrorCode = "forbidden_project"
-	ErrorCodeGithubNotConfigured  ErrorCode = "github_not_configured"
-	ErrorCodeGithubUnavailable    ErrorCode = "github_unavailable"
-	ErrorCodeInternal             ErrorCode = "internal"
-	ErrorCodeInterpretationFailed ErrorCode = "interpretation_failed"
-	ErrorCodeInvalidInput         ErrorCode = "invalid_input"
-	ErrorCodeLlmNotConfigured     ErrorCode = "llm_not_configured"
-	ErrorCodeLlmOverloaded        ErrorCode = "llm_overloaded"
-	ErrorCodeLlmRefused           ErrorCode = "llm_refused"
-	ErrorCodeLlmTimedOut          ErrorCode = "llm_timed_out"
-	ErrorCodeLlmTruncated         ErrorCode = "llm_truncated"
-	ErrorCodeLlmUnavailable       ErrorCode = "llm_unavailable"
-	ErrorCodeLoginRequired        ErrorCode = "login_required"
-	ErrorCodeNotFound             ErrorCode = "not_found"
-	ErrorCodePremiseConflict      ErrorCode = "premise_conflict"
-	ErrorCodePremiseTooLarge      ErrorCode = "premise_too_large"
-	ErrorCodePreviousItemUnknown  ErrorCode = "previous_item_unknown"
-	ErrorCodeProjectFieldMissing  ErrorCode = "project_field_missing"
-	ErrorCodeRateLimited          ErrorCode = "rate_limited"
-	ErrorCodeRequestTooLarge      ErrorCode = "request_too_large"
-	ErrorCodeSceneConflict        ErrorCode = "scene_conflict"
-	ErrorCodeSceneTooLarge        ErrorCode = "scene_too_large"
-	ErrorCodeTargetLocked         ErrorCode = "target_locked"
-	ErrorCodeTargetMismatch       ErrorCode = "target_mismatch"
-	ErrorCodeTargetNotSelected    ErrorCode = "target_not_selected"
+	ErrorCodeAuthNotConfigured           ErrorCode = "auth_not_configured"
+	ErrorCodeConcurrencyLimited          ErrorCode = "concurrency_limited"
+	ErrorCodeContentHashMismatch         ErrorCode = "content_hash_mismatch"
+	ErrorCodeCreationConflict            ErrorCode = "creation_conflict"
+	ErrorCodeCreationIncomplete          ErrorCode = "creation_incomplete"
+	ErrorCodeCrossSiteRejected           ErrorCode = "cross_site_rejected"
+	ErrorCodeDiagramChatTooLong          ErrorCode = "diagram_chat_too_long"
+	ErrorCodeDiagramFailed               ErrorCode = "diagram_failed"
+	ErrorCodeForbiddenProject            ErrorCode = "forbidden_project"
+	ErrorCodeGithubNotConfigured         ErrorCode = "github_not_configured"
+	ErrorCodeGithubUnavailable           ErrorCode = "github_unavailable"
+	ErrorCodeInternal                    ErrorCode = "internal"
+	ErrorCodeInterpretationFailed        ErrorCode = "interpretation_failed"
+	ErrorCodeInvalidInput                ErrorCode = "invalid_input"
+	ErrorCodeLlmNotConfigured            ErrorCode = "llm_not_configured"
+	ErrorCodeLlmOverloaded               ErrorCode = "llm_overloaded"
+	ErrorCodeLlmRefused                  ErrorCode = "llm_refused"
+	ErrorCodeLlmTimedOut                 ErrorCode = "llm_timed_out"
+	ErrorCodeLlmTruncated                ErrorCode = "llm_truncated"
+	ErrorCodeLlmUnavailable              ErrorCode = "llm_unavailable"
+	ErrorCodeLoginRequired               ErrorCode = "login_required"
+	ErrorCodeMcpConnectionsNotConfigured ErrorCode = "mcp_connections_not_configured"
+	ErrorCodeNotFound                    ErrorCode = "not_found"
+	ErrorCodePremiseConflict             ErrorCode = "premise_conflict"
+	ErrorCodePremiseTooLarge             ErrorCode = "premise_too_large"
+	ErrorCodePreviousItemUnknown         ErrorCode = "previous_item_unknown"
+	ErrorCodeProjectFieldMissing         ErrorCode = "project_field_missing"
+	ErrorCodeRateLimited                 ErrorCode = "rate_limited"
+	ErrorCodeRequestTooLarge             ErrorCode = "request_too_large"
+	ErrorCodeSceneConflict               ErrorCode = "scene_conflict"
+	ErrorCodeSceneTooLarge               ErrorCode = "scene_too_large"
+	ErrorCodeTargetLocked                ErrorCode = "target_locked"
+	ErrorCodeTargetMismatch              ErrorCode = "target_mismatch"
+	ErrorCodeTargetNotSelected           ErrorCode = "target_not_selected"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
@@ -114,6 +116,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeConcurrencyLimited:
 		return true
 	case ErrorCodeContentHashMismatch:
+		return true
+	case ErrorCodeCreationConflict:
 		return true
 	case ErrorCodeCreationIncomplete:
 		return true
@@ -148,6 +152,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeLlmUnavailable:
 		return true
 	case ErrorCodeLoginRequired:
+		return true
+	case ErrorCodeMcpConnectionsNotConfigured:
 		return true
 	case ErrorCodeNotFound:
 		return true
@@ -813,6 +819,11 @@ type Capabilities struct {
 
 	// Interpretation 注釈を解釈できるか。false は LLM が未設定（ADR 0008）
 	Interpretation bool `json:"interpretation"`
+
+	// McpConnections MCP のクライアントに接続を許せるか（ADR 0076）。false は認証か、
+	// 許可の保存先が未設定。**認証なしの構成では false。** そのときの
+	// `/mcp` は許可なしで開いている（ADR 0071）ので、取り消すものが無い
+	McpConnections bool `json:"mcpConnections"`
 }
 
 // CreateBoardRequest ボード作成のリクエストボディ。
@@ -1104,6 +1115,19 @@ type InterpretRequest struct {
 // 作成のリクエストボディとしてもこの形をそのまま使う。開発者が確認した
 // 結果を送り返す、という流れなので別の型にしない。
 type Interpretation struct {
+	// BaseRunID 解釈が前回ぶんとして読んだ、この注釈の最新の run（ADR 0122）。
+	// 一度も作っていなければ省略する。
+	//
+	// **作成はこれをいまの最新の run と照合する。** 食い違えば、解釈の
+	// あとに別のタブや端末、または応答の届かなかった作成で記録が増えて
+	// いる。前回ぶんを見ずに読んだ解釈のまま作ると、消せない draft issue が
+	// 重複するので 409（`creation_conflict`）で止める。
+	//
+	// フロントは組み立てない。解釈の結果から受け取り、作成の応答が返ったら
+	// その `runId` を同じ下書きの次の値にする（保存の `baseUpdatedAt` と
+	// 同じ形、ADR 0020）
+	BaseRunID *int64 `json:"baseRunId,omitempty"`
+
 	// ContentHash 解釈の入力になった保存済みシーンのハッシュ。フロントでは組み立てず、
 	// 受け取ったものをそのまま送り返す
 	ContentHash string `json:"contentHash"`
@@ -1174,6 +1198,19 @@ type InterpretationJobStatus string
 // 作成のリクエストボディは `Interpretation` のまま。`context` は確かめる
 // ためのもので、送り返すものではない。
 type InterpretationResult struct {
+	// BaseRunID 解釈が前回ぶんとして読んだ、この注釈の最新の run（ADR 0122）。
+	// 一度も作っていなければ省略する。
+	//
+	// **作成はこれをいまの最新の run と照合する。** 食い違えば、解釈の
+	// あとに別のタブや端末、または応答の届かなかった作成で記録が増えて
+	// いる。前回ぶんを見ずに読んだ解釈のまま作ると、消せない draft issue が
+	// 重複するので 409（`creation_conflict`）で止める。
+	//
+	// フロントは組み立てない。解釈の結果から受け取り、作成の応答が返ったら
+	// その `runId` を同じ下書きの次の値にする（保存の `baseUpdatedAt` と
+	// 同じ形、ADR 0020）
+	BaseRunID *int64 `json:"baseRunId,omitempty"`
+
 	// ContentHash 解釈の入力になった保存済みシーンのハッシュ。フロントでは組み立てず、
 	// 受け取ったものをそのまま送り返す
 	ContentHash string `json:"contentHash"`
@@ -1229,6 +1266,57 @@ type LoginRequest struct {
 // LoginResponse 認可画面へ送り出すための URL
 type LoginResponse struct {
 	AuthorizeURL string `json:"authorizeUrl"`
+}
+
+// OAuthAuthorization 同意の画面に出す、認可の要求
+type OAuthAuthorization struct {
+	ClientID string `json:"clientId"`
+
+	// ClientIDIsURL client_id が URL（Client ID Metadata Document）なら true。名前の
+	// 出どころが client_id のドメインになるので、画面はそれを見せる
+	ClientIDIsURL bool `json:"clientIdIsUrl"`
+
+	// ClientName クライアントが名乗った名前。**自称であって確かめていない。**
+	// 空文字はクライアントが名乗らなかった
+	ClientName string `json:"clientName"`
+
+	// RedirectURI 同意したあとに戻す先
+	RedirectURI string `json:"redirectUri"`
+
+	// Scope 許す範囲。いまは `read` だけ
+	Scope string `json:"scope"`
+}
+
+// OAuthDecision 返事を受けたあとの遷移先
+type OAuthDecision struct {
+	// RedirectTo クライアントの戻り先。画面はここへ遷移する
+	RedirectTo string `json:"redirectTo"`
+}
+
+// OAuthDecisionRequest 認可の要求への返事
+type OAuthDecisionRequest struct {
+	// Approve true なら同意、false なら断る
+	Approve bool `json:"approve"`
+
+	// Request `/oauth/authorize` に付いていたクエリ文字列そのもの
+	Request string `json:"request"`
+}
+
+// OAuthGrant MCP のクライアントに許した接続 1 件
+type OAuthGrant struct {
+	ClientID string `json:"clientId"`
+
+	// ClientName 許したときにクライアントが名乗っていた名前
+	ClientName string `json:"clientName"`
+
+	// CreatedAt 許した時刻
+	CreatedAt time.Time `json:"createdAt"`
+	ID        string    `json:"id"`
+
+	// LastUsedAt 最後にトークンを発行した時刻。アクセストークンを使うたびには
+	// 進めないので、1 時間（アクセストークンの寿命）の粒度
+	LastUsedAt time.Time `json:"lastUsedAt"`
+	Scope      string    `json:"scope"`
 }
 
 // OtherItem 同じボードの別の絵から作ったもの 1 件（ADR 0093）。渡すのは種別と
@@ -1557,8 +1645,19 @@ type Unauthorized = ErrorResponse
 
 // CompleteLoginParams defines parameters for CompleteLogin.
 type CompleteLoginParams struct {
-	Code  string `form:"code" json:"code"`
-	State string `form:"state" json:"state"`
+	// Code 認可が通ったときに付く。`error` が付いたときは付かない
+	Code  *string `form:"code,omitempty" json:"code,omitempty"`
+	State *string `form:"state,omitempty" json:"state,omitempty"`
+
+	// Error 認可が通らなかったときに認証基盤が付ける（RFC 6749 4.1.2.1）。
+	// 認可の画面で取り消すと `access_denied`
+	Error *string `form:"error,omitempty" json:"error,omitempty"`
+}
+
+// GetOAuthAuthorizationParams defines parameters for GetOAuthAuthorization.
+type GetOAuthAuthorizationParams struct {
+	// Request `/oauth/authorize` に付いていたクエリ文字列そのもの
+	Request string `form:"request" json:"request"`
 }
 
 // StartLoginJSONRequestBody defines body for StartLogin for application/json ContentType.
@@ -1590,3 +1689,6 @@ type SetBoardTargetJSONRequestBody = BoardTarget
 
 // RefreshBoardTargetDisplayJSONRequestBody defines body for RefreshBoardTargetDisplay for application/json ContentType.
 type RefreshBoardTargetDisplayJSONRequestBody = BoardTargetDisplay
+
+// DecideOAuthAuthorizationJSONRequestBody defines body for DecideOAuthAuthorization for application/json ContentType.
+type DecideOAuthAuthorizationJSONRequestBody = OAuthDecisionRequest

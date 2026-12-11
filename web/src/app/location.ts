@@ -62,18 +62,29 @@ export function boardLocationUrl({ boardId, picking }: BoardLocation): string {
 }
 
 /**
- * 通さない相手だったときに、サーバーが戻してくる印（#492）。
+ * ログインを通せなかったときに、サーバーが戻してくる印（#492 / #515）。
  *
- * **形はサーバーと揃える**（`internal/httpapi/auth.go` の `loginDeniedLocation`）。
- * ログインのコールバックはブラウザの遷移で JSON を返せないので、理由をクエリに
- * 載せて戻してくる。
+ * **形はサーバーと揃える**（`internal/httpapi/auth.go` の `loginDeniedLocation` /
+ * `loginCancelledLocation` / `loginFailedLocation`）。ログインのコールバックは
+ * ブラウザの遷移で JSON を返せないので、理由をクエリに載せて戻してくる。
  */
 const LOGIN_PARAM = "login";
-const LOGIN_DENIED = "denied";
 
-/** 通さない相手だったとして戻ってきたか。 */
-export function parseLoginDenied(search: string): boolean {
-  return new URLSearchParams(search).get(LOGIN_PARAM) === LOGIN_DENIED;
+/**
+ * 戻ってきた理由。
+ *
+ * - `denied`: 通さない相手だった
+ * - `cancelled`: GitHub の認可の画面で取り消した
+ * - `failed`: それ以外（理由はサーバーのログにある）
+ */
+export type LoginReturn = "denied" | "cancelled" | "failed";
+
+const LOGIN_RETURNS: readonly LoginReturn[] = ["denied", "cancelled", "failed"];
+
+/** ログインを通せなかったとして戻ってきたなら、その理由を返す。 */
+export function parseLoginReturn(search: string): LoginReturn | null {
+  const value = new URLSearchParams(search).get(LOGIN_PARAM);
+  return LOGIN_RETURNS.find((reason) => reason === value) ?? null;
 }
 
 /**
@@ -82,7 +93,7 @@ export function parseLoginDenied(search: string): boolean {
  * **読んだら URL から消す。** 残すと、読み込み直すたびに同じ断りが出て、
  * ログインし直したときの戻り先にも載る。ほかの param は残す。
  */
-export function withoutLoginDenied(search: string): string {
+export function withoutLoginReturn(search: string): string {
   const params = new URLSearchParams(search);
   params.delete(LOGIN_PARAM);
   const rest = params.toString();

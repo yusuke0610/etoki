@@ -354,8 +354,8 @@ func (s Scene) childTexts(annotationID string) []TextElement {
 
 // insideAnnotation は要素が注釈の中にあるか。frame の直接の子（childIDs）か、
 // 直接の子に containerId で紐づくテキスト（図形のラベル）なら中。childTexts と
-// AnnotationConnections の結び先で同じ規則を使う。片方だけ変えると、ハッシュに
-// 入る文字と、結び先として名前を渡す文字がずれる。
+// 矢印の結び先（boundArrows）で同じ規則を使う。片方だけ変えると、ハッシュに
+// 入る文字と、結び先として渡す要素がずれる。
 func insideAnnotation(e Element, childIDs map[string]struct{}) bool {
 	if _, ok := childIDs[e.ID]; ok {
 		return true
@@ -402,6 +402,75 @@ type Connection struct {
 //
 // 入れ子の frame は辿らない（childTexts と同じ）。
 func (s Scene) AnnotationConnections(annotationID string) []Connection {
+	arrows, labels := s.boundArrows(annotationID)
+
+	end := func(b boundEnd) ConnectionEnd {
+		if !b.bound || !b.inside {
+			return ConnectionEnd{Bound: b.bound}
+		}
+		name := labels[b.target.ID]
+		if b.target.Type == elementTypeText {
+			name = b.target.unwrapped()
+		}
+		return ConnectionEnd{Bound: true, Inside: true, Name: name}
+	}
+
+	var conns []Connection
+	for _, a := range arrows {
+		conns = append(conns, Connection{
+			From: end(a.start), To: end(a.end), Label: labels[a.arrow.ID],
+			FromHead: hasArrowhead(a.arrow.StartArrowhead), ToHead: hasArrowhead(a.arrow.EndArrowhead),
+		})
+	}
+	return conns
+}
+
+// arrowLinks は注釈の中の矢印のつながりを、ハッシュに入れる形で返す（#418）。
+//
+// どの矢印を入れるか（少なくとも一方の端がつながったもの）と、結び先が囲みの
+// 中か外かは AnnotationConnections と同じ規則（boundArrows）で決める。違うのは
+// 結び先を名前ではなく要素 ID で書くことだけ。
+func (s Scene) arrowLinks(annotationID string) []ArrowLink {
+	arrows, _ := s.boundArrows(annotationID)
+
+	end := func(b boundEnd) LinkEnd {
+		if !b.bound || !b.inside {
+			return LinkEnd{Bound: b.bound}
+		}
+		return LinkEnd{Bound: true, Inside: true, ElementID: b.target.ID}
+	}
+
+	links := make([]ArrowLink, 0, len(arrows))
+	for _, a := range arrows {
+		links = append(links, ArrowLink{
+			ID: a.arrow.ID, Start: end(a.start), End: end(a.end),
+			StartHead: hasArrowhead(a.arrow.StartArrowhead), EndHead: hasArrowhead(a.arrow.EndArrowhead),
+		})
+	}
+	return links
+}
+
+// boundArrow は囲みの中の矢印のうち、少なくとも一方の端がつながっているもの。
+type boundArrow struct {
+	arrow      Element
+	start, end boundEnd
+}
+
+// boundEnd は矢印の片方の端がつながっている先。
+type boundEnd struct {
+	bound, inside bool
+	// target はつながっている要素。bound のときだけ意味がある。
+	target Element
+}
+
+// boundArrows は注釈の中の矢印のうち、少なくとも一方の端がつながっているものを
+// 要素の並び順で返す。あわせて、図形の ID からそのラベル（折り返す前の文字）を
+// 引く表も返す。
+//
+// **解釈（AnnotationConnections）とハッシュ（arrowLinks）は、この 1 つの読み方を
+// 通す。** 別々に書くと、解釈には渡るのにハッシュには入らない矢印（またはその
+// 逆）ができる。
+func (s Scene) boundArrows(annotationID string) ([]boundArrow, map[string]string) {
 	children := make(map[string]struct{})
 	byID := make(map[string]Element)
 	labels := make(map[string]string)
@@ -420,48 +489,35 @@ func (s Scene) AnnotationConnections(annotationID string) []Connection {
 		}
 	}
 
-	end := func(b *Binding) ConnectionEnd {
+	resolve := func(b *Binding) boundEnd {
 		if b == nil {
-			return ConnectionEnd{}
+			return boundEnd{}
 		}
 		target, ok := byID[b.ElementID]
 		if !ok {
-			return ConnectionEnd{}
+			return boundEnd{}
 		}
-		if !insideAnnotation(target, children) {
-			return ConnectionEnd{Bound: true}
-		}
-		name := labels[target.ID]
-		if target.Type == elementTypeText {
-			name = target.unwrapped()
-		}
-		return ConnectionEnd{Bound: true, Inside: true, Name: name}
+		return boundEnd{bound: true, inside: insideAnnotation(target, children), target: target}
 	}
 
-	var conns []Connection
+	var arrows []boundArrow
 	for _, e := range s.Elements {
 		// 削除した矢印は children に入っていないので、ここで落ちる。
 		if _, ok := children[e.ID]; !ok || e.Type != elementTypeArrow {
 			continue
 		}
-		from, to := end(e.StartBinding), end(e.EndBinding)
-		if !from.Bound && !to.Bound {
+		start, end := resolve(e.StartBinding), resolve(e.EndBinding)
+		if !start.bound && !end.bound {
 			continue
 		}
-		conns = append(conns, Connection{
-			From: from, To: to, Label: labels[e.ID],
-			FromHead: hasArrowhead(e.StartArrowhead), ToHead: hasArrowhead(e.EndArrowhead),
-		})
+		arrows = append(arrows, boundArrow{arrow: e, start: start, end: end})
 	}
-	return conns
+	return arrows, labels
 }
 
 // unwrapped は折り返す前の本文。originalText を持たない古いシーンでは text。
 func (e Element) unwrapped() string {
-	if e.OriginalText != "" {
-		return e.OriginalText
-	}
-	return e.Text
+	return TextElement{Text: e.Text, Original: e.OriginalText}.Unwrapped()
 }
 
 func hasArrowhead(h *string) bool {
@@ -470,11 +526,12 @@ func hasArrowhead(h *string) bool {
 
 // AnnotationHash は注釈のハッシュを算出する。
 //
-// 入力は子のテキストとメタデータ（粒度と図の種別）。**frame 自身の名前は
+// 入力は子のテキスト、人がつないだ矢印のつながり（arrowLinks、#418）と
+// メタデータ（粒度と図の種別）。**frame 自身の名前は
 // 入れない**（ADR 0079、#303）。名前は人が読む見出しで、付け替えただけで
 // 「変更あり」になると、状態を戻す道が絵解き直し（LLM と作成）しか無い。
 // 名前は解釈の入力（AnnotationTexts）には残るので、次に絵解けば新しい名前で
 // 読まれる。
 func (s Scene) AnnotationHash(a Annotation) ContentHash {
-	return ComputeContentHash(s.childTexts(a.ID), a.Granularity, a.Kind)
+	return ComputeContentHash(s.childTexts(a.ID), s.arrowLinks(a.ID), a.Granularity, a.Kind)
 }

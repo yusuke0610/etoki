@@ -50,7 +50,10 @@
 - **ログイン後の戻り先を持つのはサーバー**（state と一緒）。フロントが渡すのは
   ログインを始める 1 回だけで、認可の往復の URL には載らない。自オリジンの
   相対パス以外はサーバーが 400 で弾く。
-- **通さない相手だったときの印（`/?login=denied`）は `LoginPage` が読み、読んだら
-  URL から消す**（ADR 0105）。読むのは `location.ts` の `parseLoginDenied` だけで、
-  形はサーバーの `loginDeniedLocation`（`internal/httpapi/auth.go`）と揃える。
-  残すと読み込み直すたびに同じ断りが出て、ログインし直したときの戻り先にも載る。
+- **ログインを通せずに戻されたときの印（`/?login=denied` / `cancelled` /
+  `failed`）は `LoginPage` が読み、読んだら URL から消す**（ADR 0105、ADR 0015 の
+  追記）。読むのは `location.ts` の `parseLoginReturn` だけで、形はサーバーの
+  `loginDeniedLocation` / `loginCancelledLocation` / `loginFailedLocation`
+  （`internal/httpapi/auth.go`）と揃える。残すと読み込み直すたびに同じ断りが出て、
+  ログインし直したときの戻り先にも載る。**取り消し（`cancelled`）は失敗の帯で
+  出さない。** 自分の操作なので、赤で出すと壊れたように読める。

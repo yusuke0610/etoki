@@ -21,22 +21,45 @@ const sessionCookie = "etoki_session"
 // callbackPath はコールバックのパス。redirect_uri の組み立てにも使う。
 const callbackPath = "/api/auth/callback"
 
-// loginDeniedLocation は、通さない相手だったときに戻す先（#492）。
+// ログインを通せずに画面へ戻すときの行き先（#492 / #515）。
 //
-// **クエリの形は画面と揃える**（`web/src/app/location.ts` の `parseLoginDenied`）。
-// 画面はこれを読んで「このアカウントでは使えない」と出し、URL から消す。
-// 黙って `/` に戻すと、ログイン画面が出直すだけで何が起きたのかが分からず、
-// 押し直しても GitHub が同じアカウントで通して同じところへ戻る。
-const loginDeniedLocation = "/?login=denied"
+// **クエリの形は画面と揃える**（`web/src/app/location.ts` の `parseLoginReturn`）。
+// 画面はこれを読んで理由を出し、URL から消す。コールバックはブラウザの
+// トップレベル遷移なので JSON を返せない。返すと生のエラー本文が出る。黙って
+// `/` に戻すと、ログイン画面が出直すだけで何が起きたのかが分からない。
+const (
+	// loginDeniedLocation は通さない相手だったとき（ADR 0105）。押し直しても
+	// GitHub が同じアカウントで通して同じところへ戻るので、切り替えを促す。
+	loginDeniedLocation = "/?login=denied"
+	// loginCancelledLocation は認可の画面で取り消したとき。自分の操作なので、
+	// 失敗とは分ける（やり直しやログの確認を促さない）。
+	loginCancelledLocation = "/?login=cancelled"
+	// loginFailedLocation はそれ以外の失敗（state が古い・code の引き換えの
+	// 失敗・通信の失敗）。理由は画面に出さずログに残す。読むのはサーバーを
+	// 動かしている本人（ADR 0108）。
+	loginFailedLocation = "/?login=failed"
+)
+
+// authorizationDenied は、認可の画面で取り消したときに認証基盤が付けてくる
+// `error` の値（RFC 6749 4.1.2.1）。GitHub も取り消しをこれで返す。
+const authorizationDenied = "access_denied"
 
 // getSession はログイン状態を返す。
 //
-// 常に 200。未ログインを 401 で伝えると、認証を設定していない構成の起動時にも
-// 401 が出て、本当の失効と見分けがつかなくなる（ADR 0015）。
+// 未ログインでも 200。未ログインを 401 で伝えると、認証を設定していない構成の
+// 起動時にも 401 が出て、本当の失効と見分けがつかなくなる（ADR 0015）。
+// セッションを引けなかったときだけ 500（#515）。
 func (h *handlers) getSession(c *gin.Context) {
 	out := apitypes.SessionStatus{AuthRequired: h.auth != nil}
 	if h.auth == nil {
 		c.JSON(http.StatusOK, out)
+		return
+	}
+
+	// 引けなかったのを「未ログイン」と答えると、画面はログインの画面に倒れる
+	// （#515）。
+	if sessionFailed(c) {
+		failSession(c)
 		return
 	}
 
@@ -102,6 +125,20 @@ func (h *handlers) startLogin(c *gin.Context) {
 func (h *handlers) completeLogin(c *gin.Context) {
 	if h.auth == nil {
 		h.authNotConfigured(c)
+		return
+	}
+
+	// 認可の画面から `error` 付きで戻された。code は付かないので、下の 400 より
+	// 先に見る（#515）。state は照らさない。照らしても、戻す先と印が変わらない。
+	if reason := c.Query("error"); reason != "" {
+		if reason == authorizationDenied {
+			c.Redirect(http.StatusFound, loginCancelledLocation)
+			return
+		}
+		// 取り消し以外は設定の誤り（redirect_uri の食い違いなど）がありうる。
+		h.logger.WarnContext(c.Request.Context(), "authorization returned error",
+			slog.String("path", c.Request.URL.Path), slog.String("error", reason))
+		c.Redirect(http.StatusFound, loginFailedLocation)
 		return
 	}
 
@@ -230,15 +267,38 @@ func (h *handlers) failAuth(c *gin.Context, err error) {
 		// 画面に戻す。ブラウザのトップレベル遷移に JSON を返すと、利用者は
 		// 生のエラー本文を見ることになる。戻せばログイン画面が出るので、
 		// やり直しの導線もそのまま繋がる。
-		c.Redirect(http.StatusFound, "/")
+		c.Redirect(http.StatusFound, loginFailedLocation)
 
 	default:
-		h.fail(c, err)
+		// 引き換えの通信の失敗・GitHub の 5xx・DB の失敗。**ここも JSON に
+		// しない**（#515）。理由はログにだけ残す。
+		h.logger.ErrorContext(c.Request.Context(), "login callback failed",
+			slog.String("path", c.Request.URL.Path), slog.Any("error", err))
+		c.Redirect(http.StatusFound, loginFailedLocation)
 	}
 }
 
 // userContextKey は解決済みの利用者を gin.Context に置く鍵。
 const userContextKey = "etoki_user"
+
+// sessionFailedKey は、セッションを引けなかった（DB の失敗）ことを gin.Context に
+// 置く鍵。未ログインとは別に持つ（#515）。
+const sessionFailedKey = "etoki_session_failed"
+
+// sessionFailed は、cookie があるのにセッションを引けなかったかを返す。
+func sessionFailed(c *gin.Context) bool {
+	_, failed := c.Get(sessionFailedKey)
+	return failed
+}
+
+// failSession は、セッションを引けなかったことを 500 で返す。**未ログインに
+// 倒さない**（#515）。倒すと DB の障害がログアウトに見え、ログインし直しても
+// 直らない原因を取り違える。原因はミドルウェアがログに残している。
+func failSession(c *gin.Context) {
+	c.Abort()
+	errorJSON(c, http.StatusInternalServerError, apitypes.ErrorCodeInternal,
+		"resolve session failed")
+}
 
 // currentUser はミドルウェアが解決した利用者を返す。
 func currentUser(c *gin.Context) (port.User, bool) {
@@ -270,10 +330,13 @@ func resolveSession(auth *usecase.AuthService, logger *slog.Logger) gin.HandlerF
 
 		user, err := auth.Resolve(c.Request.Context(), token)
 		if err != nil {
-			// 解決に失敗しただけで全部を止めない。未ログインとして進める。
-			// DB が壊れているなら、後続のハンドラが 500 として返す。
+			// **ここでは止めず、引けなかったことだけを載せる**（#515）。止めると
+			// 画面の配信やログインの口まで 500 になり、画面そのものが読めない。
+			// 500 で返すのはログイン状態を答える口と、ログインが要る口
+			// （getSession と requireAuth）。未ログインには倒さない。
 			logger.ErrorContext(c.Request.Context(), "resolve session failed",
 				slog.String("path", c.Request.URL.Path), slog.Any("error", err))
+			c.Set(sessionFailedKey, true)
 			c.Next()
 			return
 		}
@@ -298,6 +361,11 @@ func requireAuth(auth *usecase.AuthService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if auth == nil {
 			c.Next()
+			return
+		}
+
+		if sessionFailed(c) {
+			failSession(c)
 			return
 		}
 

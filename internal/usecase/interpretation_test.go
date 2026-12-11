@@ -277,6 +277,97 @@ func TestInterpret_SystemPromptExampleFollowsGranularity(t *testing.T) {
 //
 // epic を含む例の issue に p1 を残すと、小型モデル（gemma3:4b）はそれを書き写し、
 // 3 回とも検証に落ちて解釈が失敗した。issue 指定で起きた #251 と同じ形が、
+// 解釈は、前回ぶんとして読んだこの注釈の最新の run を結果に載せる（ADR 0122）。
+// 作成はこれといまの最新を照合するので、別の注釈の run や古い run を返すと、
+// 重複を止められないか、正当な作成を止める。
+func TestInterpret_ReportsBaseRun(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		// annotations は積む run の注釈を、積む順に並べたもの。
+		annotations []string
+		want        *int64
+	}{
+		{"一度も作っていない", nil, nil},
+		{"別の注釈の run だけ", []string{"annot-other"}, nil},
+		{"最新の run（別の注釈の run を後に積む）", []string{"annot-1", "annot-1", "annot-other"}, new(int64(2))},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			mappings := &fakeMappings{}
+			for _, annotationID := range tc.annotations {
+				if _, err := mappings.SaveRun(t.Context(), port.SyncRun{
+					BoardID: "board-1", AnnotationID: annotationID, ContentHash: "old", CreatedAt: baseTime,
+				}); err != nil {
+					t.Fatalf("seed run: %v", err)
+				}
+			}
+			llm := &fakeLLM{responses: []string{validLLMOutput}}
+			svc := usecase.NewInterpretationService(
+				&fakeBoards{board: newBoard(interpretScene)}, mappings, llm, newLimiter(),
+				usecase.WithMaxAttempts(1))
+
+			result, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
+			if err != nil {
+				t.Fatalf("interpret() = %v", err)
+			}
+			got := result.BaseRunID
+			if (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
+				t.Errorf("BaseRunID = %v, want %v", deref(got), deref(tc.want))
+			}
+		})
+	}
+}
+
+// 最新の run を、畳み込みより先に読む（ADR 0122）。畳み込みを読んだあとに
+// 記録された run は前回ぶんに入っていないので、結果の BaseRunID はその前の
+// run のままでなければならない。
+//
+// 切れると（読む順を逆にすると）: あいだに記録された run を読んだことにして
+// 古い畳み込みに新しい前提を付け、作成の照合を素通りさせる。
+func TestInterpret_ReadsBaseRunBeforeItems(t *testing.T) {
+	t.Parallel()
+
+	mappings := &fakeMappings{}
+	seed := port.SyncRun{
+		BoardID: "board-1", AnnotationID: "annot-1", ContentHash: "old", CreatedAt: baseTime,
+	}
+	if _, err := mappings.SaveRun(t.Context(), seed); err != nil {
+		t.Fatalf("seed run: %v", err)
+	}
+	mappings.afterListItemsByBoard = func() {
+		mappings.afterListItemsByBoard = nil
+		if _, err := mappings.SaveRun(t.Context(), seed); err != nil {
+			t.Errorf("save run between reads: %v", err)
+		}
+	}
+	llm := &fakeLLM{responses: []string{validLLMOutput}}
+	svc := usecase.NewInterpretationService(
+		&fakeBoards{board: newBoard(interpretScene)}, mappings, llm, newLimiter(),
+		usecase.WithMaxAttempts(1))
+
+	result, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
+	if err != nil {
+		t.Fatalf("interpret() = %v", err)
+	}
+	if got := deref(result.BaseRunID); got != int64(1) {
+		t.Errorf("BaseRunID = %v, want 1（畳み込みのあとに記録された run 2 ではなく）", got)
+	}
+	if len(mappings.runs) != 2 {
+		t.Fatalf("runs = %d, want 2（畳み込みのあとに 1 件記録したはず）", len(mappings.runs))
+	}
+}
+
+func deref(p *int64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
 // epic と指定なしに残っていた。前回の一覧があるときは、ref の書き方を例で見せる。
 // examplePreviousRef は出力例の previousRef の値を拾う。
 var examplePreviousRef = regexp.MustCompile(`"previousRef":\s*(null|"[^"]*")`)

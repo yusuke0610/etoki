@@ -63,8 +63,11 @@ export interface paths {
         };
         /**
          * ログイン状態を返す
-         * @description **常に 200 を返す。** 未ログインを 401 で伝えると、認証を設定していない
-         *     構成の起動時にも 401 が出て、本当の失効と見分けがつかなくなる。
+         * @description **未ログインでも 200 を返す。** 未ログインを 401 で伝えると、認証を設定
+         *     していない構成の起動時にも 401 が出て、本当の失効と見分けがつかなくなる。
+         *
+         *     セッションを引けなかった（DB の失敗）ときは 500。未ログインとは答えない
+         *     （#515）。答えると画面はログインの画面に倒れ、障害がログアウトに見える。
          *
          *     `authRequired` が false なら認証を設定していない。画面はログインを
          *     求めない（ADR 0015）。
@@ -143,6 +146,83 @@ export interface paths {
          */
         post: operations["logout"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/oauth/authorization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 同意の画面に出す、MCP のクライアントの認可の要求を返す
+         * @description `/oauth/authorize` は何も書かずに画面（`/?authorize=...`）へ転送する。
+         *     画面はそのクエリを `request` にそのまま載せてここを叩く（ADR 0076）。
+         *
+         *     **何も書かない。** 要求の誤りはクライアントに戻さず 400 で返し、画面に
+         *     出す。戻り先を確かめる前に戻すとオープンリダイレクトになる。
+         */
+        get: operations["getOAuthAuthorization"];
+        put?: never;
+        /**
+         * 認可の要求に同意する、または断る
+         * @description **POST なので Origin の検証が効く**（ADR 0013）。要求はここで検証し
+         *     直す。画面に出したときの検証を信じると、そのあいだに要求を差し替え
+         *     られる。
+         *
+         *     返した `redirectTo` へ画面が遷移する。同意したならコード付き、断ったなら
+         *     `error=access_denied` 付きでクライアントの戻り先を指す。
+         */
+        post: operations["decideOAuthAuthorization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/oauth/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 自分が MCP のクライアントに許した接続を返す
+         * @description 新しい順。**他人の許可は返さない。** 取り消しは利用者ごとに行い、
+         *     サーバーを動かしている人がまとめて切るのは CLI（`etoki revoke`）。
+         */
+        get: operations["listOAuthGrants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/oauth/grants/{grantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grantId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 接続を取り消す
+         * @description その許可のトークンは直ちに使えなくなる。他人の許可は 404（存在を
+         *     教えない）。
+         */
+        delete: operations["revokeOAuthGrant"];
         options?: never;
         head?: never;
         patch?: never;
@@ -793,6 +873,9 @@ export interface paths {
          *
          *     `contentHash` は解釈時点の保存済みシーンのもの。現在のシーンと食い違うと
          *     409 を返す（ADR 0010）。
+         *
+         *     `baseRunId` は解釈が前回ぶんとして読んだ run。この注釈の最新の run と
+         *     食い違うと、何も作らずに 409（`creation_conflict`）を返す（ADR 0122）。
          */
         post: operations["createItems"];
         delete?: never;
@@ -836,6 +919,12 @@ export interface components {
              *     そのものは false でも作れる
              */
             creation: boolean;
+            /**
+             * @description MCP のクライアントに接続を許せるか（ADR 0076）。false は認証か、
+             *     許可の保存先が未設定。**認証なしの構成では false。** そのときの
+             *     `/mcp` は許可なしで開いている（ADR 0071）ので、取り消すものが無い
+             */
+            mcpConnections: boolean;
         };
         /** @description ログイン状態。認証を設定していない構成でも 200 で返る。 */
         SessionStatus: {
@@ -898,7 +987,7 @@ export interface components {
          *     別の code で返る。
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "target_not_selected" | "project_field_missing" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "diagram_failed" | "diagram_chat_too_long" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured";
+        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "diagram_failed" | "diagram_chat_too_long" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
         /** @description 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。 */
         ErrorResponse: {
             code: components["schemas"]["ErrorCode"];
@@ -956,6 +1045,55 @@ export interface components {
         /** @description そのボードで何ができるか。いまは作成先の Project に書けるかだけ */
         BoardAccess: {
             projectAccess: components["schemas"]["ProjectAccess"];
+        };
+        /** @description 同意の画面に出す、認可の要求 */
+        OAuthAuthorization: {
+            clientId: string;
+            /**
+             * @description クライアントが名乗った名前。**自称であって確かめていない。**
+             *     空文字はクライアントが名乗らなかった
+             */
+            clientName: string;
+            /**
+             * @description client_id が URL（Client ID Metadata Document）なら true。名前の
+             *     出どころが client_id のドメインになるので、画面はそれを見せる
+             */
+            clientIdIsUrl: boolean;
+            /** @description 同意したあとに戻す先 */
+            redirectUri: string;
+            /** @description 許す範囲。いまは `read` だけ */
+            scope: string;
+        };
+        /** @description 認可の要求への返事 */
+        OAuthDecisionRequest: {
+            /** @description `/oauth/authorize` に付いていたクエリ文字列そのもの */
+            request: string;
+            /** @description true なら同意、false なら断る */
+            approve: boolean;
+        };
+        /** @description 返事を受けたあとの遷移先 */
+        OAuthDecision: {
+            /** @description クライアントの戻り先。画面はここへ遷移する */
+            redirectTo: string;
+        };
+        /** @description MCP のクライアントに許した接続 1 件 */
+        OAuthGrant: {
+            id: string;
+            clientId: string;
+            /** @description 許したときにクライアントが名乗っていた名前 */
+            clientName: string;
+            scope: string;
+            /**
+             * Format: date-time
+             * @description 許した時刻
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description 最後にトークンを発行した時刻。アクセストークンを使うたびには
+             *     進めないので、1 時間（アクセストークンの寿命）の粒度
+             */
+            lastUsedAt: string;
         };
         /**
          * @description ボードの共通部分。一覧（`BoardListEntry`）と詳細（`BoardDetail`）の
@@ -1725,6 +1863,21 @@ export interface components {
              */
             contentHash: string;
             /**
+             * Format: int64
+             * @description 解釈が前回ぶんとして読んだ、この注釈の最新の run（ADR 0122）。
+             *     一度も作っていなければ省略する。
+             *
+             *     **作成はこれをいまの最新の run と照合する。** 食い違えば、解釈の
+             *     あとに別のタブや端末、または応答の届かなかった作成で記録が増えて
+             *     いる。前回ぶんを見ずに読んだ解釈のまま作ると、消せない draft issue が
+             *     重複するので 409（`creation_conflict`）で止める。
+             *
+             *     フロントは組み立てない。解釈の結果から受け取り、作成の応答が返ったら
+             *     その `runId` を同じ下書きの次の値にする（保存の `baseUpdatedAt` と
+             *     同じ形、ADR 0020）
+             */
+            baseRunId?: number;
+            /**
              * @description 解釈の結果では空でありうる。空は「この囲みから作るものは無い」という
              *     LLM の答えで、そう読んだ理由は `summary` にある（ADR 0103）。
              *
@@ -1936,7 +2089,9 @@ export interface components {
          * @description StateTTL（10 分）のあいだに始められるログインの回数が上限に達した
          *     （issue #147）。
          *
-         *     **ログインの開始は、ログインしていなくても書き込みが起きる口。**
+         *     **ログインの開始は、ログインしていなくても書き込みが起きる口の 1 つ。**
+         *     （もう 1 つは MCP のクライアントの登録 `/oauth/register` で、同じ形で
+         *     絞っている。ADR 0076）
          *     1 回ごとに state が 1 つ保存され、掃除は期限切れしか消さないので、
          *     上限が無いと窓のあいだ叩かれた回数だけ表が育つ。
          *
@@ -2152,9 +2307,15 @@ export interface operations {
     };
     completeLogin: {
         parameters: {
-            query: {
-                code: string;
-                state: string;
+            query?: {
+                /** @description 認可が通ったときに付く。`error` が付いたときは付かない */
+                code?: string;
+                state?: string;
+                /**
+                 * @description 認可が通らなかったときに認証基盤が付ける（RFC 6749 4.1.2.1）。
+                 *     認可の画面で取り消すと `access_denied`
+                 */
+                error?: string;
             };
             header?: never;
             path?: never;
@@ -2163,12 +2324,15 @@ export interface operations {
         requestBody?: never;
         responses: {
             /**
-             * @description 画面へ戻す。成功時だけでなく、state が古い・code を使い切った
-             *     場合もここに来る。ブラウザのトップレベル遷移に JSON を返すと
-             *     利用者が生のエラー本文を見ることになるため。
+             * @description 画面へ戻す。成功時だけでなく、失敗したときもここに来る。ブラウザの
+             *     トップレベル遷移に JSON を返すと、利用者が生のエラー本文を見る
+             *     ことになるため。失敗したときは理由の印を付けて戻す。画面はこれを
+             *     読んで理由を出し、URL から消す。
              *
-             *     ログインを通さない相手だったときは `/?login=denied` へ戻す
-             *     （#492）。画面はこれを読んで理由を出し、URL から消す
+             *     - `/?login=denied`: ログインを通さない相手だった（#492）
+             *     - `/?login=cancelled`: 認可の画面で取り消した（`error=access_denied`、#515）
+             *     - `/?login=failed`: それ以外（state が古い・code を使い切った・
+             *       引き換えの失敗・`error` のほかの値、#515）
              */
             302: {
                 headers: {
@@ -2176,7 +2340,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code か state が付いていない（直接叩かれた場合） */
+            /** @description code か state が付いておらず、`error` も無い（直接叩かれた場合） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2186,7 +2350,6 @@ export interface operations {
                 };
             };
             403: components["responses"]["Forbidden"];
-            500: components["responses"]["InternalError"];
             /** @description 認証が設定されていない */
             503: {
                 headers: {
@@ -2216,6 +2379,113 @@ export interface operations {
             };
             403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    getOAuthAuthorization: {
+        parameters: {
+            query: {
+                /** @description `/oauth/authorize` に付いていたクエリ文字列そのもの */
+                request: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 同意の画面に出すもの */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthAuthorization"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["NotConfigured"];
+        };
+    };
+    decideOAuthAuthorization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description クライアントへ戻す先 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthDecision"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["NotConfigured"];
+        };
+    };
+    listOAuthGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 自分の接続 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthGrant"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["NotConfigured"];
+        };
+    };
+    revokeOAuthGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取り消した */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["NotConfigured"];
         };
     };
     listBoards: {
@@ -3115,8 +3385,10 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /**
-             * @description 解釈時点と現在のシーンの contentHash が食い違うか、`previousItemId` が
-             *     その注釈のものではない。どちらも解釈からやり直す
+             * @description 解釈時点と現在のシーンの contentHash が食い違う
+             *     （`content_hash_mismatch`）、`previousItemId` がその注釈のものではない
+             *     （`previous_item_unknown`）、解釈のあとにこの注釈の作成が記録された
+             *     （`creation_conflict`）のどれか。どれも解釈からやり直す
              */
             409: {
                 headers: {
