@@ -108,6 +108,10 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrLLMRefused, http.StatusBadGateway, apitypes.ErrorCodeLlmRefused},
 	"usecase.ErrLLMOverloaded": {
 		usecase.ErrLLMOverloaded, http.StatusBadGateway, apitypes.ErrorCodeLlmOverloaded},
+	// 1 回の呼び出しを待つ上限に当たった（#444）。待ちきれなかったのは etoki の
+	// 側なので 504。打ち手が設定の見直しではないので llm_unavailable に畳まない。
+	"usecase.ErrLLMTimedOut": {
+		usecase.ErrLLMTimedOut, http.StatusGatewayTimeout, apitypes.ErrorCodeLlmTimedOut},
 	"usecase.ErrInterpretationFailed": {
 		usecase.ErrInterpretationFailed, http.StatusBadGateway, apitypes.ErrorCodeInterpretationFailed},
 	"usecase.ErrCreationIncomplete": {
@@ -126,6 +130,10 @@ var notMapped = map[string]string{
 	"port.ErrLLMTruncated":  "usecase.ErrLLMTruncated に写して返す",
 	"port.ErrLLMRefused":    "usecase.ErrLLMRefused に写して返す",
 	"port.ErrLLMOverloaded": "usecase.ErrLLMOverloaded に写して返す",
+	// 原因ではなく「GitHub が受理していない」という印（ADR 0056 の追記、#438）。
+	// 原因の sentinel（ErrNotAuthenticated / ErrForbidden）と一緒に、作成では
+	// usecase.ErrCreationIncomplete に包まれて届くので、打ち手はそちらで決まる。
+	"port.ErrNotAccepted": "原因の sentinel か usecase.ErrCreationIncomplete と一緒に届く印",
 	// ログインのコールバックはブラウザのトップレベル遷移で、JSON を返さない。
 	"usecase.ErrLoginNotAllowed": "failAuth がログインの画面へ理由つきで戻す（#492）",
 }
@@ -166,7 +174,7 @@ func TestHintFor_HidesNotFoundDetail(t *testing.T) {
 		t.Fatal("ErrBoardNotFound が表に無い")
 	}
 
-	if hint := hintFor(m, err); hint != "not found" {
+	if hint := (&handlers{}).hintFor(m, err); hint != "not found" {
 		t.Errorf("hint = %q, want %q", hint, "not found")
 	}
 }

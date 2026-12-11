@@ -4,7 +4,7 @@ import type { AnnotationStatus } from "../../api/types";
 import { sortByState } from "./annotationOrder";
 
 function annotation(id: string, state: AnnotationStatus["state"]): AnnotationStatus {
-  return { id, name: id, granularity: "", state };
+  return { id, name: id, granularity: "", interpretationInput: `input-${id}`, state };
 }
 
 describe("sortByState", () => {

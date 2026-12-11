@@ -25,6 +25,12 @@ export type AnnotationStates = {
    */
   detached: DetachedAnnotation[];
   /**
+   * 一度でも一覧を引けたか。引けるまでの `annotations` は「保存済みの絵が無い」
+   * ではなく「まだ分からない」。キャンバスと比べて数えるもの（保存していない絵の
+   * 数、#517）は、これが立つまで数えない（#546）。
+   */
+  loaded: boolean;
+  /**
    * 注釈の状態を取り直し、反映した一覧を返す。取れなかったら null（通知は出す）。
    *
    * **成否を返す。** 取り直した一覧で開く先や読むかどうかを決める側
@@ -54,6 +60,7 @@ export function useAnnotationStates({
 }): AnnotationStates {
   const [annotations, setAnnotations] = useState<AnnotationStatus[]>([]);
   const [detached, setDetached] = useState<DetachedAnnotation[]>([]);
+  const [loaded, setLoaded] = useState(false);
 
   // 状態の取得は初期表示・保存・作成から重なって走る。番号を振って最後に
   // 投げたものだけ反映する。古い応答で上書きすると、作成済みの注釈が未作成に
@@ -70,6 +77,7 @@ export function useAnnotationStates({
         if (mine !== request.current) return latest.current;
         setAnnotations(next.annotations);
         setDetached(next.detached);
+        setLoaded(true);
         dismiss(ANNOTATIONS_FAILED);
         return next.annotations;
       } catch (e) {
@@ -91,7 +99,7 @@ export function useAnnotationStates({
   }, [refreshAnnotations]);
 
   return useMemo(
-    () => ({ annotations, detached, refreshAnnotations }),
-    [annotations, detached, refreshAnnotations],
+    () => ({ annotations, detached, loaded, refreshAnnotations }),
+    [annotations, detached, loaded, refreshAnnotations],
   );
 }

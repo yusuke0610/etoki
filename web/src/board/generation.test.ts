@@ -53,6 +53,18 @@ describe("createGenerations", () => {
     expect(g.isCurrent("a", next)).toBe(true);
   });
 
+  // 保存で入力が変わった注釈だけを無効にする（ADR 0123）。
+  it("invalidateExcept は残すキーの世代を進めない", () => {
+    const g = createGenerations();
+
+    const a = g.start("a");
+    const b = g.start("b");
+    g.invalidateExcept(new Set(["a"]));
+
+    expect(g.isCurrent("a", a)).toBe(true);
+    expect(g.isCurrent("b", b)).toBe(false);
+  });
+
   it("一度も開始していないキーは最新ではない", () => {
     const g = createGenerations();
 

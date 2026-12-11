@@ -100,3 +100,22 @@ export async function exportAnnotationImage(
 
   return toAnnotationImage(new Uint8Array(await blob.arrayBuffer()));
 }
+
+/**
+ * 解釈に送った画像の要約（SHA-256 の 16 進）。画像が無ければ null。
+ *
+ * 保存のあと、解釈に送った画像といまのキャンバスの画像が同じかを見る
+ * （ADR 0123）。**画像そのものを持ち回らない。** 解釈ごとに数 MB を抱えることに
+ * なる。**要素を比べない。** 範囲に写る要素を etoki が選ぶと、境界にまたがる
+ * 要素の帰属を自分で持つことになる（ADR 0018 と同じ理由で、写ったものを比べる）。
+ */
+export async function imageDigest(
+  image: AnnotationImage | undefined,
+): Promise<string | null> {
+  if (!image) return null;
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`${image.mediaType}\n${image.data}`),
+  );
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
