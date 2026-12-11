@@ -1079,17 +1079,20 @@ describe("GitHub で直されていた項目（ADR 0125）", () => {
   // 古い内容で上書きを訊く。
   it("送れた項目からは止まった内容を外す", () => {
     let draft = setOverwrite(markEditedOnGitHub(updating(), [edited]), "n1", true);
-    draft = markCreated(draft, [
-      {
-        localId: "n1",
-        itemId: "PVTI_a",
-        kind: "issue",
-        title: "t",
-        body: "",
-        action: "updated",
-        confirmed: true,
-      },
-    ]);
+    draft = markCreated(
+      draft,
+      createdRun([
+        {
+          localId: "n1",
+          itemId: "PVTI_a",
+          kind: "issue",
+          title: "t",
+          body: "",
+          action: "updated",
+          confirmed: true,
+        },
+      ]),
+    );
 
     expect(pendingGitHubEdit(first(draft))).toBeUndefined();
     expect(first(draft).overwrite).toBe(false);
