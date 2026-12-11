@@ -170,6 +170,7 @@ func TestSetupHints_NameDocumentedVariables(t *testing.T) {
 		}},
 		{"AllowedOrigins", hints.AllowedOrigins, []string{envAllowedOrigins}},
 		{"PublicURL", hints.PublicURL, []string{envPublicURL}},
+		{"LLMCallTimeout", hints.LLMCallTimeout, []string{envLLMTimeout}},
 	} {
 		names := name.FindAllString(tc.hint, -1)
 		slices.Sort(names)

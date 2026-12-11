@@ -22,6 +22,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/yusuke0610/etoki/internal/baseurl"
 	"github.com/yusuke0610/etoki/internal/loopback"
@@ -301,7 +302,7 @@ func (c *Client) Complete(ctx context.Context, req port.VisionRequest) (port.Vis
 	httpResp, err := c.http.Do(httpReq)
 	if err != nil {
 		// url.Error は URL を含むが、鍵はヘッダにしか無いので漏れない。
-		return port.VisionResponse{}, fmt.Errorf("call messages api: %w", err)
+		return port.VisionResponse{}, transportError(ctx, "call messages api", err)
 	}
 	defer func() { _ = httpResp.Body.Close() }()
 
@@ -310,7 +311,7 @@ func (c *Client) Complete(ctx context.Context, req port.VisionRequest) (port.Vis
 	// 十分な余裕があり、正常な応答で当たることはない。
 	raw, err := io.ReadAll(io.LimitReader(httpResp.Body, maxResponseBytes))
 	if err != nil {
-		return port.VisionResponse{}, fmt.Errorf("read response: %w", err)
+		return port.VisionResponse{}, transportError(ctx, "read response", err)
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
@@ -454,6 +455,37 @@ func statusError(status int, raw []byte) error {
 		return fmt.Errorf("%w: %s", port.ErrLLMOverloaded, detail)
 	}
 	return errors.New(detail)
+}
+
+// transportError は送り受けの途中の失敗を包む。
+//
+// **繋がったあとで向こうが接続を切ったら port.ErrLLMOverloaded を名乗る**（#444）。
+// 応答の前に閉じられた（EOF）・リセットされた・本文の途中で切れた、のどれも、
+// 向こうが落ちたか間の何かが切ったもので、打ち手は 5xx と同じ（時間をおいて試し、
+// 続くなら接続先の状態を確かめる）。port の sentinel を増やさないのは ADR 0087 の
+// 「増やすのは打ち手が違う原因が出てきたときだけ」による。
+//
+// **繋がらない失敗（接続を拒まれた・名前が引けない）は名乗らない。** 接続先の
+// 設定の誤りが先に疑われる。**こちらが切ったときも名乗らない。** ctx の取り消しや
+// 期限（1 回の上限、ADR 0104）で切れた接続も EOF やリセットに見えうるが、時間切れを
+// 見分けるのは上限を掛けたユースケース層で、ここで「切れた」と読むと取り違える。
+func transportError(ctx context.Context, what string, err error) error {
+	if ctx.Err() == nil && droppedByPeer(err) {
+		return fmt.Errorf("%w: connection dropped: %s: %w", port.ErrLLMOverloaded, what, err)
+	}
+	return fmt.Errorf("%s: %w", what, err)
+}
+
+// droppedByPeer は、向こうが接続を切ったことを表すエラーかを返す。
+//
+// EPIPE は、送っている途中で向こうが閉じたとき（大きな画像を送っている途中など）。
+func droppedByPeer(err error) bool {
+	for _, target := range []error{io.EOF, io.ErrUnexpectedEOF, syscall.ECONNRESET, syscall.EPIPE} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
 }
 
 // truncate は s を n 文字（バイトではなくルーン）までに切る。

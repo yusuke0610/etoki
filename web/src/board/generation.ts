@@ -14,6 +14,8 @@ export type Generations = {
   isCurrent(key: string, gen: number): boolean;
   /** すべての key の世代を進め、実行中のものをまとめて無効にする。 */
   invalidateAll(): void;
+  /** `keep` に無い key の世代を進める。保存で一部だけ残すときに使う（ADR 0123）。 */
+  invalidateExcept(keep: ReadonlySet<string>): void;
 };
 
 export function createGenerations(): Generations {
@@ -34,6 +36,12 @@ export function createGenerations(): Generations {
     invalidateAll() {
       for (const [key, gen] of current) {
         current.set(key, gen + 1);
+      }
+    },
+
+    invalidateExcept(keep) {
+      for (const [key, gen] of current) {
+        if (!keep.has(key)) current.set(key, gen + 1);
       }
     },
   };

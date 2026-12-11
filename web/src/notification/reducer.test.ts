@@ -55,6 +55,20 @@ describe("notificationsReducer", () => {
     ).toEqual(["b"]);
   });
 
+  // #517: 画面を離れるとき、key の有無によらずその画面の通知を下げる。印の無い
+  // 通知（App が出すもの）と、別の印の通知は残す。
+  it("dismissScope はその印の通知だけ、key の有無によらず消す", () => {
+    let s = add([], 1, error("保存", { key: "save", scope: "board" }));
+    s = add(s, 2, error("改名", { scope: "board" }));
+    s = add(s, 3, error("一覧"));
+    expect(
+      notificationsReducer(s, { type: "dismissScope", scope: "board" }).map(
+        (n) => n.message,
+      ),
+    ).toEqual(["一覧"]);
+    expect(notificationsReducer(s, { type: "dismissScope", scope: "other" })).toEqual(s);
+  });
+
   describe("表示時間", () => {
     it("error と warning は既定で消さない", () => {
       expect(add([], 1, error("a"))[0]?.duration).toBeNull();

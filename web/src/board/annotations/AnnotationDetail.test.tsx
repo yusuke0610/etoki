@@ -12,7 +12,13 @@ function props(): ComponentProps<typeof AnnotationDetail> {
     openRequest: 1,
     onClose: vi.fn(),
     annotations: [
-      { id: "frame-1", name: "ログイン", granularity: "", state: "uncreated" },
+      {
+        id: "frame-1",
+        name: "ログイン",
+        granularity: "",
+        interpretationInput: "input-frame-1",
+        state: "uncreated",
+      },
     ],
     frames: {
       canvasIds: ["frame-1"],
@@ -275,7 +281,13 @@ describe("AnnotationDetail", () => {
       <AnnotationDetail
         {...props()}
         annotations={[
-          { id: "frame-1", name: "ログイン", granularity: "", state: "created" },
+          {
+            id: "frame-1",
+            name: "ログイン",
+            granularity: "",
+            interpretationInput: "input-frame-1",
+            state: "created",
+          },
         ]}
       />,
     );
@@ -300,6 +312,7 @@ describe("AnnotationDetail", () => {
             id: "frame-1",
             name: "ログイン",
             granularity: "epic",
+            interpretationInput: "input-frame-1",
             state: "uncreated",
             kind: "er",
           },
@@ -327,6 +340,7 @@ describe("AnnotationDetail", () => {
             id: "frame-1",
             name: "ログイン",
             granularity: "",
+            interpretationInput: "input-frame-1",
             state: "uncreated",
             kind: "er",
           },
@@ -346,6 +360,7 @@ describe("AnnotationDetail", () => {
         id: "frame-1",
         name: "ログイン",
         granularity: "epic" as const,
+        interpretationInput: "input-frame-1",
         state: "uncreated" as const,
         kind: "er" as const,
       },
@@ -448,7 +463,13 @@ describe("AnnotationDetail", () => {
       return {
         ...props(),
         annotations: [
-          { id: "frame-1", name: "ログイン", granularity: "" as const, state },
+          {
+            id: "frame-1",
+            name: "ログイン",
+            granularity: "" as const,
+            interpretationInput: "input-frame-1",
+            state,
+          },
         ],
       };
     }
@@ -468,7 +489,7 @@ describe("AnnotationDetail", () => {
       // 開き直すと結果が消えることも言う。言わないと、出ていないのを作っていない印と読む。
       expect(hint).toHaveTextContent(/画面を開いているあいだしか持たない/);
       expect(hint).toHaveTextContent(
-        /開き直したり保存したりすると、ここには出なくなります/,
+        /開き直したり、絵を変えて保存したりすると、ここには出なくなります/,
       );
       expect(hint).toHaveTextContent(/前回作ったものの更新を候補にした下書き/);
       expect(hint).toHaveTextContent(/押しただけでは何も作りません/);
@@ -516,6 +537,7 @@ describe("AnnotationDetail", () => {
                   {
                     id: 1,
                     at: "2026-01-01T00:00:00Z",
+                    basis: { input: "input-frame-1" },
                     granularity: "issue",
                     result: interpretation,
                   },
@@ -623,12 +645,14 @@ describe("AnnotationDetail", () => {
             id: "frame-1",
             name: "ログイン",
             granularity: "" as const,
+            interpretationInput: "input-frame-1",
             state: "uncreated" as const,
           },
           {
             id: "frame-2",
             name: "決済",
             granularity: "" as const,
+            interpretationInput: "input-frame-2",
             state: "uncreated" as const,
           },
         ],
@@ -770,6 +794,7 @@ describe("AnnotationDetail", () => {
                 {
                   id: 1,
                   at: "2026-01-01T00:00:00Z",
+                  basis: { input: "input-frame-1" },
                   granularity: "issue" as const,
                   result,
                 },
@@ -885,6 +910,7 @@ describe("AnnotationDetail", () => {
                 {
                   id: 1,
                   at: "2026-01-01T00:00:00Z",
+                  basis: { input: "input-frame-1" },
                   granularity: "epic" as const,
                   result,
                 },
@@ -976,6 +1002,7 @@ describe("AnnotationDetail", () => {
             id: "frame-1",
             name: "ログイン",
             granularity: "" as const,
+            interpretationInput: "input-frame-1",
             state: "created" as const,
           },
         ],
@@ -988,6 +1015,7 @@ describe("AnnotationDetail", () => {
                 {
                   id: 1,
                   at: "2026-01-01T00:00:00Z",
+                  basis: { input: "input-frame-1" },
                   granularity: "" as const,
                   result,
                   created: creation?.status === "done" ? [items] : undefined,
@@ -1158,6 +1186,7 @@ describe("AnnotationDetail", () => {
                 {
                   id: 1,
                   at: "2026-01-01T00:00:00Z",
+                  basis: { input: "input-frame-1" },
                   granularity: "issue" as const,
                   result,
                 },
@@ -1184,6 +1213,246 @@ describe("AnnotationDetail", () => {
       fireEvent.change(title, { target: { value: "直した" } });
       unmount();
       expect(reported).toHaveBeenLastCalledWith("frame-1", false);
+    });
+  });
+
+  // LLM が取りこぼした項目を足し、つなぎ違えた親を直す（#436）。どちらも
+  // 絵解き直さずに下書きで済ませる。
+  describe("項目を足す・親の epic を付け替える", () => {
+    function withDraft({
+      granularity = "epic",
+      items = [
+        { localId: "e1", kind: "epic" as const, title: "ログイン基盤", body: "" },
+        { localId: "e2", kind: "epic" as const, title: "決済", body: "" },
+        {
+          localId: "i1",
+          kind: "issue" as const,
+          title: "ログイン画面",
+          body: "",
+          parentLocalId: "e1",
+        },
+      ],
+      saving = false,
+    }: {
+      granularity?: "epic" | "issue";
+      items?: InterpretationResult["items"];
+      saving?: boolean;
+    } = {}) {
+      const detailProps = props();
+      const result: InterpretationResult = {
+        summary: "s",
+        contentHash: "h",
+        items,
+        context: { premise: "", otherItems: [], omittedOtherItems: 0 },
+      };
+      return {
+        ...detailProps,
+        annotations: [
+          {
+            id: "frame-1",
+            name: "ログイン",
+            granularity,
+            interpretationInput: "input-frame-1",
+            state: "uncreated" as const,
+          },
+        ],
+        interpretation: {
+          ...detailProps.interpretation,
+          states: {
+            "frame-1": {
+              running: false,
+              runs: [
+                {
+                  id: 1,
+                  at: "2026-01-01T00:00:00Z",
+                  granularity,
+                  result,
+                  basis: { input: "input-frame-1" },
+                },
+              ],
+              selectedId: 1,
+            },
+          },
+        },
+        creation: { ...detailProps.creation, saving },
+      };
+    }
+
+    // ordinal は画面に並ぶ順で振る（e1 → i1 → e2）。i1 が 2 件目、e2 が 3 件目。
+    const sentItems = (
+      onCreate: ComponentProps<typeof AnnotationDetail>["creation"]["onCreate"],
+    ) => {
+      const call = vi.mocked(onCreate).mock.calls.at(-1);
+      if (call === undefined) throw new Error("送られていない");
+      return call[2].items;
+    };
+
+    it("足した項目は新規の issue として末尾に並び、タイトルに焦点が入り、送ると載る", () => {
+      const detailProps = withDraft();
+      render(<AnnotationDetail {...detailProps} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "項目を足す" }));
+
+      const title = screen.getByLabelText("4 件目のタイトル");
+      expect(title).toHaveFocus();
+      expect(title).toHaveValue("");
+      expect(screen.getByLabelText("4 件目を作成する")).toBeChecked();
+      // 中身が空のままでは作らせない。
+      expect(screen.getByRole("button", { name: "GitHub に作成する" })).toBeDisabled();
+
+      fireEvent.change(title, { target: { value: "パスワード再設定" } });
+      fireEvent.click(screen.getByRole("button", { name: "GitHub に作成する" }));
+
+      const added = sentItems(detailProps.creation.onCreate).find(
+        (it) => it.title === "パスワード再設定",
+      );
+      expect(added).toEqual({
+        localId: "added-1",
+        kind: "issue",
+        title: "パスワード再設定",
+        body: "",
+      });
+    });
+
+    it("取り除けるのは足した項目だけで、取り除くと焦点を「項目を足す」へ戻す", () => {
+      render(<AnnotationDetail {...withDraft()} />);
+      expect(screen.queryByRole("button", { name: /を取り除く$/ })).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "項目を足す" }));
+      const remove = screen.getByRole("button", { name: "4 件目を取り除く" });
+      expect(screen.getAllByRole("button", { name: /を取り除く$/ })).toHaveLength(1);
+
+      fireEvent.click(remove);
+      expect(screen.queryByLabelText("4 件目のタイトル")).toBeNull();
+      expect(screen.getByRole("button", { name: "項目を足す" })).toHaveFocus();
+    });
+
+    it("親の epic を選び直すと、送る親が変わる。「なし」なら親なしで送る", () => {
+      const detailProps = withDraft();
+      render(<AnnotationDetail {...detailProps} />);
+      const parent = screen.getByLabelText("2 件目の親の epic");
+      expect(parent).toHaveValue("e1");
+      // 候補は「なし」と epic すべて。
+      expect(
+        within(parent)
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toEqual(["なし", "ログイン基盤（1 件目）", "決済（3 件目）"]);
+      // epic には親の欄を出さない。
+      expect(screen.queryByLabelText("1 件目の親の epic")).toBeNull();
+
+      fireEvent.change(parent, { target: { value: "e2" } });
+      fireEvent.click(screen.getByRole("button", { name: "GitHub に作成する" }));
+      expect(
+        sentItems(detailProps.creation.onCreate).find((it) => it.localId === "i1"),
+      ).toMatchObject({ parentLocalId: "e2" });
+
+      // 項目は e2 の下へ移って描き直される。焦点は同じ項目の親の欄に戻す。
+      const moved = screen.getByLabelText("2 件目の親の epic");
+      expect(moved).toHaveFocus();
+      fireEvent.change(moved, { target: { value: "" } });
+      expect(screen.getByLabelText("2 件目の親の epic")).toHaveFocus();
+      fireEvent.click(screen.getByRole("button", { name: "GitHub に作成する" }));
+      expect(
+        sentItems(detailProps.creation.onCreate).find((it) => it.localId === "i1"),
+      ).not.toHaveProperty("parentLocalId");
+    });
+
+    // 選んだ epic を勝手に選び直さない（ADR 0052）。親なしで作られることを出す。
+    it("選択の外れた epic も候補に出し、選ぶと親なしで作られると言う", () => {
+      render(<AnnotationDetail {...withDraft()} />);
+      fireEvent.click(screen.getByLabelText("3 件目を作成する"));
+      expect(screen.getByLabelText("3 件目を作成する")).not.toBeChecked();
+
+      fireEvent.change(screen.getByLabelText("2 件目の親の epic"), {
+        target: { value: "e2" },
+      });
+
+      expect(screen.getByLabelText("2 件目の親の epic")).toHaveValue("e2");
+      expect(screen.getByLabelText("3 件目を作成する")).not.toBeChecked();
+      expect(
+        screen.getByText("epic に属さない issue として作られます。"),
+      ).toBeInTheDocument();
+    });
+
+    it("epic が 1 件も無ければ親の欄を出さない", () => {
+      render(
+        <AnnotationDetail
+          {...withDraft({
+            granularity: "issue",
+            items: [{ localId: "i1", kind: "issue", title: "ログイン画面", body: "" }],
+          })}
+        />,
+      );
+
+      expect(screen.queryByLabelText("1 件目の親の epic")).toBeNull();
+    });
+
+    it("足した項目を種別で epic にすると、ほかの issue の親の候補に並ぶ", () => {
+      render(<AnnotationDetail {...withDraft()} />);
+      fireEvent.click(screen.getByRole("button", { name: "項目を足す" }));
+      fireEvent.change(screen.getByLabelText("4 件目のタイトル"), {
+        target: { value: "通知" },
+      });
+      fireEvent.change(screen.getByLabelText("4 件目の種別"), {
+        target: { value: "epic" },
+      });
+      // epic のまとまりへ移って描き直される。焦点は同じ項目の種別の欄に戻す。
+      expect(screen.getByLabelText("4 件目の種別")).toHaveFocus();
+
+      expect(
+        within(screen.getByLabelText("2 件目の親の epic"))
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toContain("通知（4 件目）");
+    });
+
+    it("保存中は足す・取り除く・親を止め、理由を本文で結ぶ", () => {
+      const detailProps = withDraft();
+      const { rerender } = render(<AnnotationDetail {...detailProps} />);
+      fireEvent.click(screen.getByRole("button", { name: "項目を足す" }));
+
+      rerender(
+        <AnnotationDetail
+          {...detailProps}
+          creation={{ ...detailProps.creation, saving: true }}
+        />,
+      );
+
+      const reason = "保存が終わるまで下書きは直せません。";
+      for (const control of [
+        screen.getByRole("button", { name: "項目を足す" }),
+        screen.getByRole("button", { name: "4 件目を取り除く" }),
+        screen.getByLabelText("2 件目の親の epic"),
+      ]) {
+        expect(control).toBeDisabled();
+        expect(control).toHaveAccessibleDescription(reason);
+      }
+    });
+
+    it("作成中は作成が終わるまでと言う", () => {
+      const detailProps = withDraft();
+      render(
+        <AnnotationDetail
+          {...detailProps}
+          creation={{
+            ...detailProps.creation,
+            states: { "frame-1": { status: "running" } },
+          }}
+        />,
+      );
+
+      const add = screen.getByRole("button", { name: "項目を足す" });
+      expect(add).toBeDisabled();
+      expect(add).toHaveAccessibleDescription("作成が終わるまで下書きは直せません。");
+    });
+
+    it("止めていないときは理由を出さない", () => {
+      render(<AnnotationDetail {...withDraft()} />);
+
+      const add = screen.getByRole("button", { name: "項目を足す" });
+      expect(add).toBeEnabled();
+      expect(screen.queryByText(/下書きは直せません/)).toBeNull();
     });
   });
 });

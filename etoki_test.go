@@ -742,8 +742,9 @@ func TestNewPassesLLMCallTimeoutToBothJobs(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 				got = do(t, http.MethodGet, tc.jobs+started.ID, "")
 			}
-			if got.Status != "failed" || got.Error == nil || got.Error.Code != "llm_unavailable" {
-				t.Fatalf("job = %+v, want failed with llm_unavailable", got)
+			// 1 回の上限に当たった時間切れは llm_timed_out（ADR 0127）。
+			if got.Status != "failed" || got.Error == nil || got.Error.Code != "llm_timed_out" {
+				t.Fatalf("job = %+v, want failed with llm_timed_out", got)
 			}
 			if !strings.Contains(got.Error.Error, "no response within 50ms") {
 				t.Errorf("error = %q, want the limit that was reached", got.Error.Error)

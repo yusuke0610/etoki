@@ -369,8 +369,9 @@ export ETOKI_LLM_EFFORT=high
 `make help` にあります。
 
 **1 回の呼び出しは既定で 5 分まで待ちます。** 手元の LLM ではこれを超えることが
-あります。超えると「LLM を呼び出せませんでした」と出て、詳細に
-`no response within 5m0s` とあります。延ばすには次を設定します。
+あります。超えると「LLM の応答を待ちきれませんでした」と出て、詳細に
+`no response within 5m0s` と、延ばすための設定の名前があります。延ばすには次を
+設定します。
 
 ```sh
 export ETOKI_LLM_TIMEOUT=20m
