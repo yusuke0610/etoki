@@ -11,6 +11,7 @@ boards.scene （SQLite に保存された Excalidraw シーン JSON）
    ↓ domain.ParseScene
 Scene.Annotations()           … customData.etoki を持つ frame 要素
    ↓ Scene.AnnotationHash(a)    … 子のテキスト（frameId と containerId の両方を辿る）
+   ↓                              と、人がつないだ矢印のつながり（結び先の要素 ID）
    ↓ domain.ComputeContentHash  … 正規化して SHA-256（粒度と図の種別も入力）
 現在のハッシュ
    ↕ 比較（domain.DecideState）
