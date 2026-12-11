@@ -77,6 +77,10 @@ func (j *InterpretationJobs) Start(
 			// 直したときに古い背景で走っているジョブが返る。別の絵から作ったものは
 			// 入れない。変わるのは保存ではなく作成で、前回ぶんを入れないのと同じ。
 			// 背景は何でも書けるので末尾に置く（区切りの後ろに続くものが無い）。
+			//
+			// **矢印のつながりは interpretationInput の中で、LLM に渡す形
+			// （connectionsSection）で入る**（ADR 0096）。ハッシュの形（ArrowLink）
+			// ではないので、そこでは ComputeContentHash に矢印を渡さない。
 			key: annotationID + "\x00" + input + "\x00" + p.context.Premise,
 			attrs: []any{
 				slog.String("board", boardID), slog.String("annotation", annotationID),
@@ -127,9 +131,11 @@ func (j *InterpretationJobs) Discard(ctx context.Context, boardID, jobID string)
 // キャンバスから取る（ADR 0018）ので、サーバーは知らない。比べるのは画面。
 //
 // **content_hash も入れる。** 作成は解釈の content_hash といまのそれを照合する
-// （ADR 0010）。content_hash は折り返したあとの文字（Text）から作るので、描画に
-// 出ない文字の幅だけを変えた保存では、プロンプトの文字も画像も変わらずに
+// （ADR 0010）。content_hash は矢印の結び先を要素 ID で持つ（ADR 0129）ので、
+// 同じ文字の別の箱へつなぎ直した保存では、プロンプトの文字も矢印の節も変わらずに
 // content_hash だけが変わる。入れないと、作成に使えない解釈が保存のあとに残る。
+// 折り返したあとの文字はどちらにも入らないので、箱の幅だけを変えた保存では
+// 要約も変わらない。
 //
 // 値に意味は無い。等しいかだけを比べる。
 //
@@ -145,7 +151,7 @@ func interpretationInput(scene domain.Scene, a domain.Annotation) string {
 		return ""
 	}
 	h := sha256.Sum256([]byte(string(domain.ComputeContentHash(
-		promptTexts(scene.AnnotationTexts(a.ID)), a.Granularity, a.Kind)) +
+		promptTexts(scene.AnnotationTexts(a.ID)), nil, a.Granularity, a.Kind)) +
 		"\x00" + connectionsSection(conns) +
 		"\x00" + string(scene.AnnotationHash(a))))
 	return hex.EncodeToString(h[:])

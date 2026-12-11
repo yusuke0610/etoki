@@ -201,3 +201,86 @@ func TestAnnotationConnections_KeepsElementOrder(t *testing.T) {
 		t.Errorf("AnnotationConnections() = %+v, want 要素の順（lower, upper）", got)
 	}
 }
+
+// annotationHash はシーンの最初の注釈のハッシュ。
+func annotationHash(t *testing.T, elements ...string) domain.ContentHash {
+	t.Helper()
+	s := scene(t, elements...)
+	return s.AnnotationHash(s.Annotations()[0])
+}
+
+// 人がつないだ矢印のつながりはハッシュに入る（#418）。結び先は要素 ID で見るので、
+// 同じ文字の別の箱へつなぎ直しても「変更あり」になる。
+func TestAnnotationHash_ArrowRebindAltersHash(t *testing.T) {
+	t.Parallel()
+
+	twin := `{"id":"w2","type":"rectangle","frameId":"annot-1"}`
+	twinLabel := `{"id":"w2-label","type":"text","text":"WebApp","containerId":"w2"}`
+	common := []string{annotFrame, userBox, userLabel, webBox, webLabel, twin, twinLabel}
+
+	toWeb := annotationHash(t, append(common, arrow("a1", "u", "w", "", "arrow", ""))...)
+	toTwin := annotationHash(t, append(common, arrow("a1", "u", "w2", "", "arrow", ""))...)
+	if toWeb == toTwin {
+		t.Error("同じ文字の別の箱へつなぎ直してもハッシュが変わらない")
+	}
+
+	none := annotationHash(t, common...)
+	if toWeb == none {
+		t.Error("矢印をつないでもハッシュが変わらない")
+	}
+
+	reversed := annotationHash(t, append(common, arrow("a1", "u", "w", "arrow", "", ""))...)
+	if toWeb == reversed {
+		t.Error("矢じりを反対の端へ付け替えてもハッシュが変わらない")
+	}
+}
+
+// 要素の並び（重なりの順）はハッシュに入らない（#418）。「前面へ移動」だけで
+// 「変更あり」にしない。
+func TestAnnotationHash_IgnoresElementOrder(t *testing.T) {
+	t.Parallel()
+
+	a1 := arrow("a1", "u", "w", "", "arrow", "")
+	a2 := arrow("a2", "w", "u", "", "arrow", "")
+	front := annotationHash(t, annotFrame, userBox, userLabel, webBox, webLabel, a1, a2)
+	back := annotationHash(t, annotFrame, a2, webLabel, userBox, a1, webBox, userLabel)
+	if front != back {
+		t.Error("要素の並びだけでハッシュが変わった")
+	}
+}
+
+// どちらの端もつながっていない矢印はハッシュに入らない（ADR 0096 と同じ）。
+// 囲みの外の結び先は、外の何につないだかを見ない。
+func TestAnnotationHash_IgnoresUnboundArrowsAndOutsideTargets(t *testing.T) {
+	t.Parallel()
+
+	common := []string{annotFrame, userBox, userLabel, webBox, webLabel, outsideBox, outsideLbl}
+	other := `{"id":"y","type":"rectangle"}`
+
+	base := annotationHash(t, append(common, other)...)
+	loose := annotationHash(t, append(common, other, arrow("a1", "", "", "", "arrow", ""))...)
+	if base != loose {
+		t.Error("つながっていない矢印でハッシュが変わった")
+	}
+
+	toX := annotationHash(t, append(common, other, arrow("a1", "u", "x", "", "arrow", ""))...)
+	toY := annotationHash(t, append(common, other, arrow("a1", "u", "y", "", "arrow", ""))...)
+	if toX != toY {
+		t.Error("囲みの外の結び先を付け替えただけでハッシュが変わった")
+	}
+	if toX == base {
+		t.Error("囲みの外へつないだ矢印がハッシュに入っていない")
+	}
+}
+
+// 箱の幅を変えて折り返しが変わっても「変更あり」にしない（#418）。Excalidraw は
+// 幅を変えると originalText から text を折り返し直し、originalText は変えない。
+func TestAnnotationHash_IgnoresWrapping(t *testing.T) {
+	t.Parallel()
+
+	narrow := `{"id":"t2","type":"text","text":"Webhook の\n冪等化","originalText":"Webhook の冪等化","containerId":"shape-1"}`
+	wide := `{"id":"t2","type":"text","text":"Webhook の冪等化","originalText":"Webhook の冪等化","containerId":"shape-1"}`
+	if annotationHash(t, annotFrame, childShape, narrow) != annotationHash(t, annotFrame, childShape, wide) {
+		t.Error("折り返しの位置だけでハッシュが変わった")
+	}
+}
