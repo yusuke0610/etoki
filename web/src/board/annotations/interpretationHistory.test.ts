@@ -319,7 +319,11 @@ describe("保存のあとに残すもの", () => {
 
   it("入力が変わっていなければ、結果も選択も作ったものも残す", () => {
     let state = addInterpretation(addInterpretation(emptyInterpretation, run(1)), run(2));
-    state = recordCreated(selectInterpretation(state, 1), 1, [syncItem("e1", "PVTI_a")]);
+    state = recordCreated(
+      selectInterpretation(state, 1),
+      1,
+      createdRun([syncItem("e1", "PVTI_a")]),
+    );
 
     const kept = keepUnchanged(state, BASIS);
     expect(kept.intact).toBe(true);

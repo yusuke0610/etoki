@@ -60,6 +60,7 @@ function status(id: string, lastSyncedAt: string | undefined): AnnotationStatus 
     id,
     name: id,
     granularity: "",
+    interpretationInput: `input-${id}`,
     state: lastSyncedAt === undefined ? "uncreated" : "created",
     ...(lastSyncedAt === undefined ? {} : { lastSyncedAt }),
   };
@@ -438,7 +439,7 @@ describe("useCreation", () => {
       status: "done",
       run: created,
     });
-    expect(recordCreated).toHaveBeenCalledWith("a1", 3, [item]);
+    expect(recordCreated).toHaveBeenCalledWith("a1", 3, created);
   });
 
   it.each(["saving", "importing"] as const)("%s の最中は API を呼ばない", async (op) => {
