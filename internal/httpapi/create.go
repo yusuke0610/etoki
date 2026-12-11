@@ -150,6 +150,12 @@ func toInterpretation(req apitypes.Interpretation) domain.Interpretation {
 			parent := it.ParentLocalID
 			item.ParentLocalID = &parent
 		}
+		// 空文字は「GitHub にある epic を親にしない」。ユースケース層がその注釈の
+		// epic かを確かめる（ADR 0134）。
+		if it.ParentItemID != "" {
+			parent := it.ParentItemID
+			item.ParentItemID = &parent
+		}
 		// 空文字は「新規」。ユースケース層がその注釈のものかを確かめる。
 		if it.PreviousItemID != "" {
 			previous := it.PreviousItemID

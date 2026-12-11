@@ -103,8 +103,9 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   target_mismatch: "作成先が変わっています。ボードを開き直してください。",
   content_hash_mismatch:
     "絵解きのあとにボードが変わりました。絵解きからやり直してください。",
+  // 親に選んだ GitHub の epic（ADR 0134）も同じ code で返る。
   previous_item_unknown:
-    "更新先がこの絵のものではありません。絵解きからやり直してください。",
+    "更新先か親の epic がこの絵のものではありません。絵解きからやり直してください。",
   // 解釈からやり直す話ではない（ADR 0125）。差分は項目ごとに出ているので、
   // 何をすればよいかだけを言う。
   edited_on_github:
@@ -113,6 +114,10 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   // 選択を外すか新しく作るかの 2 つ。
   draft_unavailable:
     "GitHub で issue に変換されたか消された項目があります。項目ごとに、選択を外すか「新しく作る」に切り替えてから押し直してください。",
+  // 選び直すのは親（ADR 0134）。書き換える相手が無くなった draft_unavailable とは
+  // 打ち手が違う。
+  parent_unavailable:
+    "親に選んだ GitHub の epic が、issue に変換されたか消されています。親の epic を選び直してから押し直してください。",
   // 大きさで弾かれた。**上限に届くのはほぼ貼った画像なので、そこまで言い切る。**
   // 「ボードが大きすぎます」だけでは、描いたものを減らせと読めてしまう。
   scene_too_large:

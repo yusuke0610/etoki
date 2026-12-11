@@ -137,6 +137,13 @@
   無関係な draft issue を書き換えられる。1 件でも見知らぬ ID があれば、何も作らず
   何も更新せずに 409 で止める。半分だけ進めると、取り消せないのに「どこまで
   進んだか」が分からなくなる。
+- **親に指す GitHub の epic（`parentItemId`）も畳み込みに照らしてから読む**
+  （ADR 0134、`checkParentItems`）。指せるのは畳み込みの epic だけで、外れたら
+  `previousItemId` と同じ 409 で、GitHub を読む前に止める。**epic は書き換えず、
+  書く前に GitHub でいまのタイトルを読んで子の `Parent` に書く**
+  （`readParentTitles`）。控えのタイトルは書かない（改題されていると存在しない
+  タイトルを指す）。同じ親は 1 回だけ読む。issue に変換された・消えたなら
+  `ErrParentUnavailable`、読めなければ `ErrDraftUnreadable` で、何も書かない。
 - **書き換える前に GitHub のいまの内容を読み、前回 etoki が書いた控えと比べる**
   （ADR 0125、`checkChangedOnGitHub`）。置き場所は更新先の照合のあと、どれかを
   書く前。1 件でも違えば同じく何も書かずに 409（`ChangedOnGitHubError`）で止め、

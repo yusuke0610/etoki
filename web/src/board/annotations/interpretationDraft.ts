@@ -184,11 +184,11 @@ export function targetItemIdOf(d: DraftItem): string | undefined {
  * `blockingReasons` の理由で止まる。途中で失敗したなら、残りだけが選ばれた
  * まま残る。
  *
- * **作った epic を外すと、その子は親なしに見える。** 親は同じリクエストに
- * 載った epic のタイトルで指すため（ADR 0006）。epic を選び直せば、作った ID の
- * 更新として一緒に送られて親子がつながる。**勝手に選び直さない。** どちらに
- * するかは開発者が決める（中核思想 3）。親なしになることは画面に出ている
- * （`orphanedLocalIds`）。
+ * **作った epic を外しても、その子は作った epic の子として送る**（ADR 0134）。
+ * epic は書き換えず、サーバーが GitHub でいまのタイトルを読んで子の Parent に
+ * 書く。epic を選び直せば、これまでどおり作った ID の更新として一緒に送られる。
+ * **勝手に選び直さない。** 書き換えるかどうかは開発者が決める（中核思想 3）。
+ * どちらで作られるかは画面に出ている（`createdParentOf`）。
  *
  * 渡すのは 1 回の作成で増えたぶんだけにする。前に作った項目を選び直して
  * いたのに、今回の作成に載らなかった（手前で失敗した）ものまで外すと、
@@ -334,7 +334,13 @@ export function canResend(d: DraftItem): boolean {
 }
 
 /**
- * その項目が実際に持てる親の localId。持てないなら undefined。
+ * 親の指し方（ADR 0134）。下書きの epic は localId で、GitHub にある epic は
+ * itemId で指す。
+ */
+export type ParentChoice = { localId: string } | { itemId: string };
+
+/**
+ * その項目を送るときの親。持てないなら undefined。
  *
  * **この 1 つの規則で、親を失う 3 つの経路がまとめて片づく。** 親の epic を
  * 選択から外した / 親を issue に変えた / そもそも親が指定されていない。
@@ -343,23 +349,62 @@ export function canResend(d: DraftItem): boolean {
  * epic が親を持つことも、issue を親にすることも拒む
  * （`internal/domain/interpretation_validate.go`）。ここを通した親だけを送れば、
  * 画面から作れる組み合わせがその検証に引っかかることはない。
+ *
+ * **GitHub にある epic は書き換えずに itemId で指す**（ADR 0134）。2 つの経路が
+ * ある。
+ *
+ * - この下書きから作った epic の選択を外したまま、その子を送る（ADR 0052 の
+ *   部分失敗のあと）。epic を選び直さなくても、作った epic の子として作る。
+ * - 親の欄で「GitHub にある」epic を選ぶ。ただし、選んでいる下書きの epic が
+ *   それを書き換えるなら、その epic を localId で指す。書き換えた後のタイトルを
+ *   親にするため（サーバーは itemId で指すのを 400 で弾く）。
  */
-function effectiveParentOf(
+function sentParentOf(
   items: DraftItem[],
   target: InterpretedItem,
-): string | undefined {
+): ParentChoice | undefined {
   // epic は親を持てない。kind を epic に変えた項目もここで落ちる。
   if (target.kind === "epic") return undefined;
+
+  const parentItemId = target.parentItemId;
+  if (parentItemId !== undefined) {
+    const rewriting = items.find((d) => d.selected && targetItemIdOf(d) === parentItemId);
+    if (rewriting === undefined) return { itemId: parentItemId };
+    // 同じ item を issue に倒して書き換えるなら、親は無くなる。
+    return rewriting.item.kind === "epic"
+      ? { localId: rewriting.item.localId }
+      : undefined;
+  }
 
   const parentLocalId = target.parentLocalId;
   if (parentLocalId === undefined) return undefined;
 
   const parent = items.find((d) => d.item.localId === parentLocalId);
   if (!parent) return undefined;
-  if (!parent.selected) return undefined;
   if (parent.item.kind !== "epic") return undefined;
+  if (parent.selected) return { localId: parentLocalId };
+  // 作った epic は GitHub にあるので、選び直さなくても指せる（ADR 0134）。
+  // **選び直さない**（ADR 0052）。届いたか分からない作成は ID が無いので指せない。
+  if (parent.createdItemId) return { itemId: parent.createdItemId };
+  return undefined;
+}
 
-  return parentLocalId;
+/**
+ * 選択を外した、この下書きから作った epic を書き換えずに親とする項目なら、その
+ * epic（ADR 0134）。そうでなければ undefined。
+ *
+ * 押す前に「作成済みの epic の子として作られる。epic は書き換えない」と言うために
+ * 見る。親なしと言えば嘘になり、何も言わなければ epic を選び直さないとつながらない
+ * ように読める。
+ */
+export function createdParentOf(draft: Draft, localId: string): DraftItem | undefined {
+  const d = draft.items.find((x) => x.item.localId === localId);
+  if (!d || !d.selected || d.item.parentLocalId === undefined) return undefined;
+  const sent = sentParentOf(draft.items, d.item);
+  if (sent === undefined || !("itemId" in sent)) return undefined;
+  return draft.items.find(
+    (x) => x.item.localId === d.item.parentLocalId && x.createdItemId === sent.itemId,
+  );
 }
 
 /**
@@ -482,23 +527,28 @@ export function removeItem(draft: Draft, localId: string): Draft {
 }
 
 /**
- * 親の epic を付け替える（#436）。undefined なら親なし。
+ * 親の epic を付け替える（#436）。undefined なら親なし。GitHub にある epic は
+ * itemId で指す（ADR 0134）。
  *
- * **送るときの規則は変えない**（`effectiveParentOf`）。選択の外れた epic を
- * 選んでも、その epic を選び直すまでは親なしで作られる（親は同じリクエストに
- * 載った epic のタイトルで指す、ADR 0006）。**epic を勝手に選び直さない**
- * （ADR 0052）。
+ * **送るときの規則は変えない**（`sentParentOf`）。選択の外れた epic を選んでも、
+ * その epic を選び直すまでは、作っていれば書き換えずにその子として、作って
+ * いなければ親なしで作られる。**epic を勝手に選び直さない**（ADR 0052）。
  */
 export function setParent(
   draft: Draft,
   localId: string,
-  parentLocalId: string | undefined,
+  parent: ParentChoice | undefined,
 ): Draft {
   return editItem(draft, localId, (item) => {
     // なしはキーごと落とす。絵解いた答えで親の無い項目と同じ形にする。
+    // 2 つの欄は同時に持たない（サーバーが 400 で弾く）。
     const next = { ...item };
     delete next.parentLocalId;
-    return parentLocalId === undefined ? next : { ...next, parentLocalId };
+    delete next.parentItemId;
+    if (parent === undefined) return next;
+    return "localId" in parent
+      ? { ...next, parentLocalId: parent.localId }
+      : { ...next, parentItemId: parent.itemId };
   });
 }
 
@@ -513,17 +563,109 @@ export function parentCandidates(draft: Draft): DraftItem[] {
 }
 
 /**
- * 親の欄に出す epic の localId。指す先がいま epic でなければ undefined（なし）。
+ * 親の候補のうち、その注釈の「GitHub にある」epic（ADR 0134）。書き換えずに
+ * 親にできる。サーバーが指せるのもこの範囲だけ（ADR 0026 の更新先と同じ）。
+ *
+ * **この下書きから作った epic は出さない。** 下書きの epic として候補に出ていて、
+ * 選べば同じ item を指す。2 つ並ぶと、どちらを選べばよいのかが分からない。
+ */
+export function githubParentCandidates(draft: Draft, previous: SyncItem[]): SyncItem[] {
+  const created = new Set(draft.items.map((d) => d.createdItemId).filter(Boolean));
+  return previous.filter((it) => it.kind === "epic" && !created.has(it.itemId));
+}
+
+/**
+ * 親の欄に出す親。指す先がいま候補に無ければ undefined（なし）。
  *
  * 選択は見ない。選択の外れた epic を親にした子は、欄にはその epic を出し、
- * 親なしで作られることを別に出す（`orphanedLocalIds`）。
+ * どう作られるかを別に出す（`orphanedLocalIds` / `createdParentOf`）。
  */
-export function shownParentOf(draft: Draft, localId: string): string | undefined {
-  const parentLocalId = draft.items.find((d) => d.item.localId === localId)?.item
-    .parentLocalId;
+export function shownParentOf(
+  draft: Draft,
+  localId: string,
+  previous: SyncItem[],
+): ParentChoice | undefined {
+  const item = draft.items.find((d) => d.item.localId === localId)?.item;
+  if (item === undefined) return undefined;
+  if (item.parentItemId !== undefined) {
+    const itemId = item.parentItemId;
+    return githubParentCandidates(draft, previous).some((it) => it.itemId === itemId)
+      ? { itemId }
+      : undefined;
+  }
+  const parentLocalId = item.parentLocalId;
   if (parentLocalId === undefined) return undefined;
   const parent = draft.items.find((d) => d.item.localId === parentLocalId);
-  return parent?.item.kind === "epic" ? parentLocalId : undefined;
+  return parent?.item.kind === "epic" ? { localId: parentLocalId } : undefined;
+}
+
+/**
+ * 下書きの並びの 1 まとまり。`epic` か `onGitHub` のどちらか（または両方無し）。
+ */
+export type DraftGroup = {
+  /** 下書きの epic。 */
+  epic?: InterpretedItem;
+  /** 書き換えずに親にする、GitHub にある epic（ADR 0134）。 */
+  onGitHub?: SyncItem;
+  issues: InterpretedItem[];
+};
+
+/**
+ * 下書きを epic ごとにまとめる。親の無い issue は末尾（`groupByEpic`）。
+ *
+ * **GitHub にある epic を親に選んだ issue は、その epic のまとまりに置く**
+ * （ADR 0134）。「epic に属さない issue」に並べると、親を付けたのに親なしに見える。
+ * 選んでいる下書きの epic がその item を書き換えるなら、その epic の下に置く。
+ */
+export function draftGroups(draft: Draft, previous: SyncItem[]): DraftGroup[] {
+  // 選んでいる下書きの epic が書き換える item。送るときの規則（`sentParentOf`）と
+  // 揃える。選択の外れた epic は書き換えないので、子は GitHub にある epic を指す。
+  const rewrittenBy = new Map<string, string>();
+  for (const d of draft.items) {
+    const target = targetItemIdOf(d);
+    if (
+      d.selected &&
+      d.item.kind === "epic" &&
+      target !== undefined &&
+      !rewrittenBy.has(target)
+    ) {
+      rewrittenBy.set(target, d.item.localId);
+    }
+  }
+
+  const onGitHub = new Map<string, DraftGroup>();
+  const rest: InterpretedItem[] = [];
+  for (const { item } of draft.items) {
+    if (item.kind === "issue" && item.parentItemId !== undefined) {
+      const local = rewrittenBy.get(item.parentItemId);
+      if (local !== undefined) {
+        rest.push({ ...item, parentLocalId: local });
+        continue;
+      }
+      const epic = previous.find(
+        (it) => it.itemId === item.parentItemId && it.kind === "epic",
+      );
+      if (epic !== undefined) {
+        const group = onGitHub.get(epic.itemId) ?? { onGitHub: epic, issues: [] };
+        group.issues.push(item);
+        onGitHub.set(epic.itemId, group);
+        continue;
+      }
+    }
+    rest.push(item);
+  }
+
+  // 並べ替えのために作った写しは返さない。手直しの欄に渡るのは下書きの項目そのもの。
+  const original = new Map(draft.items.map((d) => [d.item.localId, d.item]));
+  const back = (it: InterpretedItem) => original.get(it.localId) ?? it;
+  const groups: DraftGroup[] = groupByEpic(rest).map((g) => ({
+    ...g,
+    issues: g.issues.map(back),
+  }));
+
+  // 親の無い issue のまとまりは末尾のまま。GitHub にある epic はその手前に置く。
+  const tail = groups.at(-1)?.epic === undefined ? groups.splice(-1) : [];
+  return [...groups, ...onGitHub.values(), ...tail];
 }
 
 /**
@@ -563,14 +705,16 @@ export function buildInterpretation(draft: Draft): Interpretation {
   const items = draft.items
     .filter((d) => d.selected)
     .map((d) => {
-      const parentLocalId = effectiveParentOf(draft.items, d.item);
+      const parent = sentParentOf(draft.items, d.item);
       const item: InterpretedItem = {
         localId: d.item.localId,
         kind: d.item.kind,
         title: d.item.title,
         body: d.item.body,
       };
-      if (parentLocalId !== undefined) item.parentLocalId = parentLocalId;
+      if (parent !== undefined && "localId" in parent)
+        item.parentLocalId = parent.localId;
+      if (parent !== undefined && "itemId" in parent) item.parentItemId = parent.itemId;
       // 対応づけは開発者が確かめたものを送り返す。**新しく作るに倒したら
       // 送らない**（ADR 0026）。この下書きから作った項目は、作った ID を送る
       // （ADR 0052）。サーバー側の検査（previous_item_unknown）はそのまま効く。
@@ -599,8 +743,8 @@ export function orphanedLocalIds(draft: Draft): Set<string> {
     if (!d.selected) continue;
     // epic はもともと親を持たない。持っていた parentLocalId は無視される。
     if (d.item.kind === "epic") continue;
-    if (d.item.parentLocalId === undefined) continue;
-    if (effectiveParentOf(draft.items, d.item) === undefined) out.add(d.item.localId);
+    if (d.item.parentLocalId === undefined && d.item.parentItemId === undefined) continue;
+    if (sentParentOf(draft.items, d.item) === undefined) out.add(d.item.localId);
   }
 
   return out;
@@ -647,7 +791,16 @@ export function blockingReasons(draft: Draft, granularity: Granularity): string[
       "GitHub で issue に変換されたか消された項目があります。選択を外すか、「新しく作る」に切り替えてください。",
     );
   }
-  if (granularity === "epic" && !selected.some((d) => d.item.kind === "epic")) {
+  // GitHub にある epic の子も epic の下に作るものとして数える（ADR 0134）。
+  // サーバーの粒度の検査と同じ（`validateGranularity`）。
+  const underEpic = (d: DraftItem) => {
+    const parent = sentParentOf(draft.items, d.item);
+    return parent !== undefined && "itemId" in parent;
+  };
+  if (
+    granularity === "epic" &&
+    !selected.some((d) => d.item.kind === "epic" || underEpic(d))
+  ) {
     reasons.push(
       "粒度に epic を指定しているので、epic を少なくとも 1 件選んでください。",
     );
@@ -766,6 +919,7 @@ export function draftEdited(draft: Draft, original: Draft): boolean {
       d.item.body !== o.item.body ||
       d.item.kind !== o.item.kind ||
       d.item.parentLocalId !== o.item.parentLocalId ||
+      d.item.parentItemId !== o.item.parentItemId ||
       d.updatesPrevious !== o.updatesPrevious ||
       (!sentAny && d.selected !== o.selected)
     );

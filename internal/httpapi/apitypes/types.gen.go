@@ -96,6 +96,7 @@ const (
 	ErrorCodeLoginRequired               ErrorCode = "login_required"
 	ErrorCodeMcpConnectionsNotConfigured ErrorCode = "mcp_connections_not_configured"
 	ErrorCodeNotFound                    ErrorCode = "not_found"
+	ErrorCodeParentUnavailable           ErrorCode = "parent_unavailable"
 	ErrorCodePremiseConflict             ErrorCode = "premise_conflict"
 	ErrorCodePremiseTooLarge             ErrorCode = "premise_too_large"
 	ErrorCodePreviousItemUnknown         ErrorCode = "previous_item_unknown"
@@ -159,6 +160,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeMcpConnectionsNotConfigured:
 		return true
 	case ErrorCodeNotFound:
+		return true
+	case ErrorCodeParentUnavailable:
 		return true
 	case ErrorCodePremiseConflict:
 		return true
@@ -1289,7 +1292,18 @@ type InterpretedItem struct {
 	// GitHub がまた直されていれば、版が合わずにもう一度止まる。
 	// `previousItemId` が無い項目では無視する
 	OverwriteVersion string `json:"overwriteVersion,omitempty"`
-	ParentLocalID    string `json:"parentLocalId,omitempty"`
+
+	// ParentItemID 親に指す、GitHub にある epic の itemId（ADR 0134）。作成のリクエストで
+	// だけ意味を持ち、解釈のレスポンスには入らない（LLM には出させない）。
+	// `parentLocalId` と同時には持てず、epic には付けられない。
+	//
+	// **指せるのはその注釈の畳み込み（「GitHub にある」）の epic だけ。**
+	// サーバーが確かめ、外れていれば `previous_item_unknown` の 409。
+	// epic は書き換えず、書く前に GitHub でいまのタイトルを読んで子の
+	// `Parent` に書く。同じリクエストで書き換える epic は
+	// `parentLocalId` で指す
+	ParentItemID  string `json:"parentItemId,omitempty"`
+	ParentLocalID string `json:"parentLocalId,omitempty"`
 
 	// PreviousItemID 書き換える対象の itemId（ADR 0026）。新しく作るなら省略する。
 	//

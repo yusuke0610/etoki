@@ -11,7 +11,6 @@ import type {
 import { ITEM_KIND_LABEL, itemKinds } from "./annotationLabel";
 import { createControlOf } from "./CreationSection";
 import { DetailBand, type InterpretControl } from "./DetailBand";
-import { groupByEpic } from "./interpretation";
 import { createButtonLabel, creationNotice, leftBehindParentNote } from "./itemSummary";
 import { ItemLink } from "./panelParts";
 import {
@@ -21,14 +20,18 @@ import {
   canResend,
   buildInterpretation,
   createDraft,
+  createdParentOf,
   createsBesideConverted,
   type Draft,
   draftEdited,
+  draftGroups,
+  githubParentCandidates,
   leftBehindItemIds,
   markCreated,
   markEditedOnGitHub,
   markUnavailable,
   orphanedLocalIds,
+  type ParentChoice,
   parentCandidates,
   pendingGitHubEdit,
   pendingUnavailable,
@@ -151,8 +154,8 @@ export function DraftEditor({
   );
 
   // 編集後の kind で組み直す。構造を変えたことがその場で見えるようにする。
-  const groups = groupByEpic(draft.items.map((d) => d.item));
-  // groupByEpic は下書きの項目そのものを並べ替えて返すので、引けない localId は
+  const groups = draftGroups(draft, previous);
+  // draftGroups は下書きの項目そのものを並べ替えて返すので、引けない localId は
   // 無い。それでも既定を持つのは、無いものを「選ばれている」と倒さないため。
   const selected = new Map(draft.items.map((d) => [d.item.localId, d.selected]));
   // LLM の答えに従うかどうか。既定は従う（ADR 0026）。
@@ -223,11 +226,18 @@ export function DraftEditor({
   // 飛ぶ。
   const addButton = useRef<HTMLButtonElement>(null);
 
-  // 親の候補（#436）。いま epic の項目すべて。粒度が issue の注釈では空になる。
-  const candidates = parentCandidates(draft).map((d) => ({
-    localId: d.item.localId,
-    label: `${d.item.title.trim() || "タイトル未入力"}（${d.ordinal} 件目）`,
-  }));
+  // 親の候補（#436）。いま epic の項目すべてと、GitHub にある epic（ADR 0134）。
+  // 粒度が issue の注釈では空になる。
+  const candidates = [
+    ...parentCandidates(draft).map((d) => ({
+      value: parentValue({ localId: d.item.localId }),
+      label: `${d.item.title.trim() || "タイトル未入力"}（${d.ordinal} 件目）`,
+    })),
+    ...githubParentCandidates(draft, previous).map((it) => ({
+      value: parentValue({ itemId: it.itemId }),
+      label: `${it.title}（GitHub にある）`,
+    })),
+  ];
 
   // 粒度に issue を指定した注釈では epic を 1 件も作れない（サーバーの
   // Validate が弾く）。選ばせる理由が無いので種別は変えさせない。
@@ -281,11 +291,12 @@ export function DraftEditor({
       frozen={frozen}
       editableKind={editableKind}
       frozenId={frozenReason !== null ? frozenId : undefined}
-      parent={shownParentOf(draft, item.localId)}
+      parent={parentValue(shownParentOf(draft, item.localId, previous))}
       parentCandidates={candidates}
+      createdParent={createdParentOf(draft, item.localId)?.item.title}
       removable={removableItems.has(item.localId)}
-      onParent={(parentLocalId) => {
-        setDraft((d) => setParent(d, item.localId, parentLocalId));
+      onParent={(value) => {
+        setDraft((d) => setParent(d, item.localId, parseParentValue(value)));
         setFocusOn({ id: draftParentId(annotationId, item.localId) });
       }}
       onRemove={() => {
@@ -328,9 +339,14 @@ export function DraftEditor({
         ) : (
           <ul className="plain-list">
             {groups.map((g, i) => (
-              <li key={g.epic?.localId ?? `orphans-${i}`}>
+              <li key={g.epic?.localId ?? g.onGitHub?.itemId ?? `orphans-${i}`}>
                 {g.epic ? (
                   fields(g.epic)
+                ) : g.onGitHub ? (
+                  // 書き換えないので、手直しの欄は出さない（ADR 0134）。
+                  <span className="hint">
+                    GitHub にある epic「{g.onGitHub.title}」（書き換えません）
+                  </span>
                 ) : (
                   <span className="hint">epic に属さない issue</span>
                 )}
@@ -424,6 +440,7 @@ function DraftItemFields({
   frozenId,
   parent,
   parentCandidates,
+  createdParent,
   removable,
   onToggle,
   onKind,
@@ -499,10 +516,18 @@ function DraftItemFields({
   editableKind: boolean;
   /** 止めている理由の要素の id。止めていなければ undefined（#436）。 */
   frozenId: string | undefined;
-  /** 親の欄に出す epic の localId。なしなら undefined（`shownParentOf`）。 */
-  parent: string | undefined;
-  /** 親の候補。いま epic の項目すべて（`parentCandidates`）。 */
-  parentCandidates: { localId: string; label: string }[];
+  /** 親の欄の値（`parentValue`）。なしなら空文字（`shownParentOf`）。 */
+  parent: string;
+  /**
+   * 親の候補。いま epic の項目すべて（`parentCandidates`）と、GitHub にある
+   * epic（`githubParentCandidates`、ADR 0134）。
+   */
+  parentCandidates: { value: string; label: string }[];
+  /**
+   * 書き換えずに親とする、この下書きから作った epic のタイトル（`createdParentOf`、
+   * ADR 0134）。そうでなければ undefined。
+   */
+  createdParent: string | undefined;
   /** 取り除けるか（`canRemove`）。足した項目で、まだ送っていないものだけ。 */
   removable: boolean;
   onToggle: () => void;
@@ -512,7 +537,7 @@ function DraftItemFields({
   onUpdatesPrevious: (updatesPrevious: boolean) => void;
   /** 書き換える項目の差分（`UpdateDiff`、ADR 0125）。書き換えないなら null。 */
   updateDiff: ReactNode;
-  onParent: (parentLocalId: string | undefined) => void;
+  onParent: (value: string) => void;
   onRemove: () => void;
 }) {
   const unconfirmedId = `draft-unconfirmed-${annotationId}-${item.localId}`;
@@ -662,15 +687,15 @@ function DraftItemFields({
           <span aria-hidden="true">親の epic</span>
           <select
             id={draftParentId(annotationId, item.localId)}
-            value={parent ?? ""}
+            value={parent}
             disabled={frozen}
-            onChange={(e) => onParent(e.target.value === "" ? undefined : e.target.value)}
+            onChange={(e) => onParent(e.target.value)}
             aria-label={`${ordinal} 件目の親の epic`}
             aria-describedby={frozenId}
           >
             <option value="">なし</option>
             {parentCandidates.map((c) => (
-              <option key={c.localId} value={c.localId}>
+              <option key={c.value} value={c.value}>
                 {c.label}
               </option>
             ))}
@@ -683,6 +708,15 @@ function DraftItemFields({
         いるので、押す前に見えている必要がある。
       */}
       {orphan && <p className="hint">epic に属さない issue として作られます。</p>}
+      {/*
+        作った epic の選択を外したまま送る子（ADR 0134）。epic を選び直さなくても
+        つながることと、epic には触らないことを押す前に言う。
+      */}
+      {createdParent !== undefined && (
+        <p className="hint">
+          作成済みの epic「{createdParent}」の子として作られます。epic は書き換えません。
+        </p>
+      )}
 
       {updateDiff}
 
@@ -836,4 +870,21 @@ function markChangedOnGitHub(draft: Draft, creation: CreationState | undefined):
     markEditedOnGitHub(draft, creation.editedOnGitHub ?? []),
     creation.unavailable ?? [],
   );
+}
+
+/**
+ * 親の欄の値。下書きの epic と GitHub にある epic を 1 つの欄で選ぶので、
+ * どちらの ID かを値に持たせる（ADR 0134）。localId と itemId が同じ文字列でも
+ * 取り違えない。
+ */
+function parentValue(parent: ParentChoice | undefined): string {
+  if (parent === undefined) return "";
+  return "localId" in parent ? `draft:${parent.localId}` : `github:${parent.itemId}`;
+}
+
+/** `parentValue` の逆。なし（空文字）は undefined。 */
+function parseParentValue(value: string): ParentChoice | undefined {
+  if (value.startsWith("draft:")) return { localId: value.slice("draft:".length) };
+  if (value.startsWith("github:")) return { itemId: value.slice("github:".length) };
+  return undefined;
 }

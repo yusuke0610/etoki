@@ -250,6 +250,35 @@ test.describe("スクリーンショット", () => {
     await shot(page, "71-draft-added-and-reparented");
   });
 
+  // 途中で止まったあと、作れた epic の選択を外したまま残りの子を送る下書き
+  // （ADR 0134）。子は「作成済みの epic の子として作られる」と言い、親なしとは言わない。
+  test("作れた epic を書き換えずに子を送る下書きを撮る", async ({ page }) => {
+    const mock = baseMock();
+    mock.createItems = {
+      status: 201,
+      body: {
+        ...createdRun(),
+        items: createdRun().items.slice(0, 1),
+        incomplete: true,
+        error: "github: rate limited",
+      },
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    const notice = detail
+      .getByText(
+        "作成済みの epic「ログイン基盤」の子として作られます。epic は書き換えません。",
+      )
+      .first();
+    await notice.waitFor();
+    await notice.scrollIntoViewIfNeeded();
+    await shot(page, "92-draft-under-created-epic");
+  });
+
   // 作るものは無い、という答え（ADR 0103）。作成の口の代わりに読みを言う。
   test("作るものは無いという答えを撮る", async ({ page }) => {
     const mock = baseMock();

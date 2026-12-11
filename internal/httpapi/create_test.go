@@ -43,6 +43,8 @@ type stubGitHub struct {
 	// converted は GitHub で issue に変換された item（#434）。readErr は読みの失敗。
 	converted map[string]bool
 	readErr   error
+	// parents は item ごとに Parent フィールドへ書いた値。
+	parents map[string]string
 }
 
 func (s *stubGitHub) putDraft(itemID string, d port.DraftIssue) {
@@ -119,7 +121,13 @@ func (s *stubGitHub) CreateDraftIssue(
 	}, nil
 }
 
-func (s *stubGitHub) SetItemFieldValue(context.Context, string, string, port.FieldValue) error {
+func (s *stubGitHub) SetItemFieldValue(_ context.Context, _, itemID string, v port.FieldValue) error {
+	if v.FieldID == "F_parent" && v.Text != nil {
+		if s.parents == nil {
+			s.parents = make(map[string]string)
+		}
+		s.parents[itemID] = *v.Text
+	}
 	return nil
 }
 
@@ -1175,6 +1183,82 @@ func TestCheckProjectFields_UnknownWhenGitHubFails(t *testing.T) {
 	got := decode[apitypes.ProjectFieldsCheck](t, rec)
 	if got.Status != apitypes.ProjectFieldsStatusUnknown || len(got.MissingFields) != 0 {
 		t.Errorf("got = %+v, want unknown with no missing fields", got)
+	}
+}
+
+// parentItemId は境界から usecase まで運ばれ、GitHub にある epic のいまの
+// タイトルが子の Parent に入る（ADR 0134）。epic は書き換えない。
+//
+// 切れると: 詰め替えで parentItemId を落とすと、子は親の無い issue として作られる。
+func TestCreateItems_ParentItemIDPointsAtAnEpicOnGitHub(t *testing.T) {
+	t.Parallel()
+
+	gh := &stubGitHub{}
+	r, _ := newCreateRouter(t, gh)
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+	hash := currentHash(t, r, id)
+
+	if rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash)); rec.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", rec.Code, rec.Body)
+	}
+	gh.putDraft("PVTI_a", port.DraftIssue{Title: "決済フローの見直し（GitHub で直した）"})
+
+	body := map[string]any{
+		"summary":     "子を足す",
+		"contentHash": hash,
+		"items": []map[string]any{
+			{"localId": "i9", "kind": "issue", "title": "返金導線の整理", "parentItemId": "PVTI_a"},
+		},
+	}
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201 (%s)", rec.Code, rec.Body)
+	}
+	if got := gh.parents["PVTI_c"]; got != "決済フローの見直し（GitHub で直した）" {
+		t.Errorf("Parent = %q, want GitHub のいまのタイトル", got)
+	}
+	if got := gh.drafts["PVTI_a"].Title; got != "決済フローの見直し（GitHub で直した）" {
+		t.Errorf("epic を書き換えている: %q", got)
+	}
+}
+
+// 親に指した epic が GitHub で issue に変換されていたら、parent_unavailable の
+// 409 で止める（ADR 0134）。書き換える相手が無くなった draft_unavailable とは
+// 打ち手が違う（選び直すのは親）。
+func TestCreateItems_ParentUnavailable(t *testing.T) {
+	t.Parallel()
+
+	gh := &stubGitHub{}
+	r, _ := newCreateRouter(t, gh)
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+	hash := currentHash(t, r, id)
+
+	if rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash)); rec.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", rec.Code, rec.Body)
+	}
+	gh.converted = map[string]bool{"PVTI_a": true}
+	seq := gh.seq
+
+	body := map[string]any{
+		"summary":     "子を足す",
+		"contentHash": hash,
+		"items": []map[string]any{
+			{"localId": "i9", "kind": "issue", "title": "返金導線の整理", "parentItemId": "PVTI_a"},
+		},
+	}
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409 (%s)", rec.Code, rec.Body)
+	}
+	if got := decode[apitypes.ErrorResponse](t, rec); got.Code != apitypes.ErrorCodeParentUnavailable {
+		t.Errorf("code = %q, want %q", got.Code, apitypes.ErrorCodeParentUnavailable)
+	}
+	if gh.seq != seq {
+		t.Errorf("止めたのに作っている: %d 件", gh.seq-seq)
 	}
 }
 
