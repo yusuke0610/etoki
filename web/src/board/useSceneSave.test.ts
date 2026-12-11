@@ -108,7 +108,9 @@ function setup(
 
   const markSaved = vi.fn<(signature: string) => void>();
   const markPartlySaved = vi.fn<() => void>();
-  const onSaved = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const onSaved = vi
+    .fn<(complete: boolean) => Promise<void>>()
+    .mockResolvedValue(undefined);
   const onError =
     vi.fn<(failure: Failure, options?: Pick<NotifyOptions, "action" | "key">) => void>();
   const dismiss = vi.fn<(key: string) => void>();
@@ -248,7 +250,9 @@ describe("useSceneSave", () => {
       expect(markSaved).toHaveBeenCalledWith(sent);
       // 全部の回が通ったので、基準を捨てない。
       expect(markPartlySaved).not.toHaveBeenCalled();
+      // 全部の回が通ったことを伝える。変えていない絵の解釈を残せる（ADR 0123）。
       expect(onSaved).toHaveBeenCalledTimes(1);
+      expect(onSaved).toHaveBeenCalledWith(true);
       expect(dismiss).toHaveBeenCalledWith(SAVE_FAILED);
 
       // 最後の回の応答が次の保存の把握になる。何も送り直さない。
@@ -283,8 +287,10 @@ describe("useSceneSave", () => {
         // 前の保存済みの基準も捨てる。残すと、描き足しを消して戻しただけで
         // 保存済みに読める（#539）。
         expect(markPartlySaved).toHaveBeenCalledTimes(1);
-        // 書けた回でサーバーのシーンはもう変わっている。引いた解釈はもう当たらない。
+        // 書けた回でサーバーのシーンはもう変わっている。途中で止まったことを伝える。
+        // 保存済みシーンがキャンバスと食い違うので、引いた解釈は残せない（ADR 0123）。
         expect(onSaved).toHaveBeenCalledTimes(1);
+        expect(onSaved).toHaveBeenCalledWith(false);
 
         // 次の保存は、残った画像だけを書けた回の版の上に送る。
         await act(() => hook.result.current.save());

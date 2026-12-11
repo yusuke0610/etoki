@@ -52,12 +52,13 @@ type Options = {
   /** 途中の回で止まったとき、保存済みの基準を捨てる（`useDirtyScene`）。 */
   markPartlySaved: () => void;
   /**
-   * 保存が済んだあとに、保存済みシーンを前提にしていたものを捨てる。
+   * 保存が済んだあとに、保存済みシーンを前提にしていたものを捨てる。`complete` は
+   * 全部の回が通ったか（ADR 0120）。
    *
    * **何を捨てるかの一覧は `BoardPage` の 1 箇所にある。** ここに書き写すと、
    * 捨てるものを足した日に無効にし忘れる場所が増える（#146）。
    */
-  onSaved: () => Promise<void>;
+  onSaved: (complete: boolean) => Promise<void>;
   onError: (failure: Failure, options?: Pick<NotifyOptions, "action" | "key">) => void;
   /** 前の保存の失敗の通知を下げる（ADR 0058）。 */
   dismiss: (key: string) => void;
@@ -220,7 +221,7 @@ export function useSceneSave({
         // 書けた回があれば、保存済みシーンを前提にしていたものを捨てる。**途中で
         // 止まっても捨てる。** サーバーのシーンはもう押した時点のものに変わって
         // いて、引いた解釈は当たらない。
-        if (wrote) await onSaved();
+        if (wrote) await onSaved(written);
       }
     });
     return ran && written;

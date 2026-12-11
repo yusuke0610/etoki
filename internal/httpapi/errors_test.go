@@ -108,6 +108,10 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrLLMRefused, http.StatusBadGateway, apitypes.ErrorCodeLlmRefused},
 	"usecase.ErrLLMOverloaded": {
 		usecase.ErrLLMOverloaded, http.StatusBadGateway, apitypes.ErrorCodeLlmOverloaded},
+	// 1 回の呼び出しを待つ上限に当たった（#444）。待ちきれなかったのは etoki の
+	// 側なので 504。打ち手が設定の見直しではないので llm_unavailable に畳まない。
+	"usecase.ErrLLMTimedOut": {
+		usecase.ErrLLMTimedOut, http.StatusGatewayTimeout, apitypes.ErrorCodeLlmTimedOut},
 	"usecase.ErrInterpretationFailed": {
 		usecase.ErrInterpretationFailed, http.StatusBadGateway, apitypes.ErrorCodeInterpretationFailed},
 	"usecase.ErrCreationIncomplete": {
@@ -169,7 +173,7 @@ func TestHintFor_HidesNotFoundDetail(t *testing.T) {
 		t.Fatal("ErrBoardNotFound が表に無い")
 	}
 
-	if hint := hintFor(m, err); hint != "not found" {
+	if hint := (&handlers{}).hintFor(m, err); hint != "not found" {
 		t.Errorf("hint = %q, want %q", hint, "not found")
 	}
 }
