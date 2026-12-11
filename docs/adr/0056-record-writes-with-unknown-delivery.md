@@ -146,9 +146,10 @@ epic で起きれば、子は親なしでしか作れない。
 代わりではなく、一緒に包む。画面の打ち手は原因の側で決まる。
 
 **断られた 1 件は run の items に載せない。** GitHub に何も無い。理由は run の
-`error` に残る（ADR 0043）。1 件目で断られたら run を残さずにエラーを返す。
-注釈は作成済みにならず（3 状態は `uncreated` のまま）、下書きの項目は選ばれた
-まま残って送り直せる。応答の code は原因どおり（権限は `forbidden_project`、
+`error` に残る（ADR 0043）。1 件目で断られたら新しい run を足さずにエラーを
+返す。3 状態は前からある run で決まったまま（初めての作成なら `uncreated` の
+まま、前に作っていれば `created` か `changed` のまま）で、下書きの項目は選ば
+れたまま残って送り直せる。応答の code は原因どおり（権限は `forbidden_project`、
 401 は `login_required`、レート制限は `creation_incomplete`）。
 
 **draft issue を書いたあとのフィールド設定で断られたものは記録する。** draft issue
