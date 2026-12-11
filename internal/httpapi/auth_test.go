@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -61,6 +62,17 @@ func newAuthRouter(
 ) (*gin.Engine, port.SessionRepository) {
 	t.Helper()
 
+	deps, sessions, _ := newAuthDeps(t, provider)
+	return httpapi.NewRouter(deps), sessions
+}
+
+// newAuthDeps は newAuthRouter の組み立てと、その下の DB を返す。DB の障害を
+// 起こすテスト（#515）が使う。
+func newAuthDeps(
+	t *testing.T, provider port.IdentityProvider,
+) (httpapi.Deps, port.SessionRepository, *sql.DB) {
+	t.Helper()
+
 	db := openTempDB(t)
 	if err := sqlite.Migrate(t.Context(), db); err != nil {
 		t.Fatalf("Migrate: %v", err)
@@ -83,7 +95,7 @@ func newAuthRouter(
 		deps.Auth = usecase.NewAuthService(provider, sessions, testAllowedSubject)
 	}
 
-	return httpapi.NewRouter(deps), sessions
+	return deps, sessions, db
 }
 
 // login は実際にログインを通し、セッション cookie を返す。
