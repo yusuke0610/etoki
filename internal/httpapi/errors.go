@@ -43,11 +43,17 @@ type errorMapping struct {
 // 一緒に code を返す。
 //
 // 先に一致したものを採る。sentinel はふつう互いに入れ子にならない（ユースケース層が
-// port のエラーを自分のものに写し替えて返す）。**例外は作成の 1 件目を GitHub が
-// 断ったとき**（ADR 0056 の追記、#438）で、usecase.ErrCreationIncomplete が
-// port.ErrForbidden / port.ErrNotAuthenticated を包んだまま届く。何も作っていない
-// ので原因どおりに写す。**その 2 つを ErrCreationIncomplete より前に置く。**
-// 並びは TestCreateItems_RejectedFirstWriteCreatesNothing が固定している。
+// port のエラーを自分のものに写し替えて返す）。例外は次の 2 つで、どちらも
+// port.ErrForbidden / port.ErrNotAuthenticated を包んだまま届く。
+//
+//   - 作成の 1 件目を GitHub が断ったとき（ADR 0056 の追記、#438）の
+//     usecase.ErrCreationIncomplete。何も作っていないので原因どおりに写す。
+//     並びは TestCreateItems_RejectedFirstWriteCreatesNothing が固定している。
+//   - usecase.ErrItemLookupFailed。GitHub が断った理由と一緒に届く。並びは
+//     TestResolveUnconfirmedItem_LookupFailures が固定している。
+//
+// **その 2 つ（Forbidden と NotAuthenticated）を、ErrCreationIncomplete と
+// ErrItemLookupFailed より前に置く。**
 var errorMappings = []errorMapping{
 	{usecase.ErrInvalidInput, http.StatusBadRequest, apitypes.ErrorCodeInvalidInput},
 
@@ -55,6 +61,9 @@ var errorMappings = []errorMapping{
 	{usecase.ErrAnnotationNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 	// 別のボードのジョブもここに来る（ADR 0085）。
 	{usecase.ErrJobNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
+	// 確かめ済み・あとの書き込みで解けた・別の注釈のもの（ADR 0126）。画面は
+	// 一覧を取り直せば消えている。
+	{usecase.ErrUnconfirmedItemNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 	{port.ErrNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 
 	// GitHub の拒否。直すのはリポジトリ側の権限か、GitHub の資格情報（ADR 0017）。
@@ -77,6 +86,9 @@ var errorMappings = []errorMapping{
 	{usecase.ErrTargetMismatch, http.StatusConflict, apitypes.ErrorCodeTargetMismatch},
 	{usecase.ErrContentHashMismatch, http.StatusConflict, apitypes.ErrorCodeContentHashMismatch},
 	{usecase.ErrPreviousItemUnknown, http.StatusConflict, apitypes.ErrorCodePreviousItemUnknown},
+	// 指した item をこのボードの記録がすでに指している（ADR 0126）。入力の形は
+	// 正しく、いまの記録と噛み合わない。打ち手は別の item を探すこと。
+	{usecase.ErrItemAlreadyRecorded, http.StatusConflict, apitypes.ErrorCodeItemAlreadyRecorded},
 	// GitHub で直されていた（ADR 0125）。解釈からやり直す話ではなく、差分を見て
 	// 上書きするか選択を外すかを選ぶ話なので、上の 2 つに畳まない。本文には
 	// 直された項目のいまの内容が載る（create.go の failCreate）。
@@ -115,6 +127,11 @@ var errorMappings = []errorMapping{
 	// 設定不足であって、リクエストの誤りではない。
 	{usecase.ErrTargetNotSelected, http.StatusUnprocessableEntity, apitypes.ErrorCodeTargetNotSelected},
 	{usecase.ErrProjectFieldMissing, http.StatusUnprocessableEntity, apitypes.ErrorCodeProjectFieldMissing},
+	// 指した item を結べない（ADR 0126）。**理由ごとに code を分ける。** URL を
+	// 貼り直すのか、GitHub で中身を確かめるのか、打ち手が違う。
+	{usecase.ErrItemNotInProject, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemNotInProject},
+	{usecase.ErrItemLookupTruncated, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemLookupTruncated},
+	{usecase.ErrItemNotDraftIssue, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemNotDraftIssue},
 
 	// 上流の失敗。500 に丸めると、開発者は自分の設定を疑えない。
 	{usecase.ErrLLMUnavailable, http.StatusBadGateway, apitypes.ErrorCodeLlmUnavailable},
@@ -135,6 +152,9 @@ var errorMappings = []errorMapping{
 	{usecase.ErrInterpretationFailed, http.StatusBadGateway, apitypes.ErrorCodeInterpretationFailed},
 	{usecase.ErrDiagramFailed, http.StatusBadGateway, apitypes.ErrorCodeDiagramFailed},
 	{usecase.ErrCreationIncomplete, http.StatusBadGateway, apitypes.ErrorCodeCreationIncomplete},
+	// item を引けなかった（ADR 0126）。GitHub が断った理由を名乗っていれば、
+	// 上の forbidden_project / login_required が先に当たる。
+	{usecase.ErrItemLookupFailed, http.StatusBadGateway, apitypes.ErrorCodeGithubUnavailable},
 	// 書き換える前に GitHub を読めなかった（ADR 0125）。何も書いていないので
 	// creation_incomplete に畳まない。
 	{usecase.ErrDraftUnreadable, http.StatusBadGateway, apitypes.ErrorCodeGithubUnavailable},

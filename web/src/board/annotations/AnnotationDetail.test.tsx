@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { InterpretationResult, SyncItem } from "../../api/types";
 import { AnnotationDetail } from "./AnnotationDetail";
-import type { CreationState } from "./panelShared";
+import type { CreationState, ResolutionState } from "./panelShared";
 
 function props(): ComponentProps<typeof AnnotationDetail> {
   return {
@@ -47,6 +47,7 @@ function props(): ComponentProps<typeof AnnotationDetail> {
       unavailable: null,
     },
     runs: { states: {}, onLoad: vi.fn() },
+    resolution: { states: {}, onResolve: vi.fn() },
     stale: false,
     projectLink: null,
     targetLabel: "acme/web › #1 ロードマップ",
@@ -898,6 +899,65 @@ describe("AnnotationDetail", () => {
       screen.getByText("作成済みの epic の子として作られます。epic は書き換えません。"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/作成済みの epic「/)).toBeNull();
+  });
+
+  // 未確定の書き込みを記録すると、押したボタンが押せなくなり、記録できたら行ごと
+  // 消える。どちらでも焦点が行き場を失うので、面へ戻す（ADR 0126）。
+  describe("未確定の書き込みを記録したあとの焦点", () => {
+    const row: SyncItem = {
+      recordId: 7,
+      itemId: "",
+      kind: "issue",
+      title: "返金導線",
+      body: "",
+      localId: "c1",
+      action: "created",
+      confirmed: false,
+    };
+    function withRow(rows: SyncItem[], status?: "pending" | "done") {
+      const detailProps = props();
+      const annotation = detailProps.annotations[0];
+      if (!annotation) throw new Error("注釈が無い");
+      return {
+        ...detailProps,
+        annotations: [
+          { ...annotation, state: "created" as const, unconfirmedItems: rows },
+        ],
+        resolution: {
+          ...detailProps.resolution,
+          states: (status ? { 7: { status } } : {}) as Record<number, ResolutionState>,
+        },
+      };
+    }
+
+    it("記録中に押したボタンが押せなくなったら、面へ戻す", () => {
+      const { rerender } = render(<AnnotationDetail {...withRow([row])} />);
+      const absent = screen.getByRole("button", { name: /無かった/ });
+      absent.focus();
+
+      const pending = withRow([row], "pending");
+      rerender(<AnnotationDetail {...pending} />);
+
+      expect(absent).toBeDisabled();
+      expect(screen.getByRole("dialog")).toHaveFocus();
+      // 面に焦点があるので、Escape で詳細を閉じられる。
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      expect(pending.onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("記録できて行が消えたら、面へ戻す", () => {
+      const { rerender } = render(<AnnotationDetail {...withRow([row])} />);
+      screen.getByRole("button", { name: /無かった/ }).focus();
+
+      const done = withRow([], "done");
+      rerender(<AnnotationDetail {...done} />);
+
+      expect(screen.queryByRole("button", { name: /無かった/ })).toBeNull();
+      expect(screen.getByRole("dialog")).toHaveFocus();
+      // 面に焦点があるので、Escape で詳細を閉じられる。
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      expect(done.onClose).toHaveBeenCalledTimes(1);
+    });
   });
 
   // ボードの背景（ADR 0093）。押す前に見せるのは背景だけで、結果には何を添えたかを

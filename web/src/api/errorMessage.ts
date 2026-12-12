@@ -106,6 +106,10 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   // 親に選んだ GitHub の epic（ADR 0134）も同じ code で返る。
   previous_item_unknown:
     "更新先か親の epic がこの絵のものではありません。絵解きからやり直してください。",
+  // 確かめた結果で結ぼうとした item（ADR 0126）。**記録は何も変えていない**ことと、
+  // 次にすることまで言う。
+  item_already_recorded:
+    "その item は、このボードの別の記録がすでに指しています。記録は変えていません。別の draft issue の URL を貼ってください。",
   // 解釈からやり直す話ではない（ADR 0125）。差分は項目ごとに出ているので、
   // 何をすればよいかだけを言う。
   edited_on_github:
@@ -142,6 +146,13 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   // **フィールドの名前は書かない。** 名前は設定で変わり、知っているのは起動の
   // 配線だけ（環境変数の名前を書かない ADR 0083 と同じ理由）。名前はサーバーの
   // 本文として「詳細」に出る。
+  // 貼った URL の item を結べない（ADR 0126）。理由ごとに打ち手が違うので分ける。
+  item_not_in_project:
+    "作成先の Project にその item が見つかりません。作成先の Project で開いた draft issue の URL か確かめてください。記録は変えていません。",
+  item_lookup_truncated:
+    "作成先の Project の item が多く、途中までしか探せませんでした。その item が無いとは言えません。記録は変えていません。",
+  item_not_draft_issue:
+    "その item は draft issue ではありません。etoki が作るのは draft issue だけなので結べません。記録は変えていません。",
   project_field_missing: `作成先の Project に、${projectFieldsPhrase(ALL_PROJECT_FIELDS)}が要ります。GitHub 側で作ってから押し直せば、ボードはそのままで続けられます。フィールドの名前は詳細にあります。`,
   // LLM の呼び出しの失敗は打ち手で分ける（ADR 0087）。**どれも「絵解き」と
   // 言い切らない。** 図の生成でも同じ code が返る。

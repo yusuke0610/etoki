@@ -182,6 +182,12 @@ func (r *racingMappings) ListUnconfirmedItemsByBoard(
 	return nil, nil
 }
 
+func (r *racingMappings) ResolveUnconfirmedItem(
+	context.Context, string, string, port.UnconfirmedResolution,
+) error {
+	return nil
+}
+
 func (r *racingMappings) ListRunsByAnnotation(
 	context.Context, string, string, int,
 ) ([]port.SyncRun, error) {
