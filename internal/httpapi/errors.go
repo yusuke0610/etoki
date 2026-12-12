@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -150,7 +151,7 @@ func (h *handlers) respondMapped(c *gin.Context, err error) bool {
 		return false
 	}
 
-	errorJSON(c, m.status, m.code, h.hintFor(m, err))
+	upstreamErrorJSON(c, m.status, m.code, h.hintFor(m, err), err)
 	return true
 }
 
@@ -180,7 +181,51 @@ func (h *handlers) hintFor(m errorMapping, err error) string {
 // **code は引数で受ける。** 任意にすると、足し忘れた経路だけが画面の対応表から
 // 漏れて、静かに既定の文言に落ちる。引数なら忘れるとコンパイルエラーになる。
 func errorJSON(c *gin.Context, status int, code apitypes.ErrorCode, hint string) {
-	c.JSON(status, apitypes.ErrorResponse{Code: code, Error: hint})
+	c.JSON(status, errorResponse(code, hint, nil, time.Time{}))
+}
+
+// upstreamErrorJSON は errorJSON に、上流が名乗った待ち時間を添える（#443、
+// ADR 0130）。失敗そのもの（err）を持っている口が使う。表を引いた失敗と、
+// GitHub の一覧の既定（failCatalog）。
+func upstreamErrorJSON(c *gin.Context, status int, code apitypes.ErrorCode, hint string, err error) {
+	c.JSON(status, errorResponse(code, hint, err, time.Now()))
+}
+
+// errorResponse はエラー本文を組み立てる。err に待ち終わりの時刻が添えられて
+// いれば（port.WithRetryAt）、now から数えた秒数を載せる（ADR 0130）。
+//
+// **code では絞らない。** 上流が名乗った長さなら、どの code に写っても打ち手の
+// 材料になる。**etoki 自身の上限（rate_limited / concurrency_limited）にだけは
+// 載せない**（ADR 0044 の「待つ長さは返さない」）。上流の長さとは相手が違う。
+func errorResponse(code apitypes.ErrorCode, hint string, err error, now time.Time) apitypes.ErrorResponse {
+	out := apitypes.ErrorResponse{Code: code, Error: hint}
+	switch code {
+	case apitypes.ErrorCodeRateLimited, apitypes.ErrorCodeConcurrencyLimited:
+	default:
+		out.RetryAfterSeconds = retryAfterSeconds(err, now)
+	}
+	return out
+}
+
+// retryAfterSeconds は err に添えられた待ち終わりの時刻を、now から数えた秒数に
+// する。添えられていないか、過ぎていれば nil。
+//
+// **時刻を応答の時点で秒数に直す。** 解釈はジョブで走り、失敗は画面が見に来た
+// ときに返る（ADR 0085）。端数は切り上げる。切り捨てると、言った秒数で押し
+// 直してもまだ早い。
+func retryAfterSeconds(err error, now time.Time) *apitypes.RetryAfterSeconds {
+	at, ok := port.RetryAt(err)
+	if !ok {
+		return nil
+	}
+	wait := at.Sub(now)
+	if wait <= 0 {
+		return nil
+	}
+	// wait+time.Second-1 で切り上げると、遠い時刻（Retry-After の大きな秒数や
+	// 遠い日付）で桁があふれて負に回る。正だと確かめたあとなので 1 を引いて割る。
+	secs := int((wait-1)/time.Second + 1)
+	return &secs
 }
 
 // 設定不足（503）の応答。**1 つの code に畳まない。** 設定するものが違うので、
