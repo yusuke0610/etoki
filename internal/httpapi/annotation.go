@@ -53,8 +53,7 @@ func (h *handlers) listAnnotations(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// boardAnnotations は注釈の 3 状態の応答を組み立てる。`/api` と `/mcp` の両方が
-// 通る（boardList と同じ理由）。
+// boardAnnotations は注釈の 3 状態の応答を組み立てる。
 func (h *handlers) boardAnnotations(ctx context.Context, boardID string) (apitypes.BoardAnnotations, error) {
 	states, detached, err := h.annotations.ListStates(ctx, boardID)
 	if err != nil {
@@ -112,8 +111,7 @@ func (h *handlers) listAnnotationRuns(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// annotationRuns は実行の履歴の応答を組み立てる。`/api` と `/mcp` の両方が
-// 通る（boardList と同じ理由）。
+// annotationRuns は実行の履歴の応答を組み立てる。
 func (h *handlers) annotationRuns(
 	ctx context.Context, boardID, annotationID string,
 ) ([]apitypes.SyncRun, error) {

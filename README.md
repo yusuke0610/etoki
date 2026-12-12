@@ -516,41 +516,6 @@ App の認可を取り消してください（次にログインするとき認�
 そのボードから作成したと記録している draft issue の件数を先に出します。何を
 失うかを見せてから選ばせる、という形にしてあります。
 
-### MCP クライアントから読む
-
-etoki を起動しておくと、`/mcp` に MCP（Streamable HTTP）の入口が開きます。
-Claude Code なら次のように登録します。
-
-```sh
-claude mcp add --transport http etoki http://127.0.0.1:8080/mcp
-```
-
-**`make dev` では開発サーバー（:5173）にも向けられます。** Vite が `/mcp` を
-バックエンドへ転送します。
-
-```sh
-claude mcp add --transport http etoki http://127.0.0.1:5173/mcp
-```
-
-公開しているのは読み取りの道具だけです。返す JSON は `/api` と同じ形です。
-
-| 道具                   | 返すもの                                               | 同じ形の API                                           |
-| ---------------------- | ------------------------------------------------------ | ------------------------------------------------------ |
-| `list_boards`          | ボードの一覧と、注釈の 3 状態の件数（`boards` で包む） | `GET /api/boards`                                      |
-| `list_annotations`     | 注釈ごとの 3 状態と、GitHub に作った draft issue       | `GET /api/boards/{id}/annotations`                     |
-| `list_annotation_runs` | 注釈 1 つの実行の履歴（`runs` で包む）                 | `GET /api/boards/{id}/annotations/{annotationId}/runs` |
-
-**解釈と作成はできません。** 作るものを選んで手直しするのは、画面の前にいる
-開発者の役目のままです（[ADR 0071](docs/adr/0071-mcp-read-only-entrance.md)）。
-
-**認証なしの構成では、許可なしで開きます。** 認証なしで動くのはループバックで
-待ち受けるときだけなので（[上](#設定)）、届くのは同じ端末からだけです。
-
-**ログインを要求している構成（GitHub App を設定した構成）では開きません。**
-`/mcp` は 503 を返します。利用者を決める手段が無いまま開くと、ログインせずに
-全ボードが読めるためです。クラウドに載せた etoki は MCP では使わない、と決めて
-います（[ADR 0135](docs/adr/0135-drop-mcp-authorization-server.md)）。
-
 ### 別の基盤に載せ替える
 
 差し替えの継ぎ目は 2 段あります。詳細は

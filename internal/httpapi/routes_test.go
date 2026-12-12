@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bufio"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,21 +24,11 @@ type outsideContract struct {
 	reason  string
 }
 
-// anyMethods は `r.Any` が生やすメソッド（gin の routergroup.go の anyMethods）。
-// gin が増やしたら、増えた分が契約との照合に回って落ちるので気づける。
-var anyMethods = []string{
-	http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch,
-	http.MethodHead, http.MethodOptions, http.MethodDelete, http.MethodConnect,
-	http.MethodTrace,
-}
-
 // routesOutsideContract は、ルーターにあって契約（api/openapi.yaml）に載せない口。
 // **ここに無い口は、両方に無ければならない。**
 //
 // 足すときは理由を書く。理由が書けない口は、契約に載せる側の口。
-var routesOutsideContract = map[string]outsideContract{
-	mcpPath: {anyMethods, "MCP の入口（ADR 0071）。SDK が JSON-RPC で返し、画面の契約ではない"},
-}
+var routesOutsideContract = map[string]outsideContract{}
 
 // ルーターの口と契約のパス・メソッドが一致していること（#273 の H1、#354）。
 //
@@ -79,6 +68,10 @@ func TestRoutes_MatchContract(t *testing.T) {
 	// 除外の表が古くなっていないこと。消した口が表に残ると、同じパスで契約に
 	// 載せるべき口を足したときに黙って素通りする。
 	for path, o := range routesOutsideContract {
+		// 理由の書けない口は契約に載せる側（上の routesOutsideContract）。
+		if strings.TrimSpace(o.reason) == "" {
+			t.Errorf("routesOutsideContract の %s に載せない理由が無い", path)
+		}
 		for _, m := range o.methods {
 			if r := (route{m, path}); !outside[r] {
 				t.Errorf("routesOutsideContract の %s はルーターに無い", r)
