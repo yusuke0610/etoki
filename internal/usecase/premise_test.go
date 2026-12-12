@@ -18,8 +18,8 @@ import (
 
 // --- 背景を書く口（BoardService.SetPremise） ---
 
-// 背景だけを書き、**版は進めない**（ADR 0092）。進めると、そのボードを開いて
-// いる別のメンバーの次の保存が、誰もシーンを触っていないのに 409 になる。
+// 背景だけを書き、**版は進めない**（ADR 0092）。進めると、そのボードを別の
+// タブで開いているぶんの次の保存が、誰もシーンを触っていないのに 409 になる。
 func TestSetPremise_WritesWithoutAdvancingVersion(t *testing.T) {
 	t.Parallel()
 
@@ -432,13 +432,13 @@ func TestCreate_PassesAfterPremiseChanged(t *testing.T) {
 
 // --- ジョブの鍵（合意したケース 4〜7） ---
 
-// newPremiseJobs は記録も持たせたジョブを作る。ボードの持ち主は操作者 "u1"。
+// newPremiseJobs は記録も持たせたジョブを作る。
 func newPremiseJobs(
 	t *testing.T, llm port.LLMClient, m *fakeMappings,
 ) (*usecase.InterpretationJobs, *fakeBoards) {
 	t.Helper()
 
-	boards := &fakeBoards{board: newBoard(interpretScene), owner: "u1"}
+	boards := &fakeBoards{board: newBoard(interpretScene)}
 	svc := usecase.NewInterpretationService(boards, m, llm, newLimiter(), usecase.WithMaxAttempts(1))
 	return usecase.NewInterpretationJobs(svc), boards
 }
@@ -484,7 +484,7 @@ func TestJobs_PremiseIsPartOfTheKey(t *testing.T) {
 			m := &fakeMappings{}
 			jobs, boards := newPremiseJobs(t, llm, m)
 			boards.board.Premise = "最初の背景"
-			ctx := asUser(t.Context(), "u1")
+			ctx := t.Context()
 
 			first, err := jobs.Start(ctx, "board-1", "annot-1", nil)
 			if err != nil {
@@ -518,7 +518,7 @@ func TestJobs_ReadsPremiseAsOfStart(t *testing.T) {
 	llm := newGatedLLM(validLLMOutput)
 	jobs, boards := newPremiseJobs(t, llm, &fakeMappings{})
 	boards.board.Premise = "始めたときの背景"
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, err := jobs.Start(ctx, "board-1", "annot-1", nil)
 	if err != nil {
@@ -527,7 +527,7 @@ func TestJobs_ReadsPremiseAsOfStart(t *testing.T) {
 	<-llm.started
 
 	if err := usecase.NewBoardService(boards, &fakeMappings{}, usecase.NewBoardLocks()).
-		SetPremise(asUser(t.Context(), "u1"), "board-1", "始めたときの背景", "途中で書き換えた背景"); err != nil {
+		SetPremise(t.Context(), "board-1", "始めたときの背景", "途中で書き換えた背景"); err != nil {
 		t.Fatalf("SetPremise() = %v", err)
 	}
 

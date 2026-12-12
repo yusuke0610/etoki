@@ -21,10 +21,10 @@ func file(id, content string) port.BoardFile {
 }
 
 // filesOf はボードの画像を ID → 中身で返す。開くときと同じ口で読む。
-func filesOf(t *testing.T, repo *sqlite.BoardRepository, actor, id string) map[string]string {
+func filesOf(t *testing.T, repo *sqlite.BoardRepository, id string) map[string]string {
 	t.Helper()
 
-	a, files, err := repo.FindWithFiles(t.Context(), actor, id)
+	a, files, err := repo.FindWithFiles(t.Context(), id)
 	if err != nil {
 		t.Fatalf("FindWithFiles: %v", err)
 	}
@@ -46,7 +46,7 @@ func save(
 	t.Helper()
 
 	next := base.Add(time.Minute)
-	held, err := repo.UpdateScene(t.Context(), "", "board-1", w, base, next)
+	held, err := repo.UpdateScene(t.Context(), "board-1", w, base, next)
 	if err != nil {
 		t.Fatalf("UpdateScene: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestBoard_UpdateSceneStoresAddedFiles(t *testing.T) {
 		t.Errorf("held = %v, want %v", held, want)
 	}
 	want := map[string]string{"file-1": f1.Data, "file-2": f2.Data}
-	if got := filesOf(t, repo, "", "board-1"); !maps.Equal(got, want) {
+	if got := filesOf(t, repo, "board-1"); !maps.Equal(got, want) {
 		t.Errorf("files = %v, want %v", got, want)
 	}
 }
@@ -99,7 +99,7 @@ func TestBoard_UpdateSceneKeepsFilesNotResent(t *testing.T) {
 	if want := []string{"file-1"}; !slices.Equal(held, want) {
 		t.Errorf("held = %v, want %v", held, want)
 	}
-	if got := filesOf(t, repo, "", "board-1"); got["file-1"] != f1.Data {
+	if got := filesOf(t, repo, "board-1"); got["file-1"] != f1.Data {
 		t.Errorf("送り直さなかった画像が残っていない: %v", got)
 	}
 }
@@ -125,7 +125,7 @@ func TestBoard_UpdateSceneDeletesUnreferencedFiles(t *testing.T) {
 		t.Errorf("held = %v, want %v", held, want)
 	}
 	want := map[string]string{"file-2": f2.Data}
-	if got := filesOf(t, repo, "", "board-1"); !maps.Equal(got, want) {
+	if got := filesOf(t, repo, "board-1"); !maps.Equal(got, want) {
 		t.Errorf("files = %v, want %v", got, want)
 	}
 }
@@ -172,7 +172,7 @@ func TestBoard_UpdateSceneReplacesFileWithSameID(t *testing.T) {
 	})
 
 	want := map[string]string{"file-1": replaced.Data}
-	if got := filesOf(t, repo, "", "board-1"); !maps.Equal(got, want) {
+	if got := filesOf(t, repo, "board-1"); !maps.Equal(got, want) {
 		t.Errorf("files = %v, want %v", got, want)
 	}
 }
@@ -196,7 +196,7 @@ func TestBoard_UpdateSceneConflictWritesNoFiles(t *testing.T) {
 	})
 
 	// 開いたときの版のまま、別の画像だけを指すシーンを送ってくる。
-	_, err := repo.UpdateScene(t.Context(), "", "board-1", port.SceneWrite{
+	_, err := repo.UpdateScene(t.Context(), "board-1", port.SceneWrite{
 		Scene: `{"elements":["loser"]}`, Added: []port.BoardFile{file("file-2", "LOSE")},
 		Referenced: []string{"file-2"},
 	}, baseTime, baseTime.Add(time.Hour))
@@ -205,20 +205,19 @@ func TestBoard_UpdateSceneConflictWritesNoFiles(t *testing.T) {
 	}
 
 	want := map[string]string{"file-1": winner.Data}
-	if got := filesOf(t, repo, "", "board-1"); !maps.Equal(got, want) {
+	if got := filesOf(t, repo, "board-1"); !maps.Equal(got, want) {
 		t.Errorf("files = %v, want 先に保存した側のまま %v", got, want)
 	}
 }
 
-// 非メンバーの保存は、画像にも触れない。
-func TestBoard_UpdateSceneByNonMemberWritesNoFiles(t *testing.T) {
+// 無いボードへの保存は、画像にも触れない。
+func TestBoard_UpdateSceneOnMissingBoardWritesNoFiles(t *testing.T) {
 	t.Parallel()
 
 	db := newDB(t)
 	repo := sqlite.NewBoardRepository(db)
-	seedOwnedBoard(t, db, "board-a", "user-a")
 
-	_, err := repo.UpdateScene(t.Context(), "user-b", "board-a", port.SceneWrite{
+	_, err := repo.UpdateScene(t.Context(), "no-such-board", port.SceneWrite{
 		Scene: `{"elements":[]}`, Added: []port.BoardFile{file("file-1", "AAAA")},
 		Referenced: []string{"file-1"},
 	}, baseTime, baseTime.Add(time.Hour))
@@ -226,7 +225,7 @@ func TestBoard_UpdateSceneByNonMemberWritesNoFiles(t *testing.T) {
 		t.Fatalf("UpdateScene = %v, want port.ErrNotFound", err)
 	}
 	if n := countRows(t, db, `SELECT COUNT(*) FROM board_files`); n != 0 {
-		t.Errorf("board_files = %d 件, want 0（非メンバーが画像を書けている）", n)
+		t.Errorf("board_files = %d 件, want 0（無いボードに画像を書けている）", n)
 	}
 }
 
@@ -240,7 +239,7 @@ func TestBoard_FilesAreScopedToBoard(t *testing.T) {
 	seedBoard(t, db, "board-2")
 
 	other := file("file-x", "OTHER")
-	if _, err := repo.UpdateScene(t.Context(), "", "board-2", port.SceneWrite{
+	if _, err := repo.UpdateScene(t.Context(), "board-2", port.SceneWrite{
 		Scene: `{"elements":[]}`, Added: []port.BoardFile{other}, Referenced: []string{"file-x"},
 	}, baseTime, baseTime.Add(time.Minute)); err != nil {
 		t.Fatalf("UpdateScene(board-2): %v", err)
@@ -253,11 +252,11 @@ func TestBoard_FilesAreScopedToBoard(t *testing.T) {
 		t.Errorf("board-1 の held = %v, want 空", held)
 	}
 
-	if got := filesOf(t, repo, "", "board-1"); len(got) != 0 {
+	if got := filesOf(t, repo, "board-1"); len(got) != 0 {
 		t.Errorf("board-1 に別のボードの画像が混ざった: %v", got)
 	}
 	want := map[string]string{"file-x": other.Data}
-	if got := filesOf(t, repo, "", "board-2"); !maps.Equal(got, want) {
+	if got := filesOf(t, repo, "board-2"); !maps.Equal(got, want) {
 		t.Errorf("board-2 の画像 = %v, want %v", got, want)
 	}
 
@@ -295,20 +294,18 @@ func TestBoard_FileSizes(t *testing.T) {
 	}
 }
 
-// 非メンバーには画像ごと「無い」。Find と同じく、無いと区別しない。
-func TestBoard_FindWithFilesRequiresMembership(t *testing.T) {
+// 無いボードは画像ごと「無い」。Find と同じく (nil, nil) で返す。
+func TestBoard_FindWithFilesOnMissingBoard(t *testing.T) {
 	t.Parallel()
 
-	db := newDB(t)
-	repo := sqlite.NewBoardRepository(db)
-	seedOwnedBoard(t, db, "board-a", "user-a")
+	repo := sqlite.NewBoardRepository(newDB(t))
 
-	a, files, err := repo.FindWithFiles(t.Context(), "user-b", "board-a")
+	a, files, err := repo.FindWithFiles(t.Context(), "no-such-board")
 	if err != nil {
 		t.Fatalf("FindWithFiles: %v", err)
 	}
 	if a != nil || files != nil {
-		t.Errorf("FindWithFiles(非メンバー) = (%+v, %v), want (nil, nil)", a, files)
+		t.Errorf("FindWithFiles(無いボード) = (%+v, %v), want (nil, nil)", a, files)
 	}
 }
 
@@ -321,11 +318,11 @@ func TestBoard_FindWithFilesWithoutFiles(t *testing.T) {
 	repo := sqlite.NewBoardRepository(db)
 	seedBoard(t, db, "board-1")
 
-	a, files, err := repo.FindWithFiles(t.Context(), "", "board-1")
+	a, files, err := repo.FindWithFiles(t.Context(), "board-1")
 	if err != nil {
 		t.Fatalf("FindWithFiles: %v", err)
 	}
-	if a == nil || a.Board.Scene != `{"elements":[]}` {
+	if a == nil || a.Scene != `{"elements":[]}` {
 		t.Fatalf("FindWithFiles = %+v, want シーンつきのボード", a)
 	}
 	if files == nil || len(files) != 0 {
@@ -346,7 +343,7 @@ func TestBoard_DeleteRemovesFiles(t *testing.T) {
 		Scene: `{"elements":[]}`, Added: []port.BoardFile{file("file-1", "AAAA")},
 		Referenced: []string{"file-1"},
 	})
-	if err := repo.Delete(t.Context(), "", "board-1"); err != nil {
+	if err := repo.Delete(t.Context(), "board-1"); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 

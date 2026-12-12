@@ -41,23 +41,9 @@ const summaryColumns = `b.id, b.name,
 // 途中に入れると、共有している側の受け皿とずれる。
 const boardColumns = summaryColumns + `, b.scene, b.premise`
 
-// memberJoin は操作者がメンバーであるボードだけに絞る結合。
-//
-// 参照系はすべてこれを通す。**ロールを読まなくなったので、結合を書き忘れても
-// SQL は通る**（ADR 0107）。絞り忘れは、他人のボードが見えないことを見る
-// テスト（TestBoards_AreInvisibleToOtherOwners など）が落とす。
-const memberJoin = `FROM boards b
-	JOIN board_members m ON m.board_id = b.id AND m.user_id = ?`
-
-// Create は新しいボードを保存し、owner をそのボードの持ち主のメンバーにする。
-func (r *BoardRepository) Create(ctx context.Context, b port.Board, owner string) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin create board %s: %w", b.ID, err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if _, err := tx.ExecContext(ctx,
+// Create は新しいボードを保存する。
+func (r *BoardRepository) Create(ctx context.Context, b port.Board) error {
+	if _, err := r.db.ExecContext(ctx,
 		`INSERT INTO boards (id, name, scene,
 		                     repository_owner, repository_name, project_id,
 		                     project_number, project_title, project_url,
@@ -70,21 +56,6 @@ func (r *BoardRepository) Create(ctx context.Context, b port.Board, owner string
 	); err != nil {
 		return fmt.Errorf("insert board %s: %w", b.ID, err)
 	}
-
-	// 作った本人を owner にするのは同じトランザクションで行う。分けると、
-	// 誰もメンバーでないボードが残りうる。それは誰にも開けず、消せもしない。
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO board_members (board_id, user_id, role, created_at)
-		 VALUES (?, ?, ?, ?)`,
-		b.ID, owner, ownerRole, formatTime(b.CreatedAt),
-	); err != nil {
-		return fmt.Errorf("insert owner of board %s: %w", b.ID, err)
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit create board %s: %w", b.ID, err)
-	}
-
 	return nil
 }
 
@@ -97,7 +68,7 @@ func (r *BoardRepository) Create(ctx context.Context, b port.Board, owner string
 // 画像も足さず消さない。分けると、照合に負けた保存の画像だけが残ったり、
 // シーンが指す画像が消えたりする。
 func (r *BoardRepository) UpdateScene(
-	ctx context.Context, actor, id string, w port.SceneWrite, base, updatedAt time.Time,
+	ctx context.Context, id string, w port.SceneWrite, base, updatedAt time.Time,
 ) ([]string, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -105,18 +76,15 @@ func (r *BoardRepository) UpdateScene(
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// メンバーであることを WHERE に入れる。ここは Find を通らずに直接 UPDATE
-	// する経路なので、絞り忘れると他人のボードを書き換えられる（ADR 0016）。
-	//
-	// 版の照合も同じ 1 文に置く。先に SELECT して比べる形にすると、比べてから
+	// 版の照合は UPDATE と同じ 1 文に置く。先に SELECT して比べる形にすると、比べてから
 	// 書くまでの隙間に入った保存を上書きする。照合したい相手はその隙間に
 	// 現れるので、隙間を作った時点で守れない。
 	//
 	// **画像はこの文の後に書く。** 照合に通った保存だけが画像に触れる。
 	res, err := tx.ExecContext(ctx,
 		`UPDATE boards SET scene = ?, updated_at = ?
-		 WHERE id = ? AND updated_at = ? AND `+memberExists,
-		w.Scene, formatTime(updatedAt), id, formatTime(base), actor)
+		 WHERE id = ? AND updated_at = ?`,
+		w.Scene, formatTime(updatedAt), id, formatTime(base))
 	if err != nil {
 		return nil, fmt.Errorf("update board %s: %w", id, err)
 	}
@@ -128,7 +96,7 @@ func (r *BoardRepository) UpdateScene(
 	if n == 0 {
 		// 何も書いていないので、ここで閉じてから理由を引き直す。
 		_ = tx.Rollback()
-		return nil, r.updateMissed(ctx, actor, id)
+		return nil, r.updateMissed(ctx, id)
 	}
 
 	for _, f := range w.Added {
@@ -174,12 +142,12 @@ func (r *BoardRepository) UpdateScene(
 
 // updateMissed は照合つきの UPDATE が 0 行だった理由を返す。
 //
-// 0 行の理由は 2 つある。触れないボードなのか、版が古いのか。UPDATE は
-// どちらかを返さないので、触れるかどうかだけを引き直して分ける。この 2 文の
+// 0 行の理由は 2 つある。ボードが無いのか、版が古いのか。UPDATE は
+// どちらかを返さないので、在るかどうかだけを引き直して分ける。この 2 文の
 // 間にボードが消される（Delete、ADR 0042）ことはありうるが、そのときは
-// 「触れなくなった」が正しい答えなので、引き直しの結果をそのまま採ってよい。
-func (r *BoardRepository) updateMissed(ctx context.Context, actor, id string) error {
-	ok, err := r.readable(ctx, actor, id)
+// 「無くなった」が正しい答えなので、引き直しの結果をそのまま採ってよい。
+func (r *BoardRepository) updateMissed(ctx context.Context, id string) error {
+	ok, err := r.exists(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -227,15 +195,13 @@ func fileIDs(ctx context.Context, q queryer, boardID string) ([]string, error) {
 	return ids, nil
 }
 
-// readable は操作者がそのボードを読めるかどうかを返す。
+// exists はそのボードが在るかどうかを返す。
 //
-// 絞りは参照系と同じ結合を通す。ここに条件を書き下すと「メンバーかどうか」の
-// 定義が 2 箇所になる。Find で引き直さないのは、判断に要らないシーンまで
-// 読み出すことになるため。
-func (r *BoardRepository) readable(ctx context.Context, actor, id string) (bool, error) {
+// Find で引き直さないのは、判断に要らないシーンまで読み出すことになるため。
+func (r *BoardRepository) exists(ctx context.Context, id string) (bool, error) {
 	var one int
 	err := r.db.QueryRowContext(ctx,
-		`SELECT 1 `+memberJoin+` WHERE b.id = ?`, actor, id).Scan(&one)
+		`SELECT 1 FROM boards WHERE id = ?`, id).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -247,27 +213,20 @@ func (r *BoardRepository) readable(ctx context.Context, actor, id string) (bool,
 
 // Delete はボードを消す。
 //
-// **メンバーであることを WHERE に入れる。** Find を通らずに直接 DELETE する
-// 経路なので、絞り忘れると他人のボードを消せる（ADR 0016）。
-//
-// board_members / sync_runs / sync_items は外部キーの ON DELETE CASCADE で
+// sync_runs / sync_items / board_files は外部キーの ON DELETE CASCADE で
 // 一緒に消える。**ここで消す順を書かない。** 書くと消える範囲の定義がスキーマと
 // Go の 2 箇所になり、テーブルを足したときに片方だけ古くなる。
-func (r *BoardRepository) Delete(ctx context.Context, actor, id string) error {
-	return r.exec(ctx, "board "+id,
-		`DELETE FROM boards WHERE id = ? AND `+memberExists,
-		id, actor)
+func (r *BoardRepository) Delete(ctx context.Context, id string) error {
+	return r.exec(ctx, "board "+id, `DELETE FROM boards WHERE id = ?`, id)
 }
 
 // UpdateName は名前だけを更新する。
 //
 // **updated_at は SET に書かない。** あれはシーンの版であり保存の照合基準
-// （ADR 0020）。名前を直しただけで進めると、開いている別のメンバーの次の保存が
-// 理由なく 409 になる。
-func (r *BoardRepository) UpdateName(ctx context.Context, actor, id, name string) error {
-	return r.exec(ctx, "board "+id,
-		`UPDATE boards SET name = ? WHERE id = ? AND `+memberExists,
-		name, id, actor)
+// （ADR 0020）。名前を直しただけで進めると、そのボードを別のタブで開いている
+// ぶんの次の保存が理由なく 409 になる。
+func (r *BoardRepository) UpdateName(ctx context.Context, id, name string) error {
+	return r.exec(ctx, "board "+id, `UPDATE boards SET name = ? WHERE id = ?`, name, id)
 }
 
 // UpdateTarget は作成先だけを更新する。
@@ -275,15 +234,15 @@ func (r *BoardRepository) UpdateName(ctx context.Context, actor, id, name string
 // **updated_at は SET に書かない**（UpdateName と同じ、ADR 0092）。版を動かすのは
 // シーンの保存だけ。
 func (r *BoardRepository) UpdateTarget(
-	ctx context.Context, actor, id string, t port.BoardTarget,
+	ctx context.Context, id string, t port.BoardTarget,
 ) error {
 	return r.exec(ctx, "board "+id,
 		`UPDATE boards
 		 SET repository_owner = ?, repository_name = ?, project_id = ?,
 		     project_number = ?, project_title = ?, project_url = ?
-		 WHERE id = ? AND `+memberExists,
+		 WHERE id = ?`,
 		t.RepositoryOwner, t.RepositoryName, t.ProjectID,
-		t.ProjectNumber, t.ProjectTitle, t.ProjectURL, id, actor)
+		t.ProjectNumber, t.ProjectTitle, t.ProjectURL, id)
 }
 
 // UpdateTargetDisplay は作成先の表示用スナップショットだけを更新する。
@@ -292,13 +251,13 @@ func (r *BoardRepository) UpdateTarget(
 // 書けるようになると固定が意味を失う（ADR 0037）。**updated_at も書かない**
 // （ADR 0092）。
 func (r *BoardRepository) UpdateTargetDisplay(
-	ctx context.Context, actor, id string, d port.BoardTargetDisplay,
+	ctx context.Context, id string, d port.BoardTargetDisplay,
 ) error {
 	return r.exec(ctx, "board "+id,
 		`UPDATE boards
 		 SET project_number = ?, project_title = ?, project_url = ?
-		 WHERE id = ? AND `+memberExists,
-		d.ProjectNumber, d.ProjectTitle, d.ProjectURL, id, actor)
+		 WHERE id = ?`,
+		d.ProjectNumber, d.ProjectTitle, d.ProjectURL, id)
 }
 
 // UpdatePremise はボードの背景だけを更新する（ADR 0093）。
@@ -309,12 +268,12 @@ func (r *BoardRepository) UpdateTargetDisplay(
 //
 // **updated_at は SET に書かない**（UpdateName と同じ、ADR 0092）。
 func (r *BoardRepository) UpdatePremise(
-	ctx context.Context, actor, id, base, premise string,
+	ctx context.Context, id, base, premise string,
 ) error {
 	res, err := r.db.ExecContext(ctx,
 		`UPDATE boards SET premise = ?
-		 WHERE id = ? AND premise = ? AND `+memberExists,
-		premise, id, base, actor)
+		 WHERE id = ? AND premise = ?`,
+		premise, id, base)
 	if err != nil {
 		return fmt.Errorf("update premise of board %s: %w", id, err)
 	}
@@ -325,18 +284,10 @@ func (r *BoardRepository) UpdatePremise(
 	}
 	if n == 0 {
 		// 触れないのか、背景が食い違ったのかを分ける（UpdateScene と同じ）。
-		return r.updateMissed(ctx, actor, id)
+		return r.updateMissed(ctx, id)
 	}
 	return nil
 }
-
-// memberExists は更新系で操作者がメンバーであることを確かめる述語。
-//
-// 参照系の結合と対になる。board_id は相関参照で書く。プレースホルダにすると
-// 同じ id を 2 回渡すことになり、片方だけ差し替える書き間違いを許す。
-const memberExists = `EXISTS (
-	SELECT 1 FROM board_members WHERE board_id = boards.id AND user_id = ?
-)`
 
 // exec は 1 行更新を実行し、対象が無ければ ErrNotFound にする。
 //

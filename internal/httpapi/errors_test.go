@@ -164,8 +164,9 @@ func TestErrorMappings(t *testing.T) {
 	}
 }
 
-// 404 だけは本文に err を載せない。非メンバーのボードもここに来るので、本文の
-// 違いから存在を読み取れるようにしない（ADR 0016 / 0017）。
+// 404 だけは本文に err を載せない。決めたときの理由（非メンバーのボードに存在を
+// 読み取らせない、ADR 0016 / 0017）は所有者で絞るのをやめて（ADR 0124）消えたが、
+// 載せて助かるものも無いので揃えたままにしてある（hintFor）。
 func TestHintFor_HidesNotFoundDetail(t *testing.T) {
 	t.Parallel()
 
