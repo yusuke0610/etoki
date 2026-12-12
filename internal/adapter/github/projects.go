@@ -13,6 +13,17 @@ import (
 // fieldsPageSize は一度に取得するカスタムフィールドの数。
 const fieldsPageSize = 100
 
+// itemsPageSize は一度に取得する Project の item の数。GraphQL の上限。
+const itemsPageSize = 100
+
+// maxItemPages は FindProjectItem が辿るページ数の上限。
+//
+// **ここだけクライアント側で探す。** 数値の識別子で item を引く口が GraphQL に
+// 無いので、1 件を探すのに一覧を辿る。辿る量は Project の大きさで決まり、上限が
+// 無いと 1 回押すだけで何百回も問い合わせうる（internal/adapter/github/CLAUDE.md の
+// 「件数上限とは別に、ページ数の上限も置く」）。当たったら「見ていない」と返す。
+const maxItemPages = 100
+
 // CanWriteProject は現在の利用者がその Project に書けるかを返す。
 //
 // **これで作成を弾かない。表示にだけ使う**（ADR 0017）。実際の可否は作成時に
@@ -225,6 +236,59 @@ func (c *Client) draftIssueContent(ctx context.Context, itemID string) (draftCon
 	}, nil
 }
 
+// FindProjectItem は Project の item を数値の識別子で引く（ADR 0126）。
+//
+// **一覧を辿って探す。** GraphQL には ProjectV2Item を数値の識別子で引く口が
+// 無く、node ID は開発者の手元（URL）に無い。見つけたらそこで止め、上限まで
+// 辿っても無ければ Truncated を立てる。
+//
+// 中身が draft issue かどうかは返すだけで、弾かない。在ったことと、etoki が
+// 結んでよい相手かどうかは別の問いで、後者はユースケース層が答える。
+func (c *Client) FindProjectItem(
+	ctx context.Context, projectID string, databaseID int64,
+) (port.ProjectItemLookup, error) {
+	if projectID == "" {
+		return port.ProjectItemLookup{}, errors.New("github: project id is required")
+	}
+	if databaseID <= 0 {
+		return port.ProjectItemLookup{}, fmt.Errorf("github: invalid item database id %d", databaseID)
+	}
+
+	var after *string
+	for range maxItemPages {
+		var resp projectItemsResponse
+		vars := map[string]any{"projectId": projectID, "first": itemsPageSize, "after": after}
+		if err := c.do(ctx, queryProjectItems, vars, &resp); err != nil {
+			return port.ProjectItemLookup{}, err
+		}
+
+		// Project を読めないと node が null で届き、items も空になる。見つからない
+		// のと同じに扱う（port の約束）。
+		for _, n := range resp.Node.Items.Nodes {
+			if parseDatabaseID(n.FullDatabaseID) != databaseID {
+				continue
+			}
+			return port.ProjectItemLookup{Item: &port.ProjectItem{
+				ItemID:     n.ID,
+				DatabaseID: databaseID,
+				DraftIssue: n.Content.Typename == "DraftIssue",
+			}}, nil
+		}
+
+		page := resp.Node.Items.PageInfo
+		next, err := nextCursor("project items", page.HasNextPage, page.EndCursor, after)
+		if err != nil {
+			return port.ProjectItemLookup{}, err
+		}
+		if next == nil {
+			return port.ProjectItemLookup{}, nil
+		}
+		after = next
+	}
+
+	return port.ProjectItemLookup{Truncated: true}, nil
+}
+
 // SetItemFieldValue はアイテムのカスタムフィールドに値を設定する。
 func (c *Client) SetItemFieldValue(ctx context.Context, projectID, itemID string, v port.FieldValue) error {
 	value, err := fieldValue(v)
@@ -399,4 +463,39 @@ type setItemFieldValueResponse struct {
 			ID string `json:"id"`
 		} `json:"projectV2Item"`
 	} `json:"updateProjectV2ItemFieldValue"`
+}
+
+// queryProjectItems は Project の item を 1 ページ取る。
+//
+// 照合に使うのは `fullDatabaseId`（URL の `itemId`、ADR 0057）。中身は
+// `__typename` だけを取り、draft issue かどうかを決める材料にする。
+const queryProjectItems = `query($projectId: ID!, $first: Int!, $after: String) {
+  node(id: $projectId) {
+    ... on ProjectV2 {
+      items(first: $first, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id
+          fullDatabaseId
+          content { __typename }
+        }
+      }
+    }
+  }
+}`
+
+type projectItemsResponse struct {
+	Node struct {
+		Items struct {
+			PageInfo pageInfo `json:"pageInfo"`
+			Nodes    []struct {
+				ID string `json:"id"`
+				// FullDatabaseID は createDraftIssueResponse と同じく生のまま受ける。
+				FullDatabaseID json.RawMessage `json:"fullDatabaseId"`
+				Content        struct {
+					Typename string `json:"__typename"`
+				} `json:"content"`
+			} `json:"nodes"`
+		} `json:"items"`
+	} `json:"node"`
 }

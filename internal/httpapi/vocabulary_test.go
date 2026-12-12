@@ -69,6 +69,11 @@ func TestVocabulary_MatchesContract(t *testing.T) {
 			apiNames: []string{"InterpretationJobStatus", "DiagramJobStatus"},
 		},
 		{
+			// 未確定の書き込みを確かめた結果（ADR 0126）。契約では口の名前に寄せる。
+			name: "Resolution", dir: "internal/usecase",
+			apiNames: []string{"UnconfirmedResolution"},
+		},
+		{
 			name: "RunOutcome", dir: "port",
 			// 記録していなかった頃の run。契約では lastRunOutcome の省略で表す（ADR 0043）。
 			onlyInDomain: map[string]string{"": "不明は省略で表す"},
