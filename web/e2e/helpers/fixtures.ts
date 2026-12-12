@@ -2,6 +2,7 @@ import type {
   AnnotationStatus,
   BoardDetail,
   CreatedRun,
+  CreationConflict,
   DiagramKind,
   DiagramDraft,
   Granularity,
@@ -10,6 +11,7 @@ import type {
   RepositoryList,
   SessionStatus,
   SyncRun,
+  UnavailableReason,
 } from "../../src/api/types";
 import type { ApiMock } from "./api";
 import { summarize } from "./boardData";
@@ -643,6 +645,41 @@ export function matchedInterpretationMock(): ApiMock {
   };
 
   return mock;
+}
+
+/**
+ * `matchedInterpretationMock` の更新先（`PVTI_old`）が、etoki が書いたあとに
+ * GitHub で直されていたときの 409（ADR 0125）。サーバーは何も書かずに止め、
+ * 直された項目の GitHub のいまの内容と版を返す。
+ */
+export function editedOnGitHubConflict(version = "v-github-1"): CreationConflict {
+  return {
+    error: "etoki: draft issue was edited on GitHub: PVTI_old",
+    code: "edited_on_github",
+    editedItems: [
+      {
+        itemId: "PVTI_old",
+        title: "セッションの有効期限",
+        body: "GitHub で足した受け入れ条件",
+        version,
+      },
+    ],
+  };
+}
+
+/**
+ * `matchedInterpretationMock` の更新先（`PVTI_old`）が、GitHub で issue に
+ * 変換されたか消されていたときの 409（#434）。サーバーは何も書かずに止め、
+ * どの更新先がどうなっていたかを返す。
+ */
+export function unavailableConflict(
+  reason: UnavailableReason = "converted",
+): CreationConflict {
+  return {
+    error: "etoki: draft issue to update was converted or deleted on GitHub: PVTI_old",
+    code: "draft_unavailable",
+    unavailableItems: [{ itemId: "PVTI_old", reason }],
+  };
 }
 
 /**

@@ -1,6 +1,7 @@
 package github_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -334,6 +335,120 @@ func TestUpdateDraftIssue_Errors(t *testing.T) {
 		}
 		if _, err := c.UpdateDraftIssue(t.Context(), "PVTI_1", port.DraftIssue{}); err == nil {
 			t.Error("タイトルが空なのにエラーにならない")
+		}
+		if len(*got) != 0 {
+			t.Errorf("入口で弾かずに送信している: %d 回", len(*got))
+		}
+	})
+}
+
+// 書き換える前に GitHub のいまの内容を読む（ADR 0125）。引き当ては更新の
+// 1 往復目と同じクエリで、書き換えない。
+func TestReadDraftIssue(t *testing.T) {
+	t.Parallel()
+
+	c, got := newClient(t,
+		`{"data":{"node":{"fullDatabaseId":"77","content":{"__typename":"DraftIssue","id":"DI_draft1",`+
+			`"title":"GitHub で直した題","body":"受け入れ条件\r\n- 決済できる"}}}}`,
+	)
+
+	draft, err := c.ReadDraftIssue(t.Context(), "PVTI_item1")
+	if err != nil {
+		t.Fatalf("ReadDraftIssue() = %v", err)
+	}
+
+	// 改行は読んだまま返す。揃えるのは比べる側（usecase）の仕事。
+	want := port.DraftIssue{Title: "GitHub で直した題", Body: "受け入れ条件\r\n- 決済できる"}
+	if draft != want {
+		t.Errorf("draft = %+v, want %+v", draft, want)
+	}
+
+	if len(*got) != 1 {
+		t.Fatalf("リクエスト数 = %d, want 1", len(*got))
+	}
+	req := (*got)[0]
+	if req.Variables["itemId"] != "PVTI_item1" {
+		t.Errorf("itemId = %v", req.Variables["itemId"])
+	}
+	if strings.Contains(req.Query, "mutation") {
+		t.Errorf("読むだけのはずが書き換えている:\n%s", req.Query)
+	}
+	if !strings.Contains(req.Query, "... on DraftIssue { id title body }") {
+		t.Errorf("draft issue の title と body を取っていない:\n%s", req.Query)
+	}
+}
+
+func TestReadDraftIssue_Errors(t *testing.T) {
+	t.Parallel()
+
+	// 書き換えられない item は読めたことにしない。読めた item と書ける item を
+	// 揃えておかないと、確かめたのに書けない、が起きる。
+	//
+	// **何であったかで sentinel を分ける**（#434）。ユースケース層が項目ごとに
+	// 「変換された」「消えた」と止めるので、取り違えると違う出口を案内する。
+	tests := map[string]struct {
+		body string
+		want error
+	}{
+		"issue に変換された": {`{"data":{"node":{"content":{"__typename":"Issue"}}}}`, port.ErrDraftConverted},
+		"item が無い":     {`{"data":{"node":null}}`, port.ErrDraftGone},
+		// GitHub は消えた node に NOT_FOUND を添えて返す。読めなかった（502）に
+		// 落とすと、消えたことが届かない。
+		"item が無い（NOT_FOUND つき）": {
+			`{"data":{"node":null},"errors":[{"type":"NOT_FOUND","path":["node"],"message":"Could not resolve to a node with the global id of 'PVTI_item1'"}]}`,
+			port.ErrDraftGone,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			c, got := newClient(t, tt.body)
+			_, err := c.ReadDraftIssue(t.Context(), "PVTI_item1")
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("ReadDraftIssue() = %v, want %v", err, tt.want)
+			}
+			// 更新でも同じ判定を通る。**引き当てで止まり、書き換えに進まない。**
+			_, err = c.UpdateDraftIssue(t.Context(), "PVTI_item1", port.DraftIssue{Title: "t"})
+			if !errors.Is(err, tt.want) {
+				t.Errorf("UpdateDraftIssue() = %v, want %v", err, tt.want)
+			}
+			if len(*got) != 2 {
+				t.Fatalf("リクエスト数 = %d, want 2（読みと更新の引き当てを 1 往復ずつ）", len(*got))
+			}
+			for i, req := range *got {
+				if strings.Contains(req.Query, "mutation") {
+					t.Errorf("%d 往復目で書き換えている:\n%s", i+1, req.Query)
+				}
+			}
+		})
+	}
+
+	// 消えたと言えるのは、data があり、エラーがどれも NOT_FOUND のときだけ。
+	// 権限不足が混ざれば読めなかったのであって、消えたとは限らない。data が丸ごと
+	// null なら、どこまで読めたのかが分からない。
+	notGone := map[string]string{
+		"FORBIDDEN が混ざる": `{"data":{"node":null},"errors":[{"type":"NOT_FOUND","message":"x"},{"type":"FORBIDDEN","message":"y"}]}`,
+		"data が null":    `{"data":null,"errors":[{"type":"NOT_FOUND","message":"x"}]}`,
+	}
+	for name, body := range notGone {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			c, _ := newClient(t, body)
+			_, err := c.ReadDraftIssue(t.Context(), "PVTI_item1")
+			if err == nil || errors.Is(err, port.ErrDraftGone) {
+				t.Fatalf("ReadDraftIssue() = %v, want 消えたとは言わないエラー", err)
+			}
+		})
+	}
+
+	t.Run("入口で弾く", func(t *testing.T) {
+		t.Parallel()
+
+		c, got := newClient(t, `{"data":{}}`)
+		if _, err := c.ReadDraftIssue(t.Context(), ""); err == nil {
+			t.Error("item id が空なのにエラーにならない")
 		}
 		if len(*got) != 0 {
 			t.Errorf("入口で弾かずに送信している: %d 回", len(*got))

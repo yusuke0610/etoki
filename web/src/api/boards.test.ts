@@ -139,3 +139,85 @@ describe("契約どおりの失敗", () => {
     },
   );
 });
+
+describe("GitHub で直されていた 409（ADR 0125）", () => {
+  const item = { itemId: "PVTI_b", title: "題", body: "直した本文", version: "v1" };
+
+  it("直された項目のいまの内容を読む", async () => {
+    respond(
+      409,
+      JSON.stringify({ code: "edited_on_github", error: "edited", editedItems: [item] }),
+      "application/json",
+    );
+    const e = await failureOf();
+    expect(e.code).toBe("edited_on_github");
+    expect(e.editedItems).toEqual([item]);
+  });
+
+  // 1 件でも形が違えば全部捨てる。一部だけ拾うと、差分を見せる項目と止まった
+  // 項目が食い違う。
+  it("形の違う項目が混ざっていれば読まない", async () => {
+    respond(
+      409,
+      JSON.stringify({
+        code: "edited_on_github",
+        error: "edited",
+        editedItems: [item, { itemId: "PVTI_c", title: "題", body: 1, version: "v2" }],
+      }),
+      "application/json",
+    );
+    expect((await failureOf()).editedItems).toEqual([]);
+  });
+
+  it("載っていなければ空", async () => {
+    respond(
+      409,
+      JSON.stringify({ code: "scene_conflict", error: "c" }),
+      "application/json",
+    );
+    expect((await failureOf()).editedItems).toEqual([]);
+    expect((await failureOf()).unavailableItems).toEqual([]);
+  });
+});
+
+describe("draft issue でなくなっていた 409（#434）", () => {
+  const converted = { itemId: "PVTI_a", reason: "converted" };
+  const deleted = { itemId: "PVTI_b", reason: "deleted" };
+
+  it("項目ごとの理由を読み、同じ本文の直された項目も読む", async () => {
+    const edited = { itemId: "PVTI_c", title: "題", body: "直した本文", version: "v1" };
+    respond(
+      409,
+      JSON.stringify({
+        code: "draft_unavailable",
+        error: "unavailable",
+        unavailableItems: [converted, deleted],
+        editedItems: [edited],
+      }),
+      "application/json",
+    );
+    const e = await failureOf();
+    expect(e.code).toBe("draft_unavailable");
+    expect(e.unavailableItems).toEqual([converted, deleted]);
+    expect(e.editedItems).toEqual([edited]);
+  });
+
+  // 理由ごとに出口の案内を変えるので、知らない理由を推測で埋めない。
+  it("知らない理由や形の違う項目が混ざっていれば読まない", async () => {
+    for (const bad of [
+      { itemId: "PVTI_c", reason: "archived" },
+      { itemId: 1, reason: "deleted" },
+    ]) {
+      respond(
+        409,
+        JSON.stringify({
+          code: "draft_unavailable",
+          error: "unavailable",
+          unavailableItems: [converted, bad],
+        }),
+        "application/json",
+      );
+      expect((await failureOf()).unavailableItems).toEqual([]);
+    }
+  });
+});
