@@ -509,7 +509,7 @@ func TestGenerateDiagram_LogsUsageOnFailure(t *testing.T) {
 	}
 }
 
-// ボードが無ければ LLM を呼ばない。非メンバーも同じ（ADR 0016 / 0017）。
+// ボードが無ければ LLM を呼ばない。
 func TestGenerateDiagram_BoardNotFound(t *testing.T) {
 	t.Parallel()
 

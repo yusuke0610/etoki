@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -93,11 +94,17 @@ func (h *handlers) toInterpretationJobResponse(job usecase.InterpretationJob, wi
 }
 
 // jobErrorResponse はジョブの失敗を、失敗した応答の本文と同じ形にする。
+//
+// 待ち時間は見に来た時点から数える（errorResponse）。ジョブが失敗した時点の
+// 長さのままにすると、何度見に来ても同じ秒数を言う（ADR 0130）。
 func (h *handlers) jobErrorResponse(err error) *apitypes.ErrorResponse {
+	now := time.Now()
 	if m, ok := lookupError(err); ok {
-		return &apitypes.ErrorResponse{Code: m.code, Error: h.hintFor(m, err)}
+		out := errorResponse(m.code, h.hintFor(m, err), err, now)
+		return &out
 	}
-	return &apitypes.ErrorResponse{Code: apitypes.ErrorCodeInternal, Error: err.Error()}
+	out := errorResponse(apitypes.ErrorCodeInternal, err.Error(), err, now)
+	return &out
 }
 
 // maxInterpretBody は解釈のリクエストボディを読む上限。

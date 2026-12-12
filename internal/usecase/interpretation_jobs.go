@@ -49,7 +49,7 @@ func NewInterpretationJobs(svc *InterpretationService, opts ...JobsOption) *Inte
 // 認可と入力の検証、枠の確保までは呼び出しの中で行う。404 / 400 / 429 は
 // 始める時点で返り、ジョブにならない（ADR 0044）。
 //
-// **同じ操作者が同じ注釈（保存済みの内容が同じもの）をまだ解釈している最中なら、
+// **同じボードの同じ注釈（保存済みの内容が同じもの）をまだ解釈している最中なら、
 // 新しく始めず、そのジョブを返す。** そのとき images は読まない。別の注釈は枠に
 // 弾かれる（429）。
 func (j *InterpretationJobs) Start(
@@ -99,15 +99,15 @@ func (j *InterpretationJobs) Get(
 	if _, err := j.svc.access(ctx, boardID); err != nil {
 		return InterpretationJob{}, err
 	}
-	return j.table.get(ctx, boardID, jobID)
+	return j.table.get(boardID, jobID)
 }
 
-// List は操作者の、そのボードのジョブを始めた順に返す。結果は含めない。
+// List はそのボードのジョブを始めた順に返す。結果は含めない。
 func (j *InterpretationJobs) List(ctx context.Context, boardID string) ([]InterpretationJob, error) {
 	if _, err := j.svc.access(ctx, boardID); err != nil {
 		return nil, err
 	}
-	return j.table.list(ctx, boardID), nil
+	return j.table.list(boardID), nil
 }
 
 // Discard はジョブを要らないものとして捨てる。走っていれば止める。
@@ -115,7 +115,7 @@ func (j *InterpretationJobs) Discard(ctx context.Context, boardID, jobID string)
 	if _, err := j.svc.access(ctx, boardID); err != nil {
 		return err
 	}
-	return j.table.discard(ctx, boardID, jobID)
+	return j.table.discard(boardID, jobID)
 }
 
 // interpretationInput は、解釈が保存済みシーンから読む入力の要約を返す。

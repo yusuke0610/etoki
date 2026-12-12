@@ -14,9 +14,8 @@ import (
 
 // ErrJobNotFound は対象のジョブが無いことを表す。
 //
-// **他の利用者のジョブも、別のボードのジョブも、これになる。** 区別すると、
-// ジョブ ID を総当たりして他人の実行の存在を確かめられる（ErrBoardNotFound と
-// 同じ理由、ADR 0016 / 0017）。
+// **別のボードのジョブも、これになる。** ジョブはボードに属するので、ほかの
+// ボードの URL から引けても読む理由が無い。
 var ErrJobNotFound = errors.New("etoki: job not found")
 
 // DefaultJobRetention は終わったジョブの結果を持つ長さ（ADR 0085）。解釈と図の
@@ -148,7 +147,7 @@ func randomJobID() string {
 // **状態はメモリだけに持つ。** 再起動すれば消える。依っているのは LLMLimiter /
 // BoardLocks と同じ前提（SQLite のファイルを複数プロセスで共有しない）。
 //
-// **ジョブは操作者とボードで絞る。** 他人のジョブは存在も見せない。
+// **ジョブはボードで絞る。** 利用者では分けない（ADR 0124）。
 type jobTable[In, R any] struct {
 	jobConfig
 
@@ -169,7 +168,6 @@ type jobTable[In, R any] struct {
 
 // jobEntry は jobTable の中の 1 件。外へは Job のコピーで返す。
 type jobEntry[In, R any] struct {
-	actor   string
 	boardID string
 	// key は同じ入力かを見る鍵。**中身まで入れる。** 同じ注釈 ID でも、保存で
 	// 内容が変われば別の入力。
@@ -212,7 +210,7 @@ func newJobTable[In, R any](
 // ここで行う。404 / 400 / 413 / 429 は始める時点で返り、ジョブにならない
 // （ADR 0044 の「枠を取るのは LLM を叩く直前」のまま）。
 //
-// **同じ操作者・同じボード・同じ鍵のジョブが走っていれば、新しく始めずにそれを
+// **同じボード・同じ鍵のジョブが走っていれば、新しく始めずにそれを
 // 返す。** 二度押しや、戻って押し直したときに、同じ入力で LLM を二度叩いて
 // 二度課金しない。違う入力は枠に弾かれる（429）。
 func (t *jobTable[In, R]) start(
@@ -228,26 +226,24 @@ func (t *jobTable[In, R]) start(
 		return Job[In, R]{}, err
 	}
 
-	actor := actorOf(ctx)
 	for _, e := range t.jobs {
-		if e.actor == actor && e.boardID == boardID && e.key == req.key &&
+		if e.boardID == boardID && e.key == req.key &&
 			e.job.Status == JobRunning {
 			return e.job, nil
 		}
 	}
 
-	release, err := t.limits.Acquire(ctx)
+	release, err := t.limits.Acquire()
 	if err != nil {
 		return Job[In, R]{}, err
 	}
 
-	// **リクエストの ctx から切り離す。** 値（操作者）は引き継ぐ。止める手は
+	// **リクエストの ctx から切り離す。** 値は引き継ぐ。止める手は
 	// 取り消しと上限時間だけ。
 	runCtx, cancelTimeout := context.WithTimeout(context.WithoutCancel(ctx), t.timeout)
 	runCtx, cancel := context.WithCancel(runCtx)
 
 	e := &jobEntry[In, R]{
-		actor:   actor,
 		boardID: boardID,
 		key:     req.key,
 		attrs:   req.attrs,
@@ -279,7 +275,7 @@ func (t *jobTable[In, R]) start(
 
 // run は f を呼び、panic を失敗として返す。
 //
-// **リクエストの goroutine ではないので、Gin の Recovery が受けない。** アダプタの
+// **リクエストの goroutine ではないので、HTTP の panic の受け口が受けない。** アダプタの
 // panic が、そのままプロセスごと落とす。落とさず、このジョブの失敗にする。
 func (t *jobTable[In, R]) run(
 	ctx context.Context, e *jobEntry[In, R], f func(context.Context) (R, error),
@@ -334,32 +330,31 @@ func (e *jobEntry[In, R]) with(attrs ...any) []any {
 //
 // 返事が途中で失われたとき、読んだ時点で消えていると結果を二度と取れず、課金した
 // 実行を捨てることになる。要らなくなったことを伝えるのは discard。
-func (t *jobTable[In, R]) get(ctx context.Context, boardID, jobID string) (Job[In, R], error) {
+func (t *jobTable[In, R]) get(boardID, jobID string) (Job[In, R], error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	t.sweep()
 
-	e, ok := t.find(ctx, boardID, jobID)
+	e, ok := t.find(boardID, jobID)
 	if !ok {
 		return Job[In, R]{}, ErrJobNotFound
 	}
 	return e.job, nil
 }
 
-// list は操作者の、そのボードのジョブを始めた順に返す。結果は含めない。
+// list はそのボードのジョブを始めた順に返す。結果は含めない。
 //
 // 結果を取るのは get。一覧で全部の結果を運ぶと、使わないものまで毎回送る。
-func (t *jobTable[In, R]) list(ctx context.Context, boardID string) []Job[In, R] {
+func (t *jobTable[In, R]) list(boardID string) []Job[In, R] {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	t.sweep()
 
-	actor := actorOf(ctx)
 	out := []Job[In, R]{}
 	for _, e := range t.jobs {
-		if e.actor != actor || e.boardID != boardID {
+		if e.boardID != boardID {
 			continue
 		}
 		summary := e.job
@@ -381,11 +376,11 @@ func (t *jobTable[In, R]) list(ctx context.Context, boardID string) []Job[In, R]
 // 結果を捨てるだけ。**どちらも同じ操作にしてある。** 画面が結果を受け取り終えた
 // ときも、利用者が取り消したときも、言いたいことは「このジョブはもう要らない」で
 // 同じ。
-func (t *jobTable[In, R]) discard(ctx context.Context, boardID, jobID string) error {
+func (t *jobTable[In, R]) discard(boardID, jobID string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	e, ok := t.find(ctx, boardID, jobID)
+	e, ok := t.find(boardID, jobID)
 	if !ok {
 		return ErrJobNotFound
 	}
@@ -394,12 +389,12 @@ func (t *jobTable[In, R]) discard(ctx context.Context, boardID, jobID string) er
 	return nil
 }
 
-// find は操作者のそのボードのジョブを引く。鍵を握って呼ぶ。
+// find はそのボードのジョブを引く。鍵を握って呼ぶ。
 func (t *jobTable[In, R]) find(
-	ctx context.Context, boardID, jobID string,
+	boardID, jobID string,
 ) (*jobEntry[In, R], bool) {
 	e, ok := t.jobs[jobID]
-	if !ok || e.actor != actorOf(ctx) || e.boardID != boardID {
+	if !ok || e.boardID != boardID {
 		return nil, false
 	}
 	return e, true

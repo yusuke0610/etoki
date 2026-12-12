@@ -722,6 +722,36 @@ test.describe("解釈と作成", () => {
     await expect(result.getByText("ログイン失敗を数える")).toHaveCount(0);
   });
 
+  // 止まった理由が待つ長さを名乗っていれば、件数のあとに言う（#443、ADR 0130）。
+  // 部分失敗は 201 の本文で届き、失敗の応答の経路（ApiError）を通らない。
+  test("途中で止まった理由が待ち時間を名乗れば、主文で言う", async ({ page }) => {
+    const mock = baseMock();
+    mock.createItems = {
+      status: 201,
+      body: {
+        ...createdRun(),
+        items: createdRun().items.slice(0, 1),
+        incomplete: true,
+        error: "github api: 403: You have exceeded a secondary rate limit",
+        retryAfterSeconds: 90,
+      },
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+
+    const result = detail.locator(".creation-result");
+    await expect(
+      result.getByText(
+        "途中で失敗しました（1 件は作成済み）。2 分ほど待ってから試してください。",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
   // GitHub が受理したあとで応答だけを失うと、作った ID が分からない（ADR 0056、
   // #170）。**「失敗した」とは出さない。** 作られているかもしれないので、もう一度
   // 押させるほうが危ない。
@@ -908,7 +938,7 @@ test.describe("解釈と作成", () => {
     await expect(page.locator(".notifications .notification")).toHaveCount(0);
   });
 
-  // 実行の上限は利用者ごとで、解釈と図の生成が 1 つの枠を共有する（ADR 0044）。
+  // 実行の上限はプロセス全体で、解釈と図の生成が 1 つの枠を共有する（ADR 0044 / 0124）。
   // **429 は「設定が足りない」でも「送った内容が悪い」でもない。** 打ち手が
   // 「時間をおく」なので、そう読める文言を出す。
   test("実行の上限に当たったら、時間をおけばよいと読める文言を出す", async ({ page }) => {

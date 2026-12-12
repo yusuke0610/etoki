@@ -124,24 +124,21 @@ func (s *BoardService) Create(
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	// 作った本人がメンバー（owner）になる。
-	if err := s.boards.Create(ctx, b, actorOf(ctx)); err != nil {
+	if err := s.boards.Create(ctx, b); err != nil {
 		return port.Board{}, err
 	}
 
 	return b, nil
 }
 
-// Find は ID でボードを、操作者がメンバーなら引く。
-//
-// メンバーでなければ ErrBoardNotFound。
-func (s *BoardService) Find(ctx context.Context, id string) (*port.BoardAccess, error) {
+// Find は ID でボードを引く。無ければ ErrBoardNotFound。
+func (s *BoardService) Find(ctx context.Context, id string) (*port.Board, error) {
 	return s.access(ctx, id)
 }
 
 // OpenedBoard は開いたボード。シーンに加えて、貼った画像をすべて持つ。
 type OpenedBoard struct {
-	port.BoardAccess
+	port.Board
 	// Files は貼った画像。シーンと同じ時点のもの（ADR 0074）。
 	Files []port.BoardFile
 	// OverLimit は保存済みのボードが上限を超えていて、このままでは保存し直せ
@@ -165,11 +162,11 @@ func (s *BoardService) Open(ctx context.Context, id string) (OpenedBoard, error)
 	}
 
 	return OpenedBoard{
-		BoardAccess: *a,
-		Files:       files,
+		Board: *a,
+		Files: files,
 		// 引き当てた画像そのもので数える。大きさを別に読み直すと、間に
 		// 入った保存のぶんだけシーンと食い違う。
-		OverLimit: boardExceedsLimit(a.Board.Scene, total),
+		OverLimit: boardExceedsLimit(a.Scene, total),
 	}, nil
 }
 
@@ -178,8 +175,8 @@ func (s *BoardService) Open(ctx context.Context, id string) (OpenedBoard, error)
 //
 // 画像の中身は読まず、大きさだけを引く。**呼ぶ前に access で確かめること。**
 // 改名や作成先の設定の応答にも同じ値を載せるため、Open とは別に置く。
-func (s *BoardService) OverLimit(ctx context.Context, a port.BoardAccess) (bool, error) {
-	sizes, err := s.boards.FileSizes(ctx, a.Board.ID)
+func (s *BoardService) OverLimit(ctx context.Context, a port.Board) (bool, error) {
+	sizes, err := s.boards.FileSizes(ctx, a.ID)
 	if err != nil {
 		return false, err
 	}
@@ -188,13 +185,13 @@ func (s *BoardService) OverLimit(ctx context.Context, a port.BoardAccess) (bool,
 	for _, n := range sizes {
 		total += n
 	}
-	return boardExceedsLimit(a.Board.Scene, total), nil
+	return boardExceedsLimit(a.Scene, total), nil
 }
 
 // Rename はボードの名前を変える。
 //
 // **更新時刻は進めない**（port.BoardRepository.UpdateName）。あれはシーンの版
-// なので、名前を直しただけで進めると、開いている別のメンバーの次の保存が
+// なので、名前を直しただけで進めると、開いている別のタブの次の保存が
 // 理由なく 409 になる。
 func (s *BoardService) Rename(ctx context.Context, id, name string) error {
 	name, err := normalizeBoardName(name)
@@ -206,7 +203,7 @@ func (s *BoardService) Rename(ctx context.Context, id, name string) error {
 		return err
 	}
 
-	return s.boards.UpdateName(ctx, actorOf(ctx), id, name)
+	return s.boards.UpdateName(ctx, id, name)
 }
 
 // emptyScene は Excalidraw が読み込める最小のシーン。

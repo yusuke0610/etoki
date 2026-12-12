@@ -57,10 +57,12 @@ func TestBoardAccess(t *testing.T) {
 	}
 }
 
-func TestBoardAccess_HidesBoardFromNonMembers(t *testing.T) {
+func TestBoardAccess_MissingBoardIsNotFound(t *testing.T) {
 	t.Parallel()
 
-	boards := &fakeBoards{board: newBoard(interpretScene), owner: "someone-else"}
+	missing := newBoard(interpretScene)
+	missing.ID = "another-board"
+	boards := &fakeBoards{board: missing}
 	svc := usecase.NewBoardAccessService(boards, &fakeGitHub{canWrite: true}, nil)
 
 	if _, err := svc.Get(t.Context(), "board-1"); !errors.Is(err, usecase.ErrBoardNotFound) {

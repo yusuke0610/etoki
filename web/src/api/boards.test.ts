@@ -103,6 +103,41 @@ describe("契約どおりの失敗", () => {
     expect(e.code).toBe("scene_too_large");
     expect(e.message).toBe("etoki: board scene is too large");
   });
+
+  // 上流が待つ長さを名乗った失敗（#443、ADR 0130）。画面はこれで「N 秒ほど
+  // 待ってから」と言う。
+  it("retryAfterSeconds があれば待ち時間として読む", async () => {
+    respond(
+      502,
+      JSON.stringify({
+        code: "github_unavailable",
+        error: "rate limited",
+        retryAfterSeconds: 30,
+      }),
+      "application/json",
+    );
+
+    const e = await failureOf();
+
+    expect(e.retryAfterSeconds).toBe(30);
+  });
+
+  // ここで見るのは数かどうかだけ。言える値か（1 以上の整数か）は文にする側が
+  // 見る（errorMessage.test.ts）。
+  it.each(["30", null, { seconds: 30 }])(
+    "retryAfterSeconds が %j なら待ち時間として読まない",
+    async (v) => {
+      respond(
+        502,
+        JSON.stringify({ code: "github_unavailable", error: "x", retryAfterSeconds: v }),
+        "application/json",
+      );
+
+      const e = await failureOf();
+
+      expect(e.retryAfterSeconds).toBeUndefined();
+    },
+  );
 });
 
 describe("GitHub で直されていた 409（ADR 0125）", () => {

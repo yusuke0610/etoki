@@ -1209,7 +1209,7 @@ func TestCreateItems_RejectsBoardWithoutTarget(t *testing.T) {
 	if err := boards.Create(t.Context(), port.Board{
 		ID: "legacy", Name: "移行前のボード", Scene: annotatedScene,
 		CreatedAt: fixedTime, UpdatedAt: fixedTime,
-	}, ""); err != nil {
+	}); err != nil {
 		t.Fatalf("seed legacy board: %v", err)
 	}
 

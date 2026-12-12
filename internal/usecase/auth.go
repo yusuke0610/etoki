@@ -100,8 +100,8 @@ func WithAuthClock(f func() time.Time) AuthServiceOption {
 //
 // **組み立て口が渡すのは 1 人だけ**（#492）。ここで複数を受けるのは、2 人目の
 // ログインを要るテストが残っているため。MCP の許可が利用者ごとに分かれること
-// （ADR 0076）と、ボードを所有者で絞ること（ADR 0016）を見ている。共有
-// （ADR 0017）は外した（ADR 0107）。残りの 2 つを畳むとき（#494・#496）に
+// （ADR 0076）を見ている。共有（ADR 0017）は外し（ADR 0107）、ボードを所有者で
+// 絞ること（ADR 0016）も外した（ADR 0124）。残りの 1 つを畳むとき（#494）に
 // 1 人へ戻す。
 func NewAuthService(
 	provider port.IdentityProvider, sessions port.SessionRepository, allowedSubjects []string,
@@ -277,7 +277,7 @@ func (s *AuthService) Complete(
 	}
 
 	// **照らすのは利用者を作る前。** 断った相手を users に残すと、login で相手を
-	// 引く管理用のコマンド（`etoki claim` など、FindUserByLogin）に現れる。
+	// 引く管理用のコマンド（`etoki grants` など、FindUserByLogin）に現れる。
 	if !s.allows(identity.Provider, identity.Subject) {
 		return LoginResult{}, fmt.Errorf("%w: %s user %q (id %s)",
 			ErrLoginNotAllowed, identity.Provider, identity.Login, identity.Subject)
