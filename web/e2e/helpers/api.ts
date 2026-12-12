@@ -2,6 +2,7 @@ import type { Page, Route } from "@playwright/test";
 
 import type {
   AnnotationStatus,
+  AuthSessionList,
   BoardAccess,
   BoardDeletion,
   BoardDetail,
@@ -181,6 +182,16 @@ export type ApiMock = {
   session: Reply<SessionStatus>;
   /** ログイン開始が返す URL。 */
   login: Reply<LoginResponse>;
+  /**
+   * ログイン中のセッションの一覧（#570）。開いたダイアログだけが引く。
+   *
+   * 無ければキャッチオールの 500 に落とす。ダイアログを開く spec だけが書く。
+   * ほかのセッションのログアウトが通ると、モックも `current` 以外を外す
+   * （サーバーと同じ）。
+   */
+  authSessions?: Reply<AuthSessionList>;
+  /** ほかのセッションのログアウトを失敗させたいときに指定する。 */
+  logoutOthersError?: Reply<never>;
   /** 一覧取得を失敗させたいときに指定する。 */
   boardsError?: Reply<never>;
   /**

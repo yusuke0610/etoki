@@ -186,6 +186,58 @@ func (h *handlers) logout(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// listSessions はログイン中のセッションの一覧を返す（#570）。
+//
+// **ログインは requireAuth が求める**（ルーターで前に置く）。認証を設定して
+// いない構成では張られたセッションが無いので、ログインの開始と同じく 503 で
+// 返す。
+func (h *handlers) listSessions(c *gin.Context) {
+	if h.auth == nil {
+		h.authNotConfigured(c)
+		return
+	}
+
+	token, _ := c.Cookie(sessionCookie)
+	sessions, err := h.auth.Sessions(c.Request.Context(), token)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+
+	out := apitypes.AuthSessionList{Sessions: make([]apitypes.AuthSession, 0, len(sessions))}
+	for _, s := range sessions {
+		out.Sessions = append(out.Sessions, apitypes.AuthSession{
+			CreatedAt: s.CreatedAt,
+			ExpiresAt: s.ExpiresAt,
+			Current:   s.Current,
+		})
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// logoutOtherSessions は、いまのセッションのほかをすべて破棄する（#570）。
+//
+// **いまのセッションの cookie は触らない。** 押した画面はそのまま使い続ける。
+func (h *handlers) logoutOtherSessions(c *gin.Context) {
+	if h.auth == nil {
+		h.authNotConfigured(c)
+		return
+	}
+
+	token, _ := c.Cookie(sessionCookie)
+	deleted, err := h.auth.LogoutOthers(c.Request.Context(), token)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+
+	// 誰かが切った記録を残す。漏れたセッションを切った日を、あとからログで
+	// 確かめられるようにする。
+	h.logger.InfoContext(c.Request.Context(), "logged out other sessions",
+		slog.Int("count", deleted))
+	c.Status(http.StatusNoContent)
+}
+
 // redirectURI は認可から戻ってくる先を組み立てる。
 //
 // 設定があればそれを使う。無ければリクエストの Host から組む。make dev では

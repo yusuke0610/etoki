@@ -124,3 +124,4 @@
 | [0134](0134-point-at-an-existing-epic-as-parent.md)              | GitHub にある epic を書き換えずに親として指せるようにする                    | 採用                               |
 | [0135](0135-drop-mcp-authorization-server.md)                    | MCP の認可サーバーを外し、`/mcp` は認証なしの構成でだけ開く                  | 一部置き換え（0136）               |
 | [0136](0136-drop-mcp-entrance.md)                                | MCP の入口（`/mcp`）ごと外す                                                 | 採用                               |
+| [0138](0138-list-sessions-and-log-out-the-others.md)             | ログイン中のセッションを見せ、ほかをまとめてログアウトさせる                 | 採用                               |

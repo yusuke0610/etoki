@@ -6,19 +6,22 @@ import { initialsOf } from "./initials";
 type Props = {
   user: AuthUser;
   onLogout: () => void;
+  /** 「ログイン中のセッション」を開く（#570）。 */
+  onOpenSessions: () => void;
 };
 
 /**
- * 一覧の上の帯の右に置く、利用者のメニュー（#200）。中身は「ログアウト」。
+ * 一覧の上の帯の右に置く、利用者のメニュー（#200）。中身は「ログイン中の
+ * セッション」と「ログアウト」。
  *
  * **開くまでしまう。** ログアウトは毎回押すものではないので、帯に並べておく
  * 理由が無い。しまっても、誰としてログインしているかはボタンの名前で常に読める。
  *
  * **メニュー（`role="menu"`）ではなく開閉（disclosure）の形にする。** 項目が
- * 1 つしか無く、矢印キーで項目を渡る作りを持つほどではない。開いた中身は
+ * 2 つしか無く、矢印キーで項目を渡る作りを持つほどではない。開いた中身は
  * ふつうのボタンで、Tab で届く。
  */
-export function UserMenu({ user, onLogout }: Props) {
+export function UserMenu({ user, onLogout, onOpenSessions }: Props) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -78,6 +81,15 @@ export function UserMenu({ user, onLogout }: Props) {
         <span className="user-menu-name">{name}</span>
       </button>
       <div id={panelId} className="user-menu-panel" hidden={!open}>
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            onOpenSessions();
+          }}
+        >
+          ログイン中のセッション
+        </button>
         <button type="button" onClick={onLogout}>
           ログアウト
         </button>

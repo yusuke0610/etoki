@@ -178,6 +178,111 @@ func TestDeleteSession_IsIdempotent(t *testing.T) {
 	}
 }
 
+// createSession は期限つきのセッションを 1 本張る。
+func createSession(
+	t *testing.T, repo *sqlite.SessionRepository, hash, userID string, createdAt, expiresAt time.Time,
+) {
+	t.Helper()
+
+	if err := repo.CreateSession(t.Context(), port.Session{
+		TokenHash: hash, UserID: userID, CreatedAt: createdAt, ExpiresAt: expiresAt,
+	}); err != nil {
+		t.Fatalf("CreateSession(%s): %v", hash, err)
+	}
+}
+
+// sessionHashes はセッションのハッシュを並べ替えて返す。ListSessions は並びを
+// 約束しない。
+func sessionHashes(sessions []port.Session) []string {
+	hashes := make([]string, 0, len(sessions))
+	for _, s := range sessions {
+		hashes = append(hashes, s.TokenHash)
+	}
+	sort.Strings(hashes)
+	return hashes
+}
+
+// 一覧は、その利用者の期限内のセッションだけ（#570）。ほかの利用者のものと、
+// 期限切れは出さない。期限の判定は FindSession と同じ（1 秒未満の超過も切れて
+// いる、#274）。
+func TestListSessions_ReturnsTheUsersLiveSessions(t *testing.T) {
+	t.Parallel()
+
+	repo := newSessions(t, newDB(t))
+	me := seedUser(t, repo)
+	other := upsertAs(t, repo, "99", "someone", baseTime)
+
+	now := baseTime.Add(2 * time.Hour)
+	createSession(t, repo, "mine-old", me.ID, baseTime, now.Add(time.Hour))
+	createSession(t, repo, "mine-new", me.ID, baseTime.Add(time.Hour), now.Add(2*time.Hour))
+	// 期限を 1 秒未満だけ過ぎた。文字列の大小で比べるので、桁が揃っていないと
+	// 生きて見える。
+	createSession(t, repo, "mine-expired", me.ID, baseTime, now.Add(-300*time.Millisecond))
+	createSession(t, repo, "theirs", other.ID, baseTime, now.Add(time.Hour))
+
+	got, err := repo.ListSessions(t.Context(), me.ID, now)
+	if err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+
+	if hashes := sessionHashes(got); len(hashes) != 2 ||
+		hashes[0] != "mine-new" || hashes[1] != "mine-old" {
+		t.Fatalf("ListSessions() = %v, want [mine-new mine-old]", hashes)
+	}
+	for _, s := range got {
+		if s.UserID != me.ID {
+			t.Errorf("%s の UserID = %q, want %q", s.TokenHash, s.UserID, me.ID)
+		}
+		if s.TokenHash == "mine-new" {
+			if !s.CreatedAt.Equal(baseTime.Add(time.Hour)) ||
+				!s.ExpiresAt.Equal(now.Add(2*time.Hour)) {
+				t.Errorf("mine-new の時刻 = (%v, %v)", s.CreatedAt, s.ExpiresAt)
+			}
+		}
+	}
+}
+
+// ほかを消すと、残すと言った 1 本のほかは、その利用者のものだけが消える
+// （#570）。ほかの利用者のセッションには触れない。期限切れも消してよい。
+func TestDeleteOtherSessions_KeepsTheCurrentAndOtherUsers(t *testing.T) {
+	t.Parallel()
+
+	repo := newSessions(t, newDB(t))
+	me := seedUser(t, repo)
+	other := upsertAs(t, repo, "99", "someone", baseTime)
+
+	now := baseTime.Add(time.Hour)
+	createSession(t, repo, "current", me.ID, baseTime, now.Add(time.Hour))
+	createSession(t, repo, "laptop", me.ID, baseTime, now.Add(time.Hour))
+	createSession(t, repo, "phone", me.ID, baseTime, now.Add(time.Hour))
+	createSession(t, repo, "theirs", other.ID, baseTime, now.Add(time.Hour))
+
+	deleted, err := repo.DeleteOtherSessions(t.Context(), me.ID, "current")
+	if err != nil {
+		t.Fatalf("DeleteOtherSessions: %v", err)
+	}
+	if deleted != 2 {
+		t.Errorf("消した数 = %d, want 2", deleted)
+	}
+
+	for _, hash := range []string{"laptop", "phone"} {
+		if got, err := repo.FindSession(t.Context(), hash, now); err != nil || got != nil {
+			t.Errorf("%s が残っている: (%+v, %v)", hash, got, err)
+		}
+	}
+	for _, hash := range []string{"current", "theirs"} {
+		if got, err := repo.FindSession(t.Context(), hash, now); err != nil || got == nil {
+			t.Errorf("%s が消えている: (%+v, %v)", hash, got, err)
+		}
+	}
+
+	// 残すものしか無ければ 0 を返し、誤りにしない。
+	if deleted, err := repo.DeleteOtherSessions(t.Context(), me.ID, "current"); err != nil ||
+		deleted != 0 {
+		t.Errorf("2 回目 = (%d, %v), want (0, nil)", deleted, err)
+	}
+}
+
 // state は単回使用。SELECT してから DELETE すると、同じ state で 2 本同時に
 // 来たときに両方通る。
 func TestConsumeState_IsSingleUse(t *testing.T) {

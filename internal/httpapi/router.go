@@ -147,6 +147,11 @@ func NewRouter(deps Deps) *gin.Engine {
 		// etoki で唯一、副作用を持つ GET。守るのは Origin ではなく state。
 		auth.GET("/callback", h.completeLogin)
 		auth.POST("/logout", h.logout)
+		// ログイン中のセッションの一覧と、ほかをまとめて切る口（#570）。
+		// **ログインが要るので requireAuth を口ごとに掛ける。** グループの側は
+		// 未ログインでも叩く口（session / login / callback / logout）のため。
+		auth.GET("/sessions", requireAuth(deps.Auth), h.listSessions)
+		auth.DELETE("/sessions/others", requireAuth(deps.Auth), h.logoutOtherSessions)
 	}
 
 	api := apiRoot.Group("", requireAuth(deps.Auth))

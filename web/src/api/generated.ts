@@ -151,6 +151,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ログイン中のセッションの一覧を返す
+         * @description いまのセッションを持つ利用者の、期限の切れていないセッション（#570）。
+         *     いまのものを先頭に、ほかは新しい順。
+         *
+         *     **出すのは時刻と「いまのものか」だけ。** token のハッシュも内部の ID も
+         *     返さない。1 本ずつ選んで切る口を持たないので、指す値が要らない。端末の
+         *     名前（User-Agent）や IP は記録していない。
+         */
+        get: operations["listAuthSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/sessions/others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * いまのセッションのほかをすべて破棄する
+         * @description なくした端末や共用の端末に残ったセッションを、手元から切る（#570）。
+         *
+         *     **いまのセッションは消さない。** 自分ごと消すと、押した直後に画面が
+         *     未ログインに倒れ、何が起きたのかが読めない。いまのものは
+         *     `POST /api/auth/logout` で消す。
+         *
+         *     消されたセッションで開いていた画面は、次のリクエストで 401 になる。
+         *     保存していない変更は、その画面からは保存できない。
+         */
+        delete: operations["logoutOtherSessions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/boards": {
         parameters: {
             query?: never;
@@ -889,6 +941,25 @@ export interface components {
             authRequired: boolean;
             authenticated: boolean;
             user?: components["schemas"]["AuthUser"];
+        };
+        /** @description ログイン中のセッション 1 本（#570） */
+        AuthSession: {
+            /**
+             * Format: date-time
+             * @description ログインした時刻
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description 期限。過ぎたら使えなくなる。ログインし直すまで延びない
+             */
+            expiresAt: string;
+            /** @description この一覧を引いたセッションそのものか */
+            current: boolean;
+        };
+        /** @description ログイン中のセッションの一覧（#570） */
+        AuthSessionList: {
+            sessions: components["schemas"]["AuthSession"][];
         };
         /**
          * @description ログイン開始のリクエストボディ。**省略できる。**
@@ -2397,6 +2468,52 @@ export interface operations {
             };
             403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    listAuthSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description セッションの一覧。いまのものは必ず含まれる */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthSessionList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["NotConfigured"];
+        };
+    };
+    logoutOtherSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 破棄した。ほかに 1 本も無くても 204 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["NotConfigured"];
         };
     };
     listBoards: {

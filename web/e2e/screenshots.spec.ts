@@ -46,6 +46,7 @@ import {
   mixedFramesMock,
   multiFrameMock,
   repositories,
+  authSessions,
   signedIn,
   unavailableConflict,
   unselectedBoard,
@@ -969,7 +970,8 @@ test.describe("スクリーンショット", () => {
     await shot(page, "90-board-list-warnings");
   });
 
-  // 利用者のメニュー（#200）。中身はログアウトだけ（MCP の接続は ADR 0135 で外した）。
+  // 利用者のメニュー（#200）。中身はログイン中のセッション（#570）とログアウト
+  // （MCP の接続は ADR 0135 で外した）。
   test("利用者のメニューを撮る", async ({ page }) => {
     const mock = baseMock();
     mock.session = { status: 200, body: signedIn() };
@@ -979,6 +981,27 @@ test.describe("スクリーンショット", () => {
     await page.getByRole("button", { name: "Octo Cat" }).click();
     await page.getByRole("button", { name: "ログアウト" }).waitFor();
     await shot(page, "45-user-menu");
+  });
+
+  // ログイン中のセッション（#570）。一覧と、ほかを切る前の確認。
+  test("ログイン中のセッションを撮る", async ({ page }) => {
+    const mock = baseMock();
+    mock.session = { status: 200, body: signedIn() };
+    mock.authSessions = { status: 200, body: authSessions() };
+    await installApi(page, mock);
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Octo Cat" }).click();
+    await page.getByRole("button", { name: "ログイン中のセッション" }).click();
+    const dialog = page.getByRole("dialog", { name: "ログイン中のセッション" });
+    await dialog.getByRole("listitem").nth(2).waitFor();
+    await shot(page, "93-sessions");
+
+    await dialog
+      .getByRole("button", { name: "ほかのセッションをすべてログアウト…" })
+      .click();
+    await dialog.getByRole("button", { name: "ログアウトする" }).waitFor();
+    await shot(page, "94-sessions-confirm");
   });
 
   // 認証を設定した構成の入口。ここを通らないとボードに触れない（ADR 0015）。

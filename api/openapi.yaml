@@ -228,6 +228,60 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/auth/sessions:
+    get:
+      tags: [auth]
+      operationId: listAuthSessions
+      summary: ログイン中のセッションの一覧を返す
+      description: |
+        いまのセッションを持つ利用者の、期限の切れていないセッション（#570）。
+        いまのものを先頭に、ほかは新しい順。
+
+        **出すのは時刻と「いまのものか」だけ。** token のハッシュも内部の ID も
+        返さない。1 本ずつ選んで切る口を持たないので、指す値が要らない。端末の
+        名前（User-Agent）や IP は記録していない。
+      responses:
+        "200":
+          description: セッションの一覧。いまのものは必ず含まれる
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/NotConfigured"
+
+  /api/auth/sessions/others:
+    delete:
+      tags: [auth]
+      operationId: logoutOtherSessions
+      summary: いまのセッションのほかをすべて破棄する
+      description: |
+        なくした端末や共用の端末に残ったセッションを、手元から切る（#570）。
+
+        **いまのセッションは消さない。** 自分ごと消すと、押した直後に画面が
+        未ログインに倒れ、何が起きたのかが読めない。いまのものは
+        `POST /api/auth/logout` で消す。
+
+        消されたセッションで開いていた画面は、次のリクエストで 401 になる。
+        保存していない変更は、その画面からは保存できない。
+      responses:
+        "204":
+          description: 破棄した。ほかに 1 本も無くても 204
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/NotConfigured"
+
   /api/boards:
     get:
       tags: [boards]
@@ -1616,6 +1670,34 @@ components:
           type: boolean
         user:
           $ref: "#/components/schemas/AuthUser"
+
+    AuthSession:
+      type: object
+      description: ログイン中のセッション 1 本（#570）
+      required: [createdAt, expiresAt, current]
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+          description: ログインした時刻
+        expiresAt:
+          type: string
+          format: date-time
+          description: |
+            期限。過ぎたら使えなくなる。ログインし直すまで延びない
+        current:
+          type: boolean
+          description: この一覧を引いたセッションそのものか
+
+    AuthSessionList:
+      type: object
+      description: ログイン中のセッションの一覧（#570）
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuthSession"
 
     LoginRequest:
       type: object

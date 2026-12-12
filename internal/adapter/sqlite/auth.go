@@ -187,6 +187,67 @@ func (r *SessionRepository) DeleteSession(ctx context.Context, tokenHash string)
 	return nil
 }
 
+// ListSessions は利用者の期限内のセッションを返す（#570）。
+//
+// 期限の比べ方は FindSession と同じ（固定幅の文字列の大小、#274）。**並べ
+// ない。** created_at は固定幅で書いていない（formatTime）ので、文字列の大小が
+// 時刻の前後と一致しない。並べるのは時刻に読んだあとの呼び出し側。
+func (r *SessionRepository) ListSessions(
+	ctx context.Context, userID string, now time.Time,
+) ([]port.Session, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT token_hash, user_id, created_at, expires_at
+		 FROM sessions WHERE user_id = ? AND expires_at > ?`,
+		userID, formatFixedTime(now))
+	if err != nil {
+		return nil, fmt.Errorf("list sessions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var sessions []port.Session
+	for rows.Next() {
+		var (
+			s                    port.Session
+			createdAt, expiresAt string
+		)
+		if err := rows.Scan(&s.TokenHash, &s.UserID, &createdAt, &expiresAt); err != nil {
+			return nil, fmt.Errorf("scan session: %w", err)
+		}
+		if s.CreatedAt, err = parseTime(createdAt); err != nil {
+			return nil, err
+		}
+		if s.ExpiresAt, err = parseTime(expiresAt); err != nil {
+			return nil, err
+		}
+		sessions = append(sessions, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list sessions: %w", err)
+	}
+
+	return sessions, nil
+}
+
+// DeleteOtherSessions は利用者のセッションを、keepTokenHash のほかすべて消す
+// （#570）。
+//
+// 1 文で消すので、一覧を引いてから消すあいだに張られたセッションも残らない。
+// 期限切れも区別せずに消す（残しても使えない）。
+func (r *SessionRepository) DeleteOtherSessions(
+	ctx context.Context, userID, keepTokenHash string,
+) (int, error) {
+	result, err := r.db.ExecContext(ctx,
+		`DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?`, userID, keepTokenHash)
+	if err != nil {
+		return 0, fmt.Errorf("delete other sessions: %w", err)
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("count deleted sessions: %w", err)
+	}
+	return int(deleted), nil
+}
+
 // SaveState は発行した state を保存する。
 //
 // CreateSession と同じく、書き込むついでに期限切れを掃除する。ConsumeState

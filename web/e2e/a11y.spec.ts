@@ -35,6 +35,7 @@ import {
   historyRuns,
   interpretation,
   matchedInterpretationMock,
+  authSessions,
   signedIn,
   unavailableConflict,
 } from "./helpers/fixtures";
@@ -856,6 +857,30 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.goto("/");
       await page.getByRole("button", { name: "Octo Cat" }).click();
       await page.getByRole("button", { name: "ログアウト" }).waitFor();
+
+      await expectNoAxeViolations(page);
+    });
+
+    // ログイン中のセッション（#570）。開いた一覧と、切る前の確認。どちらも
+    // メニューの先にあり、開かないと DOM に出ない。
+    test("ログイン中のセッションを開いた状態", async ({ page }) => {
+      const mock = baseMock();
+      mock.session = { status: 200, body: signedIn() };
+      mock.authSessions = { status: 200, body: authSessions() };
+      await installApi(page, mock);
+      await page.goto("/");
+      await page.getByRole("button", { name: "Octo Cat" }).click();
+      await page.getByRole("button", { name: "ログイン中のセッション" }).click();
+      const dialog = page.getByRole("dialog", { name: "ログイン中のセッション" });
+      // 一覧が描かれてから掛ける。読み込み中の文だけを検査して通さない。
+      await expect(dialog.getByRole("listitem")).toHaveCount(3);
+
+      await expectNoAxeViolations(page);
+
+      await dialog
+        .getByRole("button", { name: "ほかのセッションをすべてログアウト…" })
+        .click();
+      await dialog.getByRole("button", { name: "ログアウトする" }).waitFor();
 
       await expectNoAxeViolations(page);
     });
