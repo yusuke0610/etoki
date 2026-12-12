@@ -1,7 +1,6 @@
 package usecase
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -25,7 +24,7 @@ var (
 
 // 実行の上限の既定値。
 const (
-	// DefaultLLMMaxConcurrent は 1 人が同時に走らせられる実行の数。
+	// DefaultLLMMaxConcurrent は同時に走らせられる実行の数。
 	//
 	// **既定で効かせている。** 抑えているのは押し間違いの二度押しで、手で
 	// 押している限り当たらない。当たっても失うものが無いので、設定を足さない
@@ -58,11 +57,11 @@ type LLMLimits struct {
 	RateWindow time.Duration
 }
 
-// LLMLimiter は LLM を叩く実行の上限を、利用者ごとに見る。
+// LLMLimiter は LLM を叩く実行の上限を、プロセス全体で見る。
 //
-// **絞る軸は利用者**（ADR 0044）。ボード単位だとボードを作り足せば素通りし、プロセス全体だと他人の使いすぎで自分が止まる。空文字は
-// 「認証なしの操作者」1 人なので（ADR 0016）、認証を設定していない構成では
-// 結果としてプロセス全体の上限と一致する。
+// **利用者ごとには分けない**（ADR 0124）。etoki は 1 人で使う（ADR 0108）ので、
+// 利用者ごとに数えていたころ（ADR 0044）と数える値は変わらない。ボード単位に
+// しないのは変わらない。ボードを作り足せば素通りする。
 //
 // **LLM を叩く経路を足すなら、1 つを共有する。** どれも同じ鍵で同じモデルを
 // 叩き、同じ請求に乗るので、片方だけ絞ると抜け道が残る。
@@ -80,11 +79,11 @@ type LLMLimiter struct {
 	now func() time.Time
 
 	mu    sync.Mutex
-	users map[string]*llmUserUsage
+	usage llmLimiterUsage
 }
 
-// llmUserUsage は 1 人ぶんの、いまの走行数と窓の中の開始時刻。
-type llmUserUsage struct {
+// llmLimiterUsage はいまの走行数と窓の中の開始時刻。
+type llmLimiterUsage struct {
 	// running はいま走っている実行の数。
 	running int
 	// startedAt は窓の中で始めた実行の時刻。古いものから捨てる。
@@ -127,7 +126,6 @@ func NewLLMLimiter(limits LLMLimits, opts ...LLMLimiterOption) *LLMLimiter {
 	l := &LLMLimiter{
 		limits: limits,
 		now:    time.Now,
-		users:  make(map[string]*llmUserUsage),
 	}
 	for _, opt := range opts {
 		opt(l)
@@ -135,11 +133,10 @@ func NewLLMLimiter(limits LLMLimits, opts ...LLMLimiterOption) *LLMLimiter {
 	return l
 }
 
-// Acquire は操作者の枠を 1 つ取り、返す関数で解放する。
+// Acquire は枠を 1 つ取り、返す関数で解放する。
 //
 // **呼ぶのは LLM を叩く直前**（ADR 0044）。認可と入力の検証をすべて通ったあとに
-// 置く。手前に置くと、404 や 403 で返るリクエストが枠を食い、他人のボード ID を
-// 叩くだけで枠を潰せる。
+// 置く。手前に置くと、404 や 400 で返るリクエストが枠を食う。
 //
 // **上限に当たったら待たずに返す。** 待たせると、ブラウザ側では「止まった」のか
 // 「並んでいる」のかが見えない。断って理由を返すほうが、状態を見せて選ばせる
@@ -147,9 +144,7 @@ func NewLLMLimiter(limits LLMLimits, opts ...LLMLimiterOption) *LLMLimiter {
 //
 // 見る順は同時実行 → 回数。逆にすると、同時実行で断ったリクエストが回数だけ
 // 消費する。**弾いたリクエストはどちらの枠も消費しない。**
-func (l *LLMLimiter) Acquire(ctx context.Context) (func(), error) {
-	actor := actorOf(ctx)
-
+func (l *LLMLimiter) Acquire() (func(), error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -157,14 +152,7 @@ func (l *LLMLimiter) Acquire(ctx context.Context) (func(), error) {
 	// 順序がありえて、startedAt の並びが昇順でなくなる。
 	now := l.now()
 
-	u, ok := l.users[actor]
-	if !ok {
-		u = &llmUserUsage{}
-		// 使い終わっても消さない。増えるのはこのプロセスが解釈を通した人数
-		// までで、参照カウントを持つほうが取りこぼしたときの壊れ方が
-		// 分かりにくい（BoardLocks と同じ判断）。
-		l.users[actor] = u
-	}
+	u := &l.usage
 
 	if u.running >= l.limits.MaxConcurrent {
 		return nil, fmt.Errorf("%w: %d running, limit is %d",

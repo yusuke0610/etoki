@@ -118,7 +118,13 @@ func llmCallError(attempt int, err error) error {
 	}
 	for _, c := range llmCauses {
 		if errors.Is(err, c.port) {
-			return fmt.Errorf("%w (attempt %d): %v", c.usecase, attempt, err) //nolint:errorlint // 入れ子にしないため %v で文言だけ残す
+			wrapped := fmt.Errorf("%w (attempt %d): %v", c.usecase, attempt, err) //nolint:errorlint // 入れ子にしないため %v で文言だけ残す
+			// 文言だけにすると、実装が添えた待ち終わりの時刻も落ちる。付け直す
+			// （#443、ADR 0130）。port の sentinel は辿れないままにする。
+			if at, ok := port.RetryAt(err); ok {
+				return port.WithRetryAt(wrapped, at)
+			}
+			return wrapped
 		}
 	}
 	return fmt.Errorf("%w (attempt %d): %w", ErrLLMUnavailable, attempt, err)
@@ -270,7 +276,8 @@ func failedCallUsage(err error) port.Usage {
 // 名指す属性（ボードと、注釈か図の種類）で、行の先頭に並ぶ。
 //
 // **保存はしない**（ADR 0031）。表を持つと「誰の実績か」を決める必要があり、
-// それは絞り方（ボード単位 / 利用者単位）と揃えて決めるべき問いになる。
+// それは上限の絞り方と揃えて決める問いだった。軸はプロセス全体に決まったが
+// （ADR 0044 / 0124）、上限は窓から出たぶんを捨てるので、表を作る理由にはならない。
 //
 // **金額にしない。** モデルごとの単価は外の世界の値で、抱えると差し替える
 // たびに古くなる。残すのはトークン数と回数まで。

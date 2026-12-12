@@ -552,7 +552,7 @@ func TestListBoards_IncludesTarget(t *testing.T) {
 }
 
 // 改名は名前だけを変える。**版（updatedAt）は動かさない**（ADR 0020）。
-// 動かすと、そのボードを開いている別のメンバーの次の保存が、誰もシーンを
+// 動かすと、そのボードを別のタブで開いているぶんの次の保存が、誰もシーンを
 // 触っていないのに 409 で断られる。
 func TestRenameBoard(t *testing.T) {
 	t.Parallel()

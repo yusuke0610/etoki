@@ -684,7 +684,7 @@ func TestNewPassesLLMCallTimeoutToJobs(t *testing.T) {
 	scene := `{"type":"excalidraw","elements":[
 		{"id":"annot-1","type":"frame","name":"決済まわり","customData":{"etoki":{"granularity":""}}},
 		{"id":"t1","type":"text","text":"返金導線が無い","frameId":"annot-1"}]}`
-	if err := opts.Boards.Create(t.Context(), port.Board{ID: "b1", Name: "設計会", Scene: scene}, ""); err != nil {
+	if err := opts.Boards.Create(t.Context(), port.Board{ID: "b1", Name: "設計会", Scene: scene}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	srv, err := etoki.New(opts)
