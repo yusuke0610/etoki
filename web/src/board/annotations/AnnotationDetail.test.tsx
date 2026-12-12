@@ -800,20 +800,28 @@ describe("AnnotationDetail", () => {
       const absent = screen.getByRole("button", { name: /無かった/ });
       absent.focus();
 
-      rerender(<AnnotationDetail {...withRow([row], "pending")} />);
+      const pending = withRow([row], "pending");
+      rerender(<AnnotationDetail {...pending} />);
 
       expect(absent).toBeDisabled();
       expect(screen.getByRole("dialog")).toHaveFocus();
+      // 面に焦点があるので、Escape で詳細を閉じられる。
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      expect(pending.onClose).toHaveBeenCalledTimes(1);
     });
 
     it("記録できて行が消えたら、面へ戻す", () => {
       const { rerender } = render(<AnnotationDetail {...withRow([row])} />);
       screen.getByRole("button", { name: /無かった/ }).focus();
 
-      rerender(<AnnotationDetail {...withRow([], "done")} />);
+      const done = withRow([], "done");
+      rerender(<AnnotationDetail {...done} />);
 
       expect(screen.queryByRole("button", { name: /無かった/ })).toBeNull();
       expect(screen.getByRole("dialog")).toHaveFocus();
+      // 面に焦点があるので、Escape で詳細を閉じられる。
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      expect(done.onClose).toHaveBeenCalledTimes(1);
     });
   });
 
