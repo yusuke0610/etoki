@@ -83,6 +83,7 @@ export function DraftEditor({
   projectAccess,
   creationUnavailable,
   previous,
+  previousSyncedAt,
   projectLink,
   targetLabel,
   interpret,
@@ -104,6 +105,8 @@ export function DraftEditor({
   creationUnavailable: string | null;
   /** この注釈が GitHub に在らしめているもの。取り残しの算出に使う。 */
   previous: SyncItem[];
+  /** `previous` に畳み込んだ最後の run の時刻。未実行なら undefined。 */
+  previousSyncedAt?: string;
   projectLink: ProjectLink | null;
   /** 作る先の見出し（`acme/web › #1 ロードマップ`）。帯の文に出す。 */
   targetLabel: string | null;
@@ -257,9 +260,16 @@ export function DraftEditor({
   // **この下書きから書いた内容を、畳み込みの控えより先に見る。** 作成のあとの
   // 状態の取り直しだけが失敗すると、畳み込みは書く前のまま残る。控えだけを
   // 見ると、選び直した項目に、直前に書いた内容ではなくその前の内容との差分を出す。
+  //
+  // ただし見るのは、控えが畳み込んだ最後の run より古くないものだけ。別の
+  // 解釈から書いたあとでこの解釈を選び直すと、ここに残る run は控えより古い。
+  // 届いたか分からない書き込み（`confirmed: false`）も、書いた内容とは読まない。
+  const syncedAt = previousSyncedAt ? Date.parse(previousSyncedAt) : NaN;
   const writtenOf = (itemId: string): SyncItem | undefined => {
     for (let i = created.length - 1; i >= 0; i--) {
-      const hit = created[i]?.items.find((it) => it.itemId === itemId);
+      const run = created[i];
+      if (!run || Date.parse(run.createdAt) < syncedAt) continue;
+      const hit = run.items.find((it) => it.itemId === itemId && it.confirmed);
       if (hit) return hit;
     }
     return previous.find((it) => it.itemId === itemId);

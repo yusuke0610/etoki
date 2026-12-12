@@ -403,15 +403,23 @@ func TestReadDraftIssue_Errors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			c, _ := newClient(t, tt.body)
+			c, got := newClient(t, tt.body)
 			_, err := c.ReadDraftIssue(t.Context(), "PVTI_item1")
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("ReadDraftIssue() = %v, want %v", err, tt.want)
 			}
-			// 更新でも同じ判定を通る。
+			// 更新でも同じ判定を通る。**引き当てで止まり、書き換えに進まない。**
 			_, err = c.UpdateDraftIssue(t.Context(), "PVTI_item1", port.DraftIssue{Title: "t"})
 			if !errors.Is(err, tt.want) {
 				t.Errorf("UpdateDraftIssue() = %v, want %v", err, tt.want)
+			}
+			if len(*got) != 2 {
+				t.Fatalf("リクエスト数 = %d, want 2（読みと更新の引き当てを 1 往復ずつ）", len(*got))
+			}
+			for i, req := range *got {
+				if strings.Contains(req.Query, "mutation") {
+					t.Errorf("%d 往復目で書き換えている:\n%s", i+1, req.Query)
+				}
 			}
 		})
 	}
