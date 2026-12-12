@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -72,10 +74,42 @@ var (
 	// どちらも打ち手は同じで、解釈からやり直す。
 	ErrPreviousItemUnknown = errors.New("etoki: previous item does not belong to this annotation")
 
+	// ErrEditedOnGitHub は、書き換える draft issue が前回 etoki が書いたあとに
+	// GitHub で直されていることを表す（ADR 0125）。
+	//
+	// 書き換えは前の内容を丸ごと置き換え、取り消せない。直された内容を見せずに
+	// 上書きすると、開発者は失ったあとで気づく。返すときは
+	// *ChangedOnGitHubError に包み、GitHub のいまの内容を添える。
+	ErrEditedOnGitHub = errors.New("etoki: draft issue was edited on GitHub")
+
+	// ErrDraftUnreadable は、書き換える draft issue のいまの内容を読めなかったことを
+	// 表す（ADR 0125）。
+	//
+	// **読めなければ書かない。** 確かめられなかったものを、確かめたように上書き
+	// しない。issue に変換された・消された item はここではなく
+	// ErrDraftUnavailable に来る。
+	ErrDraftUnreadable = errors.New("etoki: cannot read the draft issue to update")
 	// ErrCreationConflict は、解釈が前回ぶんとして読んだ run のあとに、この注釈の
 	// 作成が記録されたことを表す（ADR 0122）。別のタブや端末、または応答が
 	// 届かなかった作成で記録が増えている。
 	ErrCreationConflict = errors.New("etoki: another creation was recorded after interpretation")
+
+	// ErrDraftUnavailable は、書き換える item が draft issue でなくなっていた
+	// （GitHub で issue に変換された、消された）ことを表す（#434）。
+	//
+	// etoki が書き換えるのは draft issue だけ。変換後の issue には人の作業が
+	// 載っていて、丸ごとの置き換えで失うものが大きい。上書きを選んでも通らない
+	// ので、選択を外すか新しく作るかを開発者が選ぶ。返すときは
+	// *ChangedOnGitHubError に包み、項目ごとにどうなっていたかを添える。
+	ErrDraftUnavailable = errors.New("etoki: draft issue to update was converted or deleted on GitHub")
+
+	// ErrParentUnavailable は、parentItemId で指した epic が draft issue でなく
+	// なっていた（GitHub で issue に変換された、消された）ことを表す（ADR 0134）。
+	//
+	// ErrDraftUnavailable と分ける。あちらは書き換える相手が無くなった話で、
+	// 打ち手は書き換えを外すこと。こちらは親が無くなった話で、打ち手は親を
+	// 選び直すこと。
+	ErrParentUnavailable = errors.New("etoki: parent epic was converted or deleted on GitHub")
 
 	// ErrTargetNotSelected はボードに作成先が設定されていないことを表す。
 	//
@@ -83,6 +117,83 @@ var (
 	// 置き場所が無い。
 	ErrTargetNotSelected = errors.New("etoki: board has no target project")
 )
+
+// EditedItem は GitHub で直されていた draft issue の、いまの内容（ADR 0125）。
+type EditedItem struct {
+	ItemID string
+	Title  string
+	Body   string
+	// Version はこの内容を指す値。上書きを選ぶなら Overwrites に入れて送り返す。
+	Version string
+}
+
+// UnavailableReason は、書き換える item が draft issue でなくなっていた理由（#434）。
+type UnavailableReason string
+
+const (
+	// UnavailableConverted は GitHub で issue に変換されたこと。item は同じ ID で在る。
+	UnavailableConverted UnavailableReason = "converted"
+	// UnavailableDeleted は GitHub で消されたこと。
+	UnavailableDeleted UnavailableReason = "deleted"
+)
+
+// UnavailableItem は draft issue でなくなっていた書き換え先（#434）。
+type UnavailableItem struct {
+	ItemID string
+	Reason UnavailableReason
+}
+
+// ChangedOnGitHubError は、書く前に GitHub を読んで止めたときの項目を添える
+// （ADR 0125、#434）。直されていた項目と、draft issue でなくなっていた項目を
+// **1 回の止まりで全部返す。** 片方ずつ返すと、片方を片付けて押し直したところで
+// もう片方で止まる。
+//
+// 包む sentinel は、draft issue でなくなった項目があれば ErrDraftUnavailable、
+// 無ければ ErrEditedOnGitHub。前者は上書きを選んでも通らないので、そちらの
+// 案内を優先する。
+//
+// **読んだ内容は保存しない。** 画面が差分を見せるためだけに運ぶ。保存すると
+// 逆方向の同期（スコープ外）の入口になる。
+type ChangedOnGitHubError struct {
+	Edited      []EditedItem
+	Unavailable []UnavailableItem
+}
+
+func (e *ChangedOnGitHubError) Error() string {
+	var parts []string
+	if len(e.Unavailable) > 0 {
+		items := make([]string, len(e.Unavailable))
+		for i, it := range e.Unavailable {
+			items[i] = fmt.Sprintf("%s (%s)", it.ItemID, it.Reason)
+		}
+		parts = append(parts, fmt.Sprintf("%v: %s: deselect or create anew",
+			ErrDraftUnavailable, strings.Join(items, ", ")))
+	}
+	if len(e.Edited) > 0 {
+		ids := make([]string, len(e.Edited))
+		for i, it := range e.Edited {
+			ids[i] = it.ItemID
+		}
+		parts = append(parts, fmt.Sprintf("%v: %s: show the diff and choose to overwrite or deselect",
+			ErrEditedOnGitHub, strings.Join(ids, ", ")))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (e *ChangedOnGitHubError) Unwrap() error {
+	if len(e.Unavailable) > 0 {
+		return ErrDraftUnavailable
+	}
+	return ErrEditedOnGitHub
+}
+
+// Overwrites は、GitHub で直されていた項目のうち、開発者が上書きを選んだもの
+// （ADR 0125）。キーは更新先の item ID、値はそのとき見せた内容の
+// EditedItem.Version。
+//
+// **許すのは見せた内容を消すことだけ。** 見せたあとで GitHub がまた直されれば
+// 版が合わず、もう一度止まる。
+type Overwrites map[string]string
 
 // CreationService は解釈結果から draft issue を作り、実行を記録する。
 //
@@ -152,9 +263,13 @@ func NewCreationService(
 //
 // baseRunID は解釈が前回ぶんとして読んだ run。nil は「一度も作っていなかった」。
 // いまの最新の run と食い違えば何も作らずに ErrCreationConflict を返す（ADR 0122）。
+//
+// 書き換える項目が GitHub で直されていたか、draft issue でなくなっていたら、
+// 何も書かずに *ChangedOnGitHubError を返す（ADR 0125、#434）。overwrites で上書きを選んだ項目は、
+// そのとき見せた内容のままなら書き換える。
 func (s *CreationService) Create(
 	ctx context.Context, boardID, annotationID, contentHash string, baseRunID *int64,
-	in domain.Interpretation,
+	in domain.Interpretation, overwrites Overwrites,
 ) (*port.SyncRun, error) {
 	// 作成先を読んでから run を記録するまで、このボードの作成先を動かさせない。
 	// 途中で変えられると、作った先と記録が指す先がずれる（BoardLocks を参照）。
@@ -245,8 +360,27 @@ func (s *CreationService) Create(
 	if err := checkPreviousItems(in, known); err != nil {
 		return nil, err
 	}
+	// 親に指す epic も同じ畳み込みに照らす（ADR 0134）。**GitHub を読む前に
+	// 置く。** 確かめる前に読むと、任意の node ID のタイトルを子の Parent に
+	// 写せる。
+	if err := checkParentItems(in, known); err != nil {
+		return nil, err
+	}
 
 	fields, err := s.resolveFields(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+
+	// 書き換える前に、GitHub で直されていないかを確かめる（ADR 0125）。**書き
+	// 込みのすぐ手前に置く。** 比べてから書くまでの隙間は消せないので、せめて
+	// 短くする。フィールドの確かめ（上）より後なのも同じ理由。
+	if err := s.checkChangedOnGitHub(ctx, in, known, overwrites); err != nil {
+		return nil, err
+	}
+	// 親に指す epic のいまのタイトルを読む（ADR 0134）。書き換えの確かめと
+	// 同じく、書く前に読み終える。読めなければ何も書かない。
+	parentTitles, err := s.readParentTitles(ctx, in)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +394,7 @@ func (s *CreationService) Create(
 		CreatedAt:    s.now(),
 	}
 
-	items, createErr := s.applyItems(ctx, projectID, in, fields, run.CreatedAt)
+	items, createErr := s.applyItems(ctx, projectID, in, fields, parentTitles, run.CreatedAt)
 	run.Items = items
 
 	// GitHub に何も変えていないなら記録するものが無い。手を付けた 1 件は、結果が
@@ -330,6 +464,157 @@ func checkPreviousItems(in domain.Interpretation, known []port.SyncItem) error {
 	return nil
 }
 
+// checkParentItems は parentItemId がその注釈の epic を指しているかを確かめる
+// （ADR 0134）。
+//
+// 外れていれば ErrPreviousItemUnknown。打ち手が同じ（解釈か選び直し）なので
+// 分けない。kind は畳み込みに残る最後の確定した記録のもの。
+func checkParentItems(in domain.Interpretation, known []port.SyncItem) error {
+	epics := make(map[string]struct{}, len(known))
+	for _, it := range known {
+		if it.Kind == port.KindEpic {
+			epics[it.ItemID] = struct{}{}
+		}
+	}
+
+	for _, item := range in.Items {
+		if item.ParentItemID == nil {
+			continue
+		}
+		if _, ok := epics[*item.ParentItemID]; !ok {
+			return fmt.Errorf("%w: parent %s of %q is not an epic of this annotation",
+				ErrPreviousItemUnknown, *item.ParentItemID, item.Title)
+		}
+	}
+
+	return nil
+}
+
+// readParentTitles は parentItemId で指した epic の、GitHub でいまのタイトルを
+// 読む（ADR 0134）。返す表は item ID から タイトルを引く。
+//
+// **控え（sync_items の title）ではなく GitHub を読む。** epic は書き換えない
+// ので、GitHub で直されていればそちらが子の Parent に入るべき値。**同じ親は
+// 1 回だけ読む。** 子ごとに読むと、あいだに直されたとき同じ親の子どうしで
+// Parent が割れる。
+func (s *CreationService) readParentTitles(ctx context.Context, in domain.Interpretation) (map[string]string, error) {
+	titles := make(map[string]string)
+	for _, item := range in.Items {
+		if item.ParentItemID == nil {
+			continue
+		}
+		itemID := *item.ParentItemID
+		if _, done := titles[itemID]; done {
+			continue
+		}
+
+		current, err := s.github.ReadDraftIssue(ctx, itemID)
+		switch {
+		case errors.Is(err, port.ErrDraftConverted), errors.Is(err, port.ErrDraftGone):
+			return nil, fmt.Errorf("%w: %s: %v", ErrParentUnavailable, itemID, err) //nolint:errorlint // 入れ子にしないため %v で文言だけ残す
+		case errors.Is(err, port.ErrForbidden):
+			return nil, fmt.Errorf("etoki: read parent epic %s: %w", itemID, err)
+		case err != nil:
+			return nil, fmt.Errorf("%w: parent %s: %v", ErrDraftUnreadable, itemID, err) //nolint:errorlint // 入れ子にしないため %v で文言だけ残す
+		}
+		titles[itemID] = current.Title
+	}
+	return titles, nil
+}
+
+// checkChangedOnGitHub は、書き換える draft issue が前回 etoki が書いたあとに
+// GitHub で直されていないか、draft issue のまま在るかを確かめる（ADR 0125、#434）。
+//
+// **全件を比べてから返す。** 最初の 1 件で止めると、選び直して押すたびに次の
+// 1 件で止まる。読むのは書き換える項目だけで、新しく作る項目のために GitHub を
+// 読まない。
+//
+// 比べる相手は畳み込みの控え（`sync_items` の title / body、ADR 0023）。読んだ
+// 内容は返すだけで保存しない。
+func (s *CreationService) checkChangedOnGitHub(
+	ctx context.Context, in domain.Interpretation, known []port.SyncItem, overwrites Overwrites,
+) error {
+	written := make(map[string]port.SyncItem, len(known))
+	for _, it := range known {
+		written[it.ItemID] = it
+	}
+
+	var (
+		edited      []EditedItem
+		unavailable []UnavailableItem
+	)
+	for _, item := range in.Items {
+		if item.PreviousItemID == nil {
+			continue
+		}
+		itemID := *item.PreviousItemID
+
+		current, err := s.github.ReadDraftIssue(ctx, itemID)
+		// draft issue でなくなっていた（#434）。読めなかったのとは分ける。どの
+		// 項目を外すか新しく作るかを、項目ごとに選ばせる。
+		if errors.Is(err, port.ErrDraftConverted) {
+			unavailable = append(unavailable, UnavailableItem{ItemID: itemID, Reason: UnavailableConverted})
+			continue
+		}
+		if errors.Is(err, port.ErrDraftGone) {
+			unavailable = append(unavailable, UnavailableItem{ItemID: itemID, Reason: UnavailableDeleted})
+			continue
+		}
+		if errors.Is(err, port.ErrForbidden) {
+			// 作成先に触れない。打ち手は作成先の設定なので、フィールドの確かめと
+			// 同じく port の sentinel のまま返す。
+			return fmt.Errorf("etoki: read draft issue %s: %w", itemID, err)
+		}
+		if err != nil {
+			// 中のエラーは文言だけ残す（%v）。port の sentinel（ErrForbidden など）を
+			// 入れ子にすると、errors.go の表がどちらに写すかを並び順で決めることになる。
+			return fmt.Errorf("%w: %s (%q): %v", ErrDraftUnreadable, itemID, item.Title, err) //nolint:errorlint // 入れ子にしないため %v で文言だけ残す
+		}
+
+		last := written[itemID]
+		if sameDraft(current, port.DraftIssue{Title: last.Title, Body: last.Body}) {
+			continue
+		}
+		version := draftVersion(current)
+		if overwrites[itemID] == version {
+			continue
+		}
+		edited = append(edited, EditedItem{
+			ItemID: itemID, Title: current.Title, Body: current.Body, Version: version,
+		})
+	}
+
+	if len(edited) > 0 || len(unavailable) > 0 {
+		return &ChangedOnGitHubError{Edited: edited, Unavailable: unavailable}
+	}
+	return nil
+}
+
+// sameDraft は GitHub のいまの内容が、前回 etoki が書いた内容と同じかを返す。
+//
+// **揃えるのは改行コードだけ。** GitHub の画面で開いて保存し直すと改行が CRLF に
+// なり、中身は変わっていない。行末の空白や Unicode の正規化は揃えない。人が
+// 足した空白も直した内容で、上書きして消えることに変わりはない。
+func sameDraft(a, b port.DraftIssue) bool {
+	return normalizeNewlines(a.Title) == normalizeNewlines(b.Title) &&
+		normalizeNewlines(a.Body) == normalizeNewlines(b.Body)
+}
+
+func normalizeNewlines(s string) string {
+	return strings.ReplaceAll(s, "\r\n", "\n")
+}
+
+// draftVersion は GitHub のいまの内容を指す値を作る。上書きを選んだときに
+// 送り返させ、見せた内容のままかを確かめる。
+//
+// **読んだまま（改行を揃えずに）作る。** 見せた内容と 1 文字でも違えば、別の
+// 版として扱う。区切りに NUL を挟むのは、title と body の境目をずらした別の
+// 内容が同じ値にならないようにするため。
+func draftVersion(d port.DraftIssue) string {
+	sum := sha256.Sum256([]byte(d.Title + "\x00" + d.Body))
+	return hex.EncodeToString(sum[:])
+}
+
 // applyItems は epic を先に、次に issue を作る（または書き換える）。
 //
 // 順序に意味がある。issue の親フィールドには epic のタイトルを入れるため、
@@ -338,12 +623,14 @@ func checkPreviousItems(in domain.Interpretation, known []port.SyncItem) error {
 // 同じ解釈に入っている子は新しいタイトルを指す。
 func (s *CreationService) applyItems(
 	ctx context.Context, projectID string, in domain.Interpretation,
-	fields projectFields, now time.Time,
+	fields projectFields, existing map[string]string, now time.Time,
 ) ([]port.SyncItem, error) {
 	var created []port.SyncItem
 
-	// localID から epic のタイトルを引くための表。
-	epicTitles := make(map[string]string)
+	// 親のタイトルを引くための表。このリクエストで作る（書き換える）epic は
+	// localID で、GitHub にある epic は item ID で引く（ADR 0134）。**表を分ける。**
+	// 1 つにまとめると、localID と item ID が同じ文字列のときに取り違える。
+	parents := parentTitles{byLocalID: make(map[string]string), byItemID: existing}
 
 	for _, kind := range []domain.ItemKind{domain.KindEpic, domain.KindIssue} {
 		for _, item := range in.Items {
@@ -364,7 +651,7 @@ func (s *CreationService) applyItems(
 			// 中から照合して回収する形は採らない。同じタイトルの item を当てにする
 			// ことになり、確実に 1 件に決まらない。
 			writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), itemWriteTimeout)
-			saved, err := s.applyOne(writeCtx, projectID, item, fields, epicTitles, now)
+			saved, err := s.applyOne(writeCtx, projectID, item, fields, parents, now)
 			cancelWrite()
 			if err != nil {
 				// **手を付けた 1 件は、結果が分からなくても記録する**（ADR 0056）。
@@ -388,13 +675,45 @@ func (s *CreationService) applyItems(
 			}
 
 			if item.Kind == domain.KindEpic {
-				epicTitles[item.LocalID] = item.Title
+				parents.byLocalID[item.LocalID] = item.Title
 			}
 			created = append(created, saved)
 		}
 	}
 
 	return created, nil
+}
+
+// parentTitles は子の Parent に書く epic のタイトルを引く表。
+type parentTitles struct {
+	// byLocalID はこのリクエストで作った（書き換えた）epic。
+	byLocalID map[string]string
+	// byItemID は parentItemId で指した、GitHub にある epic（ADR 0134）。
+	byItemID map[string]string
+}
+
+// of は item の親のタイトルを返す。親が無ければ ok は false で、err も nil。
+func (p parentTitles) of(item domain.InterpretedItem) (title string, ok bool, err error) {
+	switch {
+	case item.ParentLocalID != nil:
+		title, found := p.byLocalID[*item.ParentLocalID]
+		if !found {
+			// 検証を通っていれば起きない。起きたら親子が壊れるので止める。
+			return "", false, fmt.Errorf("parent %q of %q was not created",
+				*item.ParentLocalID, item.Title)
+		}
+		return title, true, nil
+	case item.ParentItemID != nil:
+		title, found := p.byItemID[*item.ParentItemID]
+		if !found {
+			// readParentTitles が読み終えていれば起きない。
+			return "", false, fmt.Errorf("parent %s of %q was not read",
+				*item.ParentItemID, item.Title)
+		}
+		return title, true, nil
+	default:
+		return "", false, nil
+	}
 }
 
 // applyOne は draft issue を 1 件作るか書き換え、種別と親を設定し直す。
@@ -407,7 +726,7 @@ func (s *CreationService) applyOne(
 	projectID string,
 	item domain.InterpretedItem,
 	fields projectFields,
-	epicTitles map[string]string,
+	parents parentTitles,
 	now time.Time,
 ) (port.SyncItem, error) {
 	// GitHub に送ったものをそのまま控える。逆方向同期を実装しない以上、
@@ -455,7 +774,11 @@ func (s *CreationService) applyOne(
 		return saved, fmt.Errorf("set kind on %q: %w", item.Title, err)
 	}
 
-	if item.ParentLocalID == nil {
+	title, hasParent, err := parents.of(item)
+	if err != nil {
+		return saved, err
+	}
+	if !hasParent {
 		// 子だったものが top-level（または epic）に変わったら、GitHub 側に
 		// 残っている Parent 値を消す。放っておくと、親を外したはずの item が
 		// 古い epic にぶら下がったままになる。**新規作成では消さない。**
@@ -472,12 +795,6 @@ func (s *CreationService) applyOne(
 
 	// 親は epic のタイトルで指す。draft issue は native な親子関係を持てない
 	// ため、Text フィールドによる手作りの外部キーになる（ADR 0006）。
-	title, ok := epicTitles[*item.ParentLocalID]
-	if !ok {
-		// 検証を通っていれば起きない。起きたら親子が壊れるので止める。
-		return saved, fmt.Errorf("parent %q of %q was not created",
-			*item.ParentLocalID, item.Title)
-	}
 	if err := s.github.SetItemFieldValue(ctx, projectID, itemID,
 		port.FieldValue{FieldID: fields.parentID, Text: &title}); err != nil {
 		return saved, fmt.Errorf("set parent on %q: %w", item.Title, err)

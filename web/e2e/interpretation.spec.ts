@@ -87,7 +87,7 @@ test.describe("解釈と作成", () => {
     await openBoardWithMock(page, baseMock());
 
     // 中核思想 3。開くだけで GitHub に何かが起きる導線があってはならない。
-    await expect(page.getByRole("button", { name: "GitHub に作成する" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^GitHub (に|で)/ })).toHaveCount(0);
 
     const card = annotationCard(page, "ログイン");
     const detail = annotationDetail(page, "ログイン");
@@ -432,9 +432,7 @@ test.describe("解釈と作成", () => {
         "この絵から作るものは無い、と読みました。描き足したり囲み直したりしてから、絵解き直せます。",
       ),
     ).toBeVisible();
-    await expect(detail.getByRole("button", { name: "GitHub に作成する" })).toHaveCount(
-      0,
-    );
+    await expect(detail.getByRole("button", { name: /^GitHub (に|で)/ })).toHaveCount(0);
     await expect(detail.getByRole("button", { name: "絵解き直す" })).toBeEnabled();
     // 失敗ではない。失敗の見せ方（ErrorNotice）は出さない。
     await expect(detail.locator(".error")).toHaveCount(0);
@@ -724,6 +722,36 @@ test.describe("解釈と作成", () => {
     await expect(result.getByText("ログイン失敗を数える")).toHaveCount(0);
   });
 
+  // 止まった理由が待つ長さを名乗っていれば、件数のあとに言う（#443、ADR 0130）。
+  // 部分失敗は 201 の本文で届き、失敗の応答の経路（ApiError）を通らない。
+  test("途中で止まった理由が待ち時間を名乗れば、主文で言う", async ({ page }) => {
+    const mock = baseMock();
+    mock.createItems = {
+      status: 201,
+      body: {
+        ...createdRun(),
+        items: createdRun().items.slice(0, 1),
+        incomplete: true,
+        error: "github api: 403: You have exceeded a secondary rate limit",
+        retryAfterSeconds: 90,
+      },
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+
+    const result = detail.locator(".creation-result");
+    await expect(
+      result.getByText(
+        "途中で失敗しました（1 件は作成済み）。2 分ほど待ってから試してください。",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
   // GitHub が受理したあとで応答だけを失うと、作った ID が分からない（ADR 0056、
   // #170）。**「失敗した」とは出さない。** 作られているかもしれないので、もう一度
   // 押させるほうが危ない。
@@ -855,19 +883,22 @@ test.describe("解釈と作成", () => {
     await expect(detail.getByLabel("1 件目を作成する")).not.toBeChecked();
     await expect(detail.getByLabel("2 件目を作成する")).toBeChecked();
     await expect(detail.getByLabel("3 件目を作成する")).toBeChecked();
-    // epic が外れたままなら、子は親なしで作られることを先に見せる。
-    await expect(
-      detail.getByText("epic に属さない issue として作られます。"),
-    ).toHaveCount(2);
-
-    await detail.getByLabel("1 件目を作成する").check();
-    await expect(detail.getByText("作成した draft issue を書き換えます。")).toBeVisible();
+    // epic が外れたままなら、子は作った epic を書き換えずにその子として作られる
+    // ことを先に見せる（ADR 0134）。
+    const underCreated = detail.getByText(
+      "作成済みの epic「ログイン基盤」の子として作られます。epic は書き換えません。",
+    );
+    await expect(underCreated).toHaveCount(2);
     await expect(
       detail.getByText("epic に属さない issue として作られます。"),
     ).toHaveCount(0);
 
+    await detail.getByLabel("1 件目を作成する").check();
+    await expect(detail.getByText("作成した draft issue を書き換えます。")).toBeVisible();
+    await expect(underCreated).toHaveCount(0);
+
     mock.createItems = { status: 201, body: createdRun() };
-    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
     await expect(detail.getByText("3 件を作成しました。")).toBeVisible();
     expect(mock.createRequests).toHaveLength(2);
 
@@ -878,6 +909,44 @@ test.describe("解釈と作成", () => {
     expect(byId.get("i1")?.parentLocalId).toBe("e1");
     expect(byId.get("i2")?.previousItemId).toBeUndefined();
     expect(byId.get("i2")?.parentLocalId).toBe("e1");
+  });
+
+  // epic を選び直さずに残りを送ると、epic は送らず、子は作った epic を itemId で
+  // 指す（ADR 0134）。サーバーが GitHub でいまのタイトルを読んで Parent に書く。
+  test("途中で失敗したあと、epic を書き換えずに残りの子を作れる", async ({ page }) => {
+    const mock = baseMock();
+    mock.createItems = {
+      status: 201,
+      body: {
+        ...createdRun(),
+        items: createdRun().items.slice(0, 1),
+        incomplete: true,
+        error: "github: rate limited",
+      },
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await expect(detail.getByText("途中で失敗しました（1 件は作成済み）")).toBeVisible();
+
+    mock.createItems = {
+      status: 201,
+      body: { ...createdRun(), items: createdRun().items.slice(1) },
+    };
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await expect(detail.getByText("2 件を作成しました。")).toBeVisible();
+    expect(mock.createRequests).toHaveLength(2);
+
+    const second = mock.createRequests[1];
+    expect(second?.items.map((it) => it.localId)).toEqual(["i1", "i2"]);
+    for (const it of second?.items ?? []) {
+      expect(it.parentItemId).toBe("PVTI_1");
+      expect(it.parentLocalId).toBeUndefined();
+      expect(it.previousItemId).toBeUndefined();
+    }
   });
 
   test("LLM が未設定なら、その注釈の中だけにエラーを出す", async ({ page }) => {

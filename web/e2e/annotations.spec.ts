@@ -459,6 +459,144 @@ test.describe("実行の履歴", () => {
     ).toBeVisible();
   });
 
+  // 見た結果を記録する（ADR 0126）。**GitHub には何も書かない。** 在った作成は
+  // 「GitHub にある」に入り、ほかは未確定の一覧から外れるだけ。
+  test("見た結果を記録すると、未確定の一覧から外れ、在った作成は GitHub にあるに入る", async ({
+    page,
+  }) => {
+    const mock = withRuns();
+    mock.annotations[BOARD_ID] = annotations().map((a) =>
+      a.id === ANNOTATION_IDS.created
+        ? {
+            ...a,
+            unconfirmedItems: [
+              {
+                itemId: "",
+                kind: "issue" as const,
+                title: "確認できていない作成",
+                body: "",
+                localId: "i9",
+                action: "created" as const,
+                confirmed: false,
+                recordId: 9,
+              },
+              {
+                itemId: "PVTI_x",
+                kind: "issue" as const,
+                title: "確認できていない更新",
+                body: "",
+                localId: "i10",
+                action: "updated" as const,
+                confirmed: false,
+                recordId: 10,
+              },
+            ],
+          }
+        : a,
+    );
+    await openBoardWithMock(page, mock);
+
+    const detail = await openAnnotationDetail(page, "パスワード再設定");
+    const unconfirmed = detail.locator(".unconfirmed-items");
+    // 行ごとの名前は見えない題名を添えたもの。ブラウザは間に空白を挟む。
+    const url = "https://github.com/users/acme/projects/1?itemId=42";
+    await detail
+      .getByLabel("見つけた draft issue の URL（確認できていない作成）")
+      .fill(url);
+
+    // 契約のメソッドとパスで飛ぶこと（`.claude/rules/e2e-mocks.md`）。
+    const sent = page.waitForRequest(
+      (req) =>
+        req.method() === "POST" &&
+        new URL(req.url()).pathname ===
+          `/api/boards/${BOARD_ID}/annotations/${ANNOTATION_IDS.created}/unconfirmed/9/resolution`,
+    );
+    await detail.getByRole("button", { name: "あった （確認できていない作成）" }).click();
+    await sent;
+
+    // 取り直した一覧で、作成は「GitHub にある」に入り、未確定に残るのは更新だけ。
+    await expect(
+      detail.getByRole("button", { name: "GitHub にある 3 件" }),
+    ).toBeVisible();
+    await expect(unconfirmed.getByText("確認できていない作成")).toHaveCount(0);
+    await expect(unconfirmed).toContainText(
+      "1 件は、GitHub に届いたか確認できていません。",
+    );
+
+    await detail
+      .getByRole("button", { name: "届いていなかった （確認できていない更新）" })
+      .click();
+    // 全部外れたら節ごと消え、カードの知らせも消える。
+    await expect(unconfirmed).toHaveCount(0);
+    await expect(annotationCard(page, "パスワード再設定")).not.toContainText(
+      "届いたか分からない書き込み",
+    );
+    // 「GitHub にある」は増えない（無かったものを在ることにしない）。
+    await expect(
+      detail.getByRole("button", { name: "GitHub にある 3 件" }),
+    ).toBeVisible();
+
+    expect(mock.resolutionRequests).toEqual([
+      {
+        annotationId: ANNOTATION_IDS.created,
+        recordId: 9,
+        body: { resolution: "present", itemUrl: url },
+      },
+      {
+        annotationId: ANNOTATION_IDS.created,
+        recordId: 10,
+        body: { resolution: "absent" },
+      },
+    ]);
+  });
+
+  // 断られたら、その行に理由を出して何も外さない。**貼った URL も残す。** 直して
+  // 押し直せるように。
+  test("記録を断られたら、その行に理由を出して一覧から外さない", async ({ page }) => {
+    const mock = withRuns();
+    mock.annotations[BOARD_ID] = annotations().map((a) =>
+      a.id === ANNOTATION_IDS.created
+        ? {
+            ...a,
+            unconfirmedItems: [
+              {
+                itemId: "",
+                kind: "issue" as const,
+                title: "確認できていない作成",
+                body: "",
+                localId: "i9",
+                action: "created" as const,
+                confirmed: false,
+                recordId: 9,
+              },
+            ],
+          }
+        : a,
+    );
+    mock.resolveUnconfirmedError = {
+      status: 422,
+      body: { code: "item_not_in_project", error: "item not in project" },
+    };
+    await openBoardWithMock(page, mock);
+
+    const detail = await openAnnotationDetail(page, "パスワード再設定");
+    const field = detail.getByLabel(
+      "見つけた draft issue の URL（確認できていない作成）",
+    );
+    await field.fill("https://github.com/users/acme/projects/9?itemId=42");
+    await detail.getByRole("button", { name: "あった （確認できていない作成）" }).click();
+
+    const row = detail.locator(".unconfirmed-resolve");
+    await expect(row.getByText("記録できませんでした", { exact: false })).toBeVisible();
+    await expect(field).toHaveValue("https://github.com/users/acme/projects/9?itemId=42");
+    await expect(
+      detail.locator(".unconfirmed-list > li", { hasText: "確認できていない作成" }),
+    ).toHaveCount(1);
+    await expect(
+      detail.getByRole("button", { name: "GitHub にある 2 件" }),
+    ).toBeVisible();
+  });
+
   // 一度も実行していない注釈に履歴の枠を出さない。常に出すと、空の枠が
   // 注釈の数だけ並ぶ。
   test("未実行の注釈には履歴を出さない", async ({ page }) => {

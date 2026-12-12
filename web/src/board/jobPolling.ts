@@ -84,7 +84,11 @@ function outcomeOf<R>(job: PolledJob<R>): JobOutcome<R> | undefined {
       // 契約では成功なら必ず入る。無ければ、ジョブの失敗として見せる。
       return failure("internal", "the job succeeded without a result");
     case "failed":
-      return failure(job.error?.code ?? "internal", job.error?.error ?? "");
+      return failure(
+        job.error?.code ?? "internal",
+        job.error?.error ?? "",
+        job.error?.retryAfterSeconds,
+      );
     default:
       // サーバーのほうが新しく、知らない状態が来た。待ち続けず失敗として見せる。
       return failure("internal", `unknown job status: ${String(job.status)}`);
@@ -98,6 +102,10 @@ function outcomeOf<R>(job: PolledJob<R>): JobOutcome<R> | undefined {
  * どうかを区別しない。ステータスは応答のものではないので、上流の失敗を表す 502 を
  * 置く。読まれる場所は無い。
  */
-function failure<R>(code: string, message: string): JobOutcome<R> {
-  return { kind: "failed", error: new ApiError(502, code, message) };
+function failure<R>(
+  code: string,
+  message: string,
+  retryAfterSeconds?: number,
+): JobOutcome<R> {
+  return { kind: "failed", error: new ApiError(502, code, message, retryAfterSeconds) };
 }

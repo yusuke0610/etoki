@@ -106,7 +106,7 @@ func NewRouter(deps Deps) *gin.Engine {
 	r := gin.New()
 	// 検証はログの後に置く。弾いたリクエストも記録に残す。何を叩かれたかが
 	// 分からないと、弾けていること自体を確かめられない。
-	r.Use(gin.Recovery(), requestLogger(logger),
+	r.Use(recoverPanics(logger), requestLogger(logger),
 		newOriginGuard(deps.AllowedOrigins, deps.SetupHints.AllowedOrigins).handler(logger))
 
 	r.GET("/healthz", handleHealthz)
@@ -202,6 +202,10 @@ func NewRouter(deps Deps) *gin.Engine {
 		api.GET("/boards/:id/interpretation-jobs/:jobId", h.getInterpretationJob)
 		api.DELETE("/boards/:id/interpretation-jobs/:jobId", h.discardInterpretationJob)
 		api.POST("/boards/:id/annotations/:annotationId/items", h.createItems)
+		// 届いたか分からない書き込みを、開発者が GitHub を見て確かめた結果で解く
+		// （ADR 0126）。GitHub は読むだけだが、作成と同じく GitHub を要る口に置く。
+		api.POST("/boards/:id/annotations/:annotationId/unconfirmed/:recordId/resolution",
+			h.resolveUnconfirmedItem)
 
 		// 作成先を選ぶための一覧。ここで選んだ Project をボードに設定する。
 		api.GET("/github/repositories", h.listRepositories)

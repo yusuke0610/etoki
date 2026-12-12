@@ -859,6 +859,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/boards/{id}/annotations/{annotationId}/unconfirmed/{recordId}/resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ボードの ID */
+                id: components["parameters"]["BoardId"];
+                /** @description 注釈にした frame の要素 ID */
+                annotationId: components["parameters"]["AnnotationId"];
+                /** @description 確かめる書き込みの `SyncItem.recordId` */
+                recordId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 届いたか分からない書き込みを、GitHub を見て確かめた結果で解く
+         * @description `unconfirmedItems` に出ている 1 件に、開発者が GitHub を見て確かめた
+         *     結果を書き足す（ADR 0126）。**確かめるのは開発者で、etoki は GitHub の
+         *     状態を推し量らない**（中核思想 3）。
+         *
+         *     - 在った（`present`）: 記録を確定に変え、「GitHub にある」に入る。
+         *       作成なら `itemUrl` に GitHub で開いた item の URL を貼る。etoki は
+         *       `itemId` で作成先の Project を引き、draft issue であることと、この
+         *       ボードの記録がまだ指していないことを確かめてから結ぶ。更新は相手が
+         *       分かっているので `itemUrl` を送らない。
+         *     - 無かった（`absent`）: 結果だけを書き、`unconfirmedItems` から
+         *       外れる。`itemUrl` は送らない。
+         *
+         *     **記録は消さない。** 実行の履歴には残る。**GitHub には何も書かない**
+         *     （item を引くのは読むだけ）。取り消しの口は無い。
+         */
+        post: operations["resolveUnconfirmedItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -975,7 +1015,7 @@ export interface components {
          *     別の code で返る。
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "diagram_failed" | "diagram_chat_too_long" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured";
+        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "item_already_recorded" | "edited_on_github" | "draft_unavailable" | "parent_unavailable" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "item_not_in_project" | "item_lookup_truncated" | "item_not_draft_issue" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "diagram_failed" | "diagram_chat_too_long" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured";
         /** @description 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。 */
         ErrorResponse: {
             code: components["schemas"]["ErrorCode"];
@@ -984,7 +1024,22 @@ export interface components {
              *     GitHub や LLM が返した本文が実際の手掛かりになる経路があるので残す
              */
             error: string;
+            retryAfterSeconds?: components["schemas"]["RetryAfterSeconds"];
         };
+        /**
+         * @description あと何秒待てば通る見込みか（#443、ADR 0130）。**上流（LLM や GitHub）が
+         *     待ち時間を名乗った失敗にだけ載る。** 名乗らなければ載らない。応答を
+         *     返した時点から数えた秒数で、端数は切り上げる。
+         *
+         *     code では絞らない。`llm_overloaded`・`github_unavailable`・
+         *     `creation_incomplete` のどれにも載りうる。**etoki 自身の上限
+         *     （`rate_limited` / `concurrency_limited`）には載せない**（ADR 0044）。
+         *
+         *     判断の材料であって、画面はこれで押し直しを止めたり自動で押し直したり
+         *     しない（中核思想 3）。記録（run の履歴）には残さない。待つ長さは返した
+         *     その時点でしか意味が無い
+         */
+        RetryAfterSeconds: number;
         /**
          * @description 注釈の 3 状態。保存済みシーンの content_hash と最新 run のそれを
          *     突き合わせて決まる。
@@ -1471,12 +1526,41 @@ export interface components {
          */
         SyncAction: "created" | "updated";
         /**
+         * @description 開発者が GitHub を見て確かめた結果（ADR 0126）。作成なら draft issue が
+         *     在ったか、更新なら書き換えが届いていたか。
+         *
+         *     **真偽値にしない。** 送り忘れが「無かった」に化けると、在る draft issue の
+         *     記録が畳み込みから外れたまま戻せない。
+         * @enum {string}
+         */
+        UnconfirmedResolution: "present" | "absent";
+        /** @description 開発者が GitHub を見て確かめた結果（ADR 0126） */
+        UnconfirmedResolutionRequest: {
+            resolution: components["schemas"]["UnconfirmedResolution"];
+            /**
+             * @description 在った作成（`present`）のときだけ送る。GitHub で item を開いたときの
+             *     URL で、`itemId` に item の数値の識別子が載っているもの。**更新と、
+             *     無かったときに送ると 400。**
+             */
+            itemUrl?: string;
+        };
+        /**
          * @description 1 回の実行がその draft issue に対して行った書き込み 1 件。
          *
          *     **「作成済みの 1 件」ではない。** `confirmed` が false なら、GitHub に
          *     届いたかどうかを etoki は知らない（ADR 0056）。
          */
         SyncItem: {
+            /**
+             * Format: int64
+             * @description etoki の記録の中でこの 1 件を指す ID。**省略と 0 は「指せない」。**
+             *
+             *     届いたか分からない書き込み（`confirmed` が false）を、開発者が
+             *     確かめた結果で解く口（`resolveUnconfirmedItem`）がこれで指す
+             *     （ADR 0126）。作成の行は item ID を持たないので、ほかに指す手掛かりが
+             *     無い
+             */
+            recordId?: number;
             /**
              * @description GitHub Projects v2 の item ID。
              *
@@ -1693,6 +1777,20 @@ export interface components {
             body: string;
             parentLocalId?: string;
             /**
+             * @description 親に指す、GitHub にある epic の itemId（ADR 0134）。作成のリクエストで
+             *     だけ意味を持ち、解釈のレスポンスには入らない（LLM には出させない）。
+             *     `parentLocalId` と同時には持てず、epic には付けられない。
+             *
+             *     **指せるのはその注釈の畳み込み（「GitHub にある」）の epic だけ。**
+             *     サーバーが確かめ、外れていれば `previous_item_unknown` の 409。
+             *     epic は書き換えず、書く前に GitHub でいまのタイトルを読んで子の
+             *     `Parent` に書く。同じリクエストで書き換える epic は
+             *     `parentLocalId` で指す。
+             *
+             *     **親にしないなら省略する。空文字は 400 で弾く**（省略と取り違えない）
+             */
+            parentItemId?: string;
+            /**
              * @description 書き換える対象の itemId（ADR 0026）。新しく作るなら省略する。
              *
              *     解釈のレスポンスでは LLM が対応づけた候補が入る。作成のリクエストでは
@@ -1701,6 +1799,59 @@ export interface components {
              *     書いて無関係な draft issue を書き換えられる
              */
             previousItemId?: string;
+            /**
+             * @description GitHub で直されていた draft issue を上書きしてよい、という開発者の
+             *     選択（ADR 0125）。作成のリクエストでだけ意味を持ち、値は
+             *     `edited_on_github` の 409 が返した `EditedDraftIssue.version`。
+             *
+             *     **上書きを許すのは、そのとき見せた内容に対してだけ。** 見せたあとで
+             *     GitHub がまた直されていれば、版が合わずにもう一度止まる。
+             *     `previousItemId` が無い項目では無視する
+             */
+            overwriteVersion?: string;
+        };
+        /**
+         * @description 作成を書く前に止めた 409 の本文。`ErrorResponse` に、GitHub で直されて
+         *     いた項目のいまの内容と、draft issue でなくなっていた項目を足したもの
+         *     （ADR 0125、#434）
+         */
+        CreationConflict: components["schemas"]["ErrorResponse"] & {
+            /**
+             * @description `edited_on_github` か `draft_unavailable` のときに載る。前回 etoki が書いた内容
+             *     （`SyncItem` の `title` / `body`）と GitHub のいまの内容が違った
+             *     項目。**読んだ内容は保存しない。** 画面が差分を見せるためだけに返す
+             */
+            editedItems?: components["schemas"]["EditedDraftIssue"][];
+            /**
+             * @description `draft_unavailable` のときだけ載る。書き換える item が draft issue
+             *     でなくなっていた項目
+             */
+            unavailableItems?: components["schemas"]["UnavailableDraftIssue"][];
+        };
+        /**
+         * @description draft issue でなくなっていた書き換え先（#434）。etoki は変換後の issue を
+         *     書き換えない
+         */
+        UnavailableDraftIssue: {
+            itemId: string;
+            reason: components["schemas"]["UnavailableReason"];
+        };
+        /**
+         * @description `converted` は GitHub で issue に変換された（item は同じ ID で在る）。
+         *     `deleted` は GitHub で消された
+         * @enum {string}
+         */
+        UnavailableReason: "converted" | "deleted";
+        /** @description GitHub で直されていた draft issue の、いまの内容 */
+        EditedDraftIssue: {
+            itemId: string;
+            title: string;
+            body: string;
+            /**
+             * @description この内容を指す値。上書きを選ぶなら `InterpretedItem.overwriteVersion`
+             *     に入れて送り返す。中身の形に意味は無く、同じかどうかだけを見る
+             */
+            version: string;
         };
         /**
          * @description 注釈の frame 範囲だけを写した画像。frame の外にある要素は含めない。
@@ -1920,6 +2071,7 @@ export interface components {
             incomplete?: boolean;
             /** @description 途中で失敗した理由 */
             error?: string;
+            retryAfterSeconds?: components["schemas"]["RetryAfterSeconds"];
         };
     };
     responses: {
@@ -3261,17 +3413,32 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /**
-             * @description 解釈時点と現在のシーンの contentHash が食い違う
-             *     （`content_hash_mismatch`）、`previousItemId` がその注釈のものではない
-             *     （`previous_item_unknown`）、解釈のあとにこの注釈の作成が記録された
-             *     （`creation_conflict`）のどれか。どれも解釈からやり直す
+             * @description どれも書かずに止めた。原因は `code` で分かれる。
+             *
+             *     - `content_hash_mismatch` / `previous_item_unknown` /
+             *       `creation_conflict` … 解釈時点と現在のシーンの contentHash が
+             *       食い違うか、`previousItemId` か `parentItemId` がその注釈のもの
+             *       ではないか、解釈のあとにこの注釈の作成が記録された。どれも解釈
+             *       からやり直す
+             *     - `parent_unavailable` … `parentItemId` で指した epic が、GitHub で
+             *       issue に変換されたか消されている（ADR 0134）。親を選び直して
+             *       送り直す
+             *     - `edited_on_github` … 書き換える draft issue が、前回 etoki が
+             *       書いたあとに GitHub で直されている（ADR 0125）。`editedItems` に
+             *       GitHub のいまの内容が載る。上書きするなら、その項目の
+             *       `overwriteVersion` に `version` を入れて送り直す
+             *     - `draft_unavailable` … 書き換える item が draft issue でなく
+             *       なっている（GitHub で issue に変換された、消された。#434）。
+             *       `unavailableItems` に項目ごとの理由が載る。上書きでは通らない
+             *       ので、選択を外すか新しく作って送り直す。同時に直された項目が
+             *       あれば `editedItems` にも載る
              */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
+                    "application/json": components["schemas"]["CreationConflict"];
                 };
             };
             413: components["responses"]["RequestTooLarge"];
@@ -3288,7 +3455,102 @@ export interface operations {
                 };
             };
             500: components["responses"]["InternalError"];
-            /** @description GitHub への作成が 1 件も成功しなかった */
+            /**
+             * @description GitHub への作成が 1 件も成功しなかった（`creation_incomplete`）か、
+             *     書き換える draft issue か親に指した epic のいまの内容を読めなかった
+             *     （`github_unavailable`、ADR 0125 / 0134）。後者は何も書いていない
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description GitHub が設定されていない */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resolveUnconfirmedItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ボードの ID */
+                id: components["parameters"]["BoardId"];
+                /** @description 注釈にした frame の要素 ID */
+                annotationId: components["parameters"]["AnnotationId"];
+                /** @description 確かめる書き込みの `SyncItem.recordId` */
+                recordId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnconfirmedResolutionRequest"];
+            };
+        };
+        responses: {
+            /** @description 確かめた結果を書いた */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description ボードが無いか、その注釈に確かめる書き込みが無い（確かめ済み、
+             *     あとの書き込みで解けた、別の注釈のもの）
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /**
+             * @description 指した item を、このボードの記録がすでに指している
+             *     （`item_already_recorded`）
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            /**
+             * @description 指した item を結べない。作成先の Project に無い
+             *     （`item_not_in_project`）、上限まで探して見つからなかった
+             *     （`item_lookup_truncated`）、draft issue ではない
+             *     （`item_not_draft_issue`）、ボードに作成先が無い
+             *     （`target_not_selected`）
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description GitHub に item を問い合わせられなかった */
             502: {
                 headers: {
                     [name: string]: unknown;
