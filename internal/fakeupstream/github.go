@@ -208,8 +208,10 @@ func (g *github) content(v map[string]any) map[string]any {
 		if it.ID == id {
 			return map[string]any{"node": map[string]any{
 				"fullDatabaseId": databaseID(i + 1),
+				// title と body は書き換える前の確かめ（ADR 0125）が読む。
 				"content": map[string]string{
 					"__typename": "DraftIssue", "id": draftIssueID(id),
+					"title": it.Title, "body": it.Body,
 				},
 			}}
 		}

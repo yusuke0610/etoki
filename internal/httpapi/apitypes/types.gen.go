@@ -80,16 +80,14 @@ const (
 	ErrorCodeCrossSiteRejected           ErrorCode = "cross_site_rejected"
 	ErrorCodeDiagramChatTooLong          ErrorCode = "diagram_chat_too_long"
 	ErrorCodeDiagramFailed               ErrorCode = "diagram_failed"
+	ErrorCodeDraftUnavailable            ErrorCode = "draft_unavailable"
+	ErrorCodeEditedOnGithub              ErrorCode = "edited_on_github"
 	ErrorCodeForbiddenProject            ErrorCode = "forbidden_project"
 	ErrorCodeGithubNotConfigured         ErrorCode = "github_not_configured"
 	ErrorCodeGithubUnavailable           ErrorCode = "github_unavailable"
 	ErrorCodeInternal                    ErrorCode = "internal"
 	ErrorCodeInterpretationFailed        ErrorCode = "interpretation_failed"
 	ErrorCodeInvalidInput                ErrorCode = "invalid_input"
-	ErrorCodeItemAlreadyRecorded         ErrorCode = "item_already_recorded"
-	ErrorCodeItemLookupTruncated         ErrorCode = "item_lookup_truncated"
-	ErrorCodeItemNotDraftIssue           ErrorCode = "item_not_draft_issue"
-	ErrorCodeItemNotInProject            ErrorCode = "item_not_in_project"
 	ErrorCodeLlmNotConfigured            ErrorCode = "llm_not_configured"
 	ErrorCodeLlmOverloaded               ErrorCode = "llm_overloaded"
 	ErrorCodeLlmRefused                  ErrorCode = "llm_refused"
@@ -131,6 +129,10 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeDiagramFailed:
 		return true
+	case ErrorCodeDraftUnavailable:
+		return true
+	case ErrorCodeEditedOnGithub:
+		return true
 	case ErrorCodeForbiddenProject:
 		return true
 	case ErrorCodeGithubNotConfigured:
@@ -142,14 +144,6 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeInterpretationFailed:
 		return true
 	case ErrorCodeInvalidInput:
-		return true
-	case ErrorCodeItemAlreadyRecorded:
-		return true
-	case ErrorCodeItemLookupTruncated:
-		return true
-	case ErrorCodeItemNotDraftIssue:
-		return true
-	case ErrorCodeItemNotInProject:
 		return true
 	case ErrorCodeLlmNotConfigured:
 		return true
@@ -376,18 +370,18 @@ func (e SyncState) Valid() bool {
 	}
 }
 
-// Defines values for UnconfirmedResolution.
+// Defines values for UnavailableReason.
 const (
-	UnconfirmedResolutionAbsent  UnconfirmedResolution = "absent"
-	UnconfirmedResolutionPresent UnconfirmedResolution = "present"
+	UnavailableReasonConverted UnavailableReason = "converted"
+	UnavailableReasonDeleted   UnavailableReason = "deleted"
 )
 
-// Valid indicates whether the value is a known member of the UnconfirmedResolution enum.
-func (e UnconfirmedResolution) Valid() bool {
+// Valid indicates whether the value is a known member of the UnavailableReason enum.
+func (e UnavailableReason) Valid() bool {
 	switch e {
-	case UnconfirmedResolutionAbsent:
+	case UnavailableReasonConverted:
 		return true
-	case UnconfirmedResolutionPresent:
+	case UnavailableReasonDeleted:
 		return true
 	default:
 		return false
@@ -924,6 +918,58 @@ type CreatedRun struct {
 	RunID             int64              `json:"runId"`
 }
 
+// CreationConflict 作成を書く前に止めた 409 の本文。`ErrorResponse` に、GitHub で直されて
+// いた項目のいまの内容と、draft issue でなくなっていた項目を足したもの
+// （ADR 0125、#434）
+type CreationConflict struct {
+	// Code 失敗の原因を表す機械可読な符号。**画面はこれで打ち手を分ける。**
+	//
+	// ステータスだけでは打ち手が決まらない。409 には「開き直す」「諦める」
+	// 「解釈からやり直す」「入力を変える」が同居していて、利用者がすべきことは
+	// すべて違う。403 も cross-site の拒否（`cross_site_rejected`）と GitHub 側の
+	// 拒否（`forbidden_project`）で直す場所が違い、文言に畳むと画面でその区別が
+	// 消える。
+	//
+	// **`*_not_configured` を 1 つに畳まない。** 設定するものが違うので、
+	// 畳むと画面が「何を設定すればよいか」を言えなくなる。
+	//
+	// LLM の呼び出しの失敗も打ち手で分ける（ADR 0087）。打ち切り
+	// （`llm_truncated`）・拒否（`llm_refused`）・上流の混雑
+	// （`llm_overloaded`）・1 回の呼び出しを待つ上限に当たった時間切れ
+	// （`llm_timed_out`）と、それ以外の `llm_unavailable`。差し込んだ
+	// LLM の実装が原因を名乗らなければ `llm_unavailable` になる。時間切れは
+	// etoki が掛けた上限で決まるので、実装が名乗らなくても返る。上流の
+	// 混雑は etoki 自身の上限（`rate_limited` / `concurrency_limited`）とは
+	// 別の code で返る。
+	Code ErrorCode `json:"code"`
+
+	// EditedItems `edited_on_github` か `draft_unavailable` のときに載る。前回 etoki が書いた内容
+	// （`SyncItem` の `title` / `body`）と GitHub のいまの内容が違った
+	// 項目。**読んだ内容は保存しない。** 画面が差分を見せるためだけに返す
+	EditedItems []EditedDraftIssue `json:"editedItems,omitempty"`
+
+	// Error 原因の手掛かり。**利用者向けの文言ではない。** 画面は既定で畳む。
+	// GitHub や LLM が返した本文が実際の手掛かりになる経路があるので残す
+	Error string `json:"error"`
+
+	// RetryAfterSeconds あと何秒待てば通る見込みか（#443、ADR 0130）。**上流（LLM や GitHub）が
+	// 待ち時間を名乗った失敗にだけ載る。** 名乗らなければ載らない。応答を
+	// 返した時点から数えた秒数で、端数は切り上げる。
+	//
+	// code では絞らない。`llm_overloaded`・`github_unavailable`・
+	// `creation_incomplete` のどれにも載りうる。**etoki 自身の上限
+	// （`rate_limited` / `concurrency_limited`）には載せない**（ADR 0044）。
+	//
+	// 判断の材料であって、画面はこれで押し直しを止めたり自動で押し直したり
+	// しない（中核思想 3）。記録（run の履歴）には残さない。待つ長さは返した
+	// その時点でしか意味が無い
+	RetryAfterSeconds *RetryAfterSeconds `json:"retryAfterSeconds,omitempty"`
+
+	// UnavailableItems `draft_unavailable` のときだけ載る。書き換える item が draft issue
+	// でなくなっていた項目
+	UnavailableItems []UnavailableDraftIssue `json:"unavailableItems,omitempty"`
+}
+
 // DetachedAnnotation 注釈にした frame をキャンバスから消して保存したあとも、GitHub 側に
 // 残っている draft issue（#111）。
 //
@@ -1041,6 +1087,17 @@ type DiagramTurn struct {
 
 	// Prompt そのとき書いた指示
 	Prompt string `json:"prompt"`
+}
+
+// EditedDraftIssue GitHub で直されていた draft issue の、いまの内容
+type EditedDraftIssue struct {
+	Body   string `json:"body"`
+	ItemID string `json:"itemId"`
+	Title  string `json:"title"`
+
+	// Version この内容を指す値。上書きを選ぶなら `InterpretedItem.overwriteVersion`
+	// に入れて送り返す。中身の形に意味は無く、同じかどうかだけを見る
+	Version string `json:"version"`
 }
 
 // ErrorCode 失敗の原因を表す機械可読な符号。**画面はこれで打ち手を分ける。**
@@ -1289,9 +1346,18 @@ type InterpretedItem struct {
 
 	// Kind GitHub に作る draft issue の種別。作るのは epic と issue の 2 階層のみ
 	// （ADR 0006）。
-	Kind          ItemKind `json:"kind"`
-	LocalID       string   `json:"localId"`
-	ParentLocalID string   `json:"parentLocalId,omitempty"`
+	Kind    ItemKind `json:"kind"`
+	LocalID string   `json:"localId"`
+
+	// OverwriteVersion GitHub で直されていた draft issue を上書きしてよい、という開発者の
+	// 選択（ADR 0125）。作成のリクエストでだけ意味を持ち、値は
+	// `edited_on_github` の 409 が返した `EditedDraftIssue.version`。
+	//
+	// **上書きを許すのは、そのとき見せた内容に対してだけ。** 見せたあとで
+	// GitHub がまた直されていれば、版が合わずにもう一度止まる。
+	// `previousItemId` が無い項目では無視する
+	OverwriteVersion string `json:"overwriteVersion,omitempty"`
+	ParentLocalID    string `json:"parentLocalId,omitempty"`
 
 	// PreviousItemID 書き換える対象の itemId（ADR 0026）。新しく作るなら省略する。
 	//
@@ -1623,15 +1689,7 @@ type SyncItem struct {
 
 	// ParentLocalID epic に属する issue のとき、その epic の localId
 	ParentLocalID string `json:"parentLocalId,omitempty"`
-
-	// RecordID etoki の記録の中でこの 1 件を指す ID。**省略と 0 は「指せない」。**
-	//
-	// 届いたか分からない書き込み（`confirmed` が false）を、開発者が
-	// 確かめた結果で解く口（`resolveUnconfirmedItem`）がこれで指す
-	// （ADR 0126）。作成の行は item ID を持たないので、ほかに指す手掛かりが
-	// 無い
-	RecordID int64  `json:"recordId,omitempty"`
-	Title    string `json:"title"`
+	Title         string `json:"title"`
 }
 
 // SyncRun 1 つの注釈に対する 1 回ぶんの実行の記録（ADR 0007）。
@@ -1666,27 +1724,19 @@ type SyncRun struct {
 // 突き合わせて決まる。
 type SyncState string
 
-// UnconfirmedResolution 開発者が GitHub を見て確かめた結果（ADR 0126）。作成なら draft issue が
-// 在ったか、更新なら書き換えが届いていたか。
-//
-// **真偽値にしない。** 送り忘れが「無かった」に化けると、在る draft issue の
-// 記録が畳み込みから外れたまま戻せない。
-type UnconfirmedResolution string
+// UnavailableDraftIssue draft issue でなくなっていた書き換え先（#434）。etoki は変換後の issue を
+// 書き換えない
+type UnavailableDraftIssue struct {
+	ItemID string `json:"itemId"`
 
-// UnconfirmedResolutionRequest 開発者が GitHub を見て確かめた結果（ADR 0126）
-type UnconfirmedResolutionRequest struct {
-	// ItemURL 在った作成（`present`）のときだけ送る。GitHub で item を開いたときの
-	// URL で、`itemId` に item の数値の識別子が載っているもの。**更新と、
-	// 無かったときに送ると 400。**
-	ItemURL string `json:"itemUrl,omitempty"`
-
-	// Resolution 開発者が GitHub を見て確かめた結果（ADR 0126）。作成なら draft issue が
-	// 在ったか、更新なら書き換えが届いていたか。
-	//
-	// **真偽値にしない。** 送り忘れが「無かった」に化けると、在る draft issue の
-	// 記録が畳み込みから外れたまま戻せない。
-	Resolution UnconfirmedResolution `json:"resolution"`
+	// Reason `converted` は GitHub で issue に変換された（item は同じ ID で在る）。
+	// `deleted` は GitHub で消された
+	Reason UnavailableReason `json:"reason"`
 }
+
+// UnavailableReason `converted` は GitHub で issue に変換された（item は同じ ID で在る）。
+// `deleted` は GitHub で消された
+type UnavailableReason string
 
 // AnnotationID defines model for AnnotationId.
 type AnnotationID = string
@@ -1773,9 +1823,6 @@ type InterpretAnnotationJSONRequestBody = InterpretRequest
 
 // CreateItemsJSONRequestBody defines body for CreateItems for application/json ContentType.
 type CreateItemsJSONRequestBody = Interpretation
-
-// ResolveUnconfirmedItemJSONRequestBody defines body for ResolveUnconfirmedItem for application/json ContentType.
-type ResolveUnconfirmedItemJSONRequestBody = UnconfirmedResolutionRequest
 
 // GenerateDiagramDraftJSONRequestBody defines body for GenerateDiagramDraft for application/json ContentType.
 type GenerateDiagramDraftJSONRequestBody = GenerateDiagramRequest

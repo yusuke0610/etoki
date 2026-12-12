@@ -292,6 +292,44 @@ type fakeGitHub struct {
 	// projectIDs は呼び出しごとに渡された作成先。ボードの Project が
 	// 使われていることを確かめる。
 	projectIDs []string
+	// drafts は GitHub に在る draft issue のいまの内容。作成と更新で書き、
+	// ReadDraftIssue が読む。**GitHub で直された並びは、テストがここを直接
+	// 書き換えて作る**（ADR 0125）。無い item を読むと、実物と同じく失敗する。
+	drafts map[string]port.DraftIssue
+	// reads は ReadDraftIssue に渡された item ID。calls とは分ける。calls は
+	// 書き込みの並びを断言するテストが多く、読むだけの往復を混ぜると崩れる。
+	reads []string
+	// readErr が非 nil なら ReadDraftIssue が失敗する。
+	readErr error
+	// converted は GitHub で issue に変換された item（#434）。実物と同じく、
+	// 読むと port.ErrDraftConverted で失敗する。
+	converted map[string]bool
+}
+
+// putDraft は GitHub に在る draft issue の内容を置く。
+func (f *fakeGitHub) putDraft(itemID string, d port.DraftIssue) {
+	if f.drafts == nil {
+		f.drafts = make(map[string]port.DraftIssue)
+	}
+	f.drafts[itemID] = d
+}
+
+// ReadDraftIssue は GitHub に在る draft issue のいまの内容を返す。
+func (f *fakeGitHub) ReadDraftIssue(_ context.Context, itemID string) (port.DraftIssue, error) {
+	f.reads = append(f.reads, itemID)
+	if f.readErr != nil {
+		return port.DraftIssue{}, f.readErr
+	}
+	if f.converted[itemID] {
+		return port.DraftIssue{}, fmt.Errorf("github: item %s is not a draft issue (Issue): %w",
+			itemID, port.ErrDraftConverted)
+	}
+	d, ok := f.drafts[itemID]
+	if !ok {
+		return port.DraftIssue{}, fmt.Errorf("github: item %s is not a draft issue (not found): %w",
+			itemID, port.ErrDraftGone)
+	}
+	return d, nil
 }
 
 // CanWriteProject は表示用の可否を返す。作成を弾く判定には使われない
@@ -339,6 +377,7 @@ func (f *fakeGitHub) CreateDraftIssue(
 	f.seq++
 	id := "PVTI_" + string(rune('a'+f.seq-1))
 	f.calls = append(f.calls, githubCall{op: "create", title: item.Title, body: item.Body, itemID: id})
+	f.putDraft(id, item)
 	if f.afterCreate != nil {
 		f.afterCreate()
 	}
@@ -377,6 +416,7 @@ func (f *fakeGitHub) UpdateDraftIssue(
 	f.calls = append(f.calls, githubCall{
 		op: "update", itemID: itemID, title: item.Title, body: item.Body,
 	})
+	f.putDraft(itemID, item)
 	return port.ProjectItemRef{ItemID: itemID, DatabaseID: f.updatedDatabaseIDs[itemID]}, nil
 }
 

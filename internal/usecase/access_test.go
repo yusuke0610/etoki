@@ -74,7 +74,7 @@ func TestBoardGuard(t *testing.T) {
 			gh := &fakeGitHub{fields: projectFields()}
 			_, err := usecase.NewCreationService(boards, &fakeMappings{}, gh,
 				usecase.NewBoardLocks()).
-				Create(ctx, "board-1", "annot-1", currentContentHash(t), nil, interpretation())
+				Create(ctx, "board-1", "annot-1", currentContentHash(t), nil, interpretation(), nil)
 			return err
 		}},
 		// 未確定の書き込みを確かめる口（ADR 0126）。GitHub を引かない「無かった」で

@@ -111,6 +111,16 @@ func TestGitHubAdapterRoundTrip(t *testing.T) {
 	set(issueID, port.FieldValue{FieldID: kind.ID, OptionID: &issueOpt})
 	set(issueID, port.FieldValue{FieldID: parent.ID, Text: &parentTitle})
 
+	// 書き換える前に読む内容は、作ったときに送ったもの（ADR 0125）。偽物が
+	// 空を返すと、通しの確認で更新が毎回「GitHub で直されています」で止まる。
+	read, err := c.ReadDraftIssue(ctx, issueID)
+	if err != nil {
+		t.Fatalf("ReadDraftIssue() = %v", err)
+	}
+	if want := (port.DraftIssue{Title: "issue", Body: "i"}); read != want {
+		t.Errorf("ReadDraftIssue() = %+v, want %+v", read, want)
+	}
+
 	updated, err := c.UpdateDraftIssue(ctx, issueID, port.DraftIssue{Title: "issue v2", Body: "i2"})
 	if err != nil {
 		t.Fatalf("UpdateDraftIssue() = %v", err)
