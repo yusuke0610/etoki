@@ -130,6 +130,7 @@ export function CreationResult({
               failure={partialCreationFailure(
                 partialSummary(state.run.items),
                 state.run.error,
+                state.run.retryAfterSeconds,
               )}
             />
           ) : (

@@ -1,10 +1,12 @@
 package etoki_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -194,6 +196,51 @@ func TestRunShutsDownOnContextCancel(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not return after context cancel")
+	}
+}
+
+// 止まり始めたことは、合図を受けた時点でログに残る（#501）。
+//
+// 基盤は停止を合図してから猶予のあとに強制で落とすので、合図がいつ届いたかが
+// 無いと、どこまで進んで落とされたかを読めない。**何も処理していないときにも
+// 出す。** 以前は作成の記録を待つときだけ、切るまでの長さのあとに 1 行出していた。
+func TestRunLogsWhenShutdownStarts(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	srv := etoki.NewServerForTest(freeAddr(t), http.NotFoundHandler(), 5*time.Second, time.Hour)
+	srv.SetLoggerForTest(slog.New(slog.NewJSONHandler(&buf, nil)))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- srv.Run(ctx) }()
+	waitForListener(t, srv.Addr())
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run did not return after context cancel")
+	}
+
+	// Run が返ったあとに読むので、書き込みとは競合しない。
+	var got []map[string]any
+	for line := range strings.Lines(buf.String()) {
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("decode %q: %v", line, err)
+		}
+		got = append(got, entry)
+	}
+	if len(got) != 1 || got[0]["msg"] != "shutting down" || got[0]["level"] != "INFO" {
+		t.Fatalf("logs = %v, want one INFO \"shutting down\"", got)
+	}
+	// 猶予も添える。基盤の猶予と見比べて、間に合わない構成だと気づけるように。
+	if want := float64(5 * time.Second); got[0]["timeout"] != want {
+		t.Errorf("timeout = %v, want %v", got[0]["timeout"], want)
 	}
 }
 

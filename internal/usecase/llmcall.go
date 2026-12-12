@@ -120,7 +120,13 @@ func llmCallError(attempt int, err error) error {
 	}
 	for _, c := range llmCauses {
 		if errors.Is(err, c.port) {
-			return fmt.Errorf("%w (attempt %d): %v", c.usecase, attempt, err) //nolint:errorlint // 入れ子にしないため %v で文言だけ残す
+			wrapped := fmt.Errorf("%w (attempt %d): %v", c.usecase, attempt, err) //nolint:errorlint // 入れ子にしないため %v で文言だけ残す
+			// 文言だけにすると、実装が添えた待ち終わりの時刻も落ちる。付け直す
+			// （#443、ADR 0130）。port の sentinel は辿れないままにする。
+			if at, ok := port.RetryAt(err); ok {
+				return port.WithRetryAt(wrapped, at)
+			}
+			return wrapped
 		}
 	}
 	return fmt.Errorf("%w (attempt %d): %w", ErrLLMUnavailable, attempt, err)

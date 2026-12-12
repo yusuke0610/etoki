@@ -913,7 +913,22 @@ export interface components {
              *     GitHub や LLM が返した本文が実際の手掛かりになる経路があるので残す
              */
             error: string;
+            retryAfterSeconds?: components["schemas"]["RetryAfterSeconds"];
         };
+        /**
+         * @description あと何秒待てば通る見込みか（#443、ADR 0130）。**上流（LLM や GitHub）が
+         *     待ち時間を名乗った失敗にだけ載る。** 名乗らなければ載らない。応答を
+         *     返した時点から数えた秒数で、端数は切り上げる。
+         *
+         *     code では絞らない。`llm_overloaded`・`github_unavailable`・
+         *     `creation_incomplete` のどれにも載りうる。**etoki 自身の上限
+         *     （`rate_limited` / `concurrency_limited`）には載せない**（ADR 0044）。
+         *
+         *     判断の材料であって、画面はこれで押し直しを止めたり自動で押し直したり
+         *     しない（中核思想 3）。記録（run の履歴）には残さない。待つ長さは返した
+         *     その時点でしか意味が無い
+         */
+        RetryAfterSeconds: number;
         /**
          * @description 注釈の 3 状態。保存済みシーンの content_hash と最新 run のそれを
          *     突き合わせて決まる。
@@ -1849,6 +1864,7 @@ export interface components {
             incomplete?: boolean;
             /** @description 途中で失敗した理由 */
             error?: string;
+            retryAfterSeconds?: components["schemas"]["RetryAfterSeconds"];
         };
     };
     responses: {
