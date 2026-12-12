@@ -202,6 +202,10 @@ func NewRouter(deps Deps) *gin.Engine {
 		api.GET("/boards/:id/interpretation-jobs/:jobId", h.getInterpretationJob)
 		api.DELETE("/boards/:id/interpretation-jobs/:jobId", h.discardInterpretationJob)
 		api.POST("/boards/:id/annotations/:annotationId/items", h.createItems)
+		// 届いたか分からない書き込みを、開発者が GitHub を見て確かめた結果で解く
+		// （ADR 0126）。GitHub は読むだけだが、作成と同じく GitHub を要る口に置く。
+		api.POST("/boards/:id/annotations/:annotationId/unconfirmed/:recordId/resolution",
+			h.resolveUnconfirmedItem)
 
 		// 作成先を選ぶための一覧。ここで選んだ Project をボードに設定する。
 		api.GET("/github/repositories", h.listRepositories)

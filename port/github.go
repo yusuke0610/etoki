@@ -62,6 +62,30 @@ type ProjectItemRef struct {
 	DatabaseID int64
 }
 
+// ProjectItem は Project に並ぶ item 1 件のうち、届いたか分からない作成を
+// 確かめるのに要るもの（ADR 0126）。
+type ProjectItem struct {
+	// ItemID は ProjectV2Item の node ID。
+	ItemID string
+	// DatabaseID は ProjectV2Item の数値の識別子（ADR 0057）。
+	DatabaseID int64
+	// DraftIssue は中身が draft issue かどうか。本物の issue や PR を紐づけた
+	// item、中身を読めない item では false。
+	DraftIssue bool
+}
+
+// ProjectItemLookup は FindProjectItem の答え。
+type ProjectItemLookup struct {
+	// Item は見つかった item。見つからなければ nil。
+	Item *ProjectItem
+	// Truncated は上限に当たって辿るのをやめたことを表す（RepositoryList と
+	// 同じ、ADR 0054）。**「無い」と「そこまで見ていない」を分ける。** 分けないと、
+	// item の多い Project で、在るものを「無い」と答えることになる。
+	//
+	// Item が nil のときだけ立つ。
+	Truncated bool
+}
+
 // FieldValue は 1 つのカスタムフィールドに設定する値。
 // Text と OptionID はどちらか一方だけを設定する。
 type FieldValue struct {
@@ -189,4 +213,15 @@ type GitHubClient interface {
 
 	// SetItemFieldValue はアイテムのカスタムフィールドに値を設定する。
 	SetItemFieldValue(ctx context.Context, projectID, itemID string, v FieldValue) error
+
+	// FindProjectItem は Project の item を数値の識別子（URL の `itemId`）で引く
+	// （ADR 0126）。**読むだけで、何も書かない。**
+	//
+	// 届いたか分からない作成を、開発者が GitHub で見つけた item と結ぶときに使う。
+	// 開発者が貼れるのは URL で、そこにあるのは数値の識別子だけなので、node ID に
+	// 引き直す。**Project の外の item は見つからない。** 作成先の Project を引く
+	// こと自体が「その Project の item か」の確かめになる。
+	//
+	// Project を読めない（消えた、見えない）ときも見つからない扱いでよい。
+	FindProjectItem(ctx context.Context, projectID string, databaseID int64) (ProjectItemLookup, error)
 }

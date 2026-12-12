@@ -1,6 +1,6 @@
 import type { DetachedAnnotation } from "../../api/types";
 import { ItemBody, ItemLink, ProjectLinkLine, UnconfirmedItems } from "./panelParts";
-import type { RunsProps } from "./panelShared";
+import type { ResolutionProps, RunsProps } from "./panelShared";
 import type { ProjectLink } from "../target/projectLink";
 import { RunHistory, formatRunTimestamp } from "./RunHistory";
 
@@ -21,10 +21,12 @@ import { RunHistory, formatRunTimestamp } from "./RunHistory";
 export function DetachedSection({
   annotations,
   runs,
+  resolution,
   projectLink,
 }: {
   annotations: DetachedAnnotation[];
   runs: RunsProps;
+  resolution: ResolutionProps;
   projectLink: ProjectLink | null;
 }) {
   if (annotations.length === 0) return null;
@@ -67,7 +69,12 @@ export function DetachedSection({
             )}
 
             {/* 囲みを消しても、確かめようのない書き込みは落とさない（ADR 0056）。 */}
-            <UnconfirmedItems items={a.unconfirmedItems ?? []} link={projectLink} />
+            <UnconfirmedItems
+              items={a.unconfirmedItems ?? []}
+              link={projectLink}
+              annotationId={a.id}
+              resolution={resolution}
+            />
 
             {/* 履歴の口はシーンに注釈が残っているかを見ない（ADR 0007）。 */}
             <details className="run-history">
