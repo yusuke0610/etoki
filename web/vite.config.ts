@@ -156,8 +156,6 @@ export default defineConfig({
     proxy: {
       "/api": { target: API_TARGET },
       "/healthz": { target: API_TARGET },
-      // MCP の入口（ADR 0071 / 0135）。画面と同じ :5173 に向けられるよう転送する。
-      "/mcp": { target: API_TARGET },
     },
   },
   test: {

@@ -74,7 +74,7 @@
 | [0068](0068-count-annotation-states-in-the-board-list.md)        | ボード一覧で注釈の 3 状態の件数を返し、シーンは 1 枚ずつ読む                 | 採用                               |
 | [0069](0069-place-tables-as-grouped-rectangles.md)               | 表は空の矩形を group にして置き、行と列としては読ませない                    | 採用                               |
 | [0070](0070-third-party-notices-in-the-build.md)                 | ビルドした画面に、同梱したものの表示を 1 つのファイルで残す                  | 採用                               |
-| [0071](0071-mcp-read-only-entrance.md)                           | 既存のサーバーに MCP の入口（/mcp）を開き、読み取りだけを出す                | 採用                               |
+| [0071](0071-mcp-read-only-entrance.md)                           | 既存のサーバーに MCP の入口（/mcp）を開き、読み取りだけを出す                | 置き換え済み（0136）               |
 | [0072](0072-web-source-by-feature.md)                            | フロントエンドのソースは機能ごとのディレクトリに置く                         | 採用                               |
 | [0073](0073-css-by-feature-ordered-by-imports.md)                | CSS は機能のディレクトリに置き、読む順は入口の @import で決める              | 採用                               |
 | [0074](0074-keep-pasted-images-apart-from-the-scene.md)          | 貼った画像はシーンとは別に持ち、保存ではまだ無い画像だけを書く               | 採用                               |
@@ -117,4 +117,5 @@
 | [0127](0127-name-llm-timeouts-and-dropped-connections.md)        | LLM の時間切れは自分の code で返し、途中で切れた接続は混雑に寄せる           | 採用                               |
 | [0129](0129-hash-unwrapped-text-and-arrow-links.md)              | ハッシュは折り返す前の文字で見て、人がつないだ矢印も入れる                   | 採用                               |
 | [0133](0133-require-ci-checks-in-a-separate-ruleset.md)          | CI の job を bypass の無いルールセットで必須にし、main 追従は課さない        | 採用                               |
-| [0135](0135-drop-mcp-authorization-server.md)                    | MCP の認可サーバーを外し、`/mcp` は認証なしの構成でだけ開く                  | 採用                               |
+| [0135](0135-drop-mcp-authorization-server.md)                    | MCP の認可サーバーを外し、`/mcp` は認証なしの構成でだけ開く                  | 一部置き換え（0136）               |
+| [0136](0136-drop-mcp-entrance.md)                                | MCP の入口（`/mcp`）ごと外す                                                 | 採用                               |
