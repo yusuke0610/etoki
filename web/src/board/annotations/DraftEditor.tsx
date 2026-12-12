@@ -276,11 +276,15 @@ export function DraftEditor({
   };
   // 書き換えずに親とする作成済みの epic の名前。**下書きの名前は使わない。**
   // 選択を外した epic の名前は手直しできるが送られず、GitHub の名前は変わらない。
-  // 出すのは作ったときに書いた名前（確定した控え）。
-  const createdParentTitleOf = (localId: string): string | undefined => {
+  // 出すのは確定した控えの名前。**届いたか分からない書き込みのあとと、控えが
+  // 無いときは名前を言わない。** GitHub の名前を言い切れない（サーバーは書く前に
+  // GitHub のいまの名前を読む）。
+  const createdParentOfItem = (localId: string): { title?: string } | undefined => {
     const parent = createdParentOf(draft, localId);
     if (!parent?.createdItemId) return undefined;
-    return writtenOf(parent.createdItemId)?.title ?? parent.item.title;
+    if (parent.unconfirmed) return {};
+    const written = writtenOf(parent.createdItemId);
+    return written ? { title: written.title } : {};
   };
   const updateDiffOf = (item: InterpretedItem): ReactNode => {
     const d = draftOf.get(item.localId);
@@ -324,7 +328,7 @@ export function DraftEditor({
       frozenId={frozenReason !== null ? frozenId : undefined}
       parent={parentValue(shownParentOf(draft, item.localId, previous))}
       parentCandidates={candidates}
-      createdParent={createdParentTitleOf(item.localId)}
+      createdParent={createdParentOfItem(item.localId)}
       removable={removableItems.has(item.localId)}
       onParent={(value) => {
         setDraft((d) => setParent(d, item.localId, parseParentValue(value)));
@@ -555,10 +559,10 @@ function DraftItemFields({
    */
   parentCandidates: { value: string; label: string }[];
   /**
-   * 書き換えずに親とする、この下書きから作った epic のタイトル（`createdParentOf`、
-   * ADR 0134）。そうでなければ undefined。
+   * 書き換えずに親とする、この下書きから作った epic（`createdParentOf`、ADR 0134）。
+   * そうでなければ undefined。`title` は確定した控えの名前で、言い切れなければ無い。
    */
-  createdParent: string | undefined;
+  createdParent: { title?: string } | undefined;
   /** 取り除けるか（`canRemove`）。足した項目で、まだ送っていないものだけ。 */
   removable: boolean;
   onToggle: () => void;
@@ -745,7 +749,9 @@ function DraftItemFields({
       */}
       {createdParent !== undefined && (
         <p className="hint">
-          作成済みの epic「{createdParent}」の子として作られます。epic は書き換えません。
+          {createdParent.title === undefined
+            ? "作成済みの epic の子として作られます。epic は書き換えません。"
+            : `作成済みの epic「${createdParent.title}」の子として作られます。epic は書き換えません。`}
         </p>
       )}
 

@@ -826,6 +826,80 @@ describe("AnnotationDetail", () => {
     expect(screen.queryByText(/作成済みの epic「認証基盤」/)).toBeNull();
   });
 
+  // 作れた epic の更新が届いたか分からないなら、GitHub の名前は言い切れない。
+  // 手直し中の下書きの名前も、前の控えの名前も出さない。
+  it("作成済みの epic の更新が届いたか分からなければ、子の案内に名前を出さない", () => {
+    const base = props();
+    const result: InterpretationResult = {
+      summary: "ログインまわり",
+      contentHash: "h",
+      items: [
+        {
+          localId: "e1",
+          kind: "epic",
+          title: "ログイン基盤の作り直し",
+          body: "",
+          previousItemId: "PVTI_e1",
+        },
+        { localId: "i1", kind: "issue", title: "SSO", body: "", parentLocalId: "e1" },
+      ],
+      context: { premise: "", otherItems: [], omittedOtherItems: 0 },
+    };
+    const before: SyncItem = {
+      itemId: "PVTI_e1",
+      kind: "epic",
+      title: "ログイン基盤",
+      body: "",
+      localId: "e1",
+      action: "created",
+      confirmed: true,
+    };
+    const lost: SyncItem = {
+      ...before,
+      title: "ログイン基盤の作り直し",
+      action: "updated",
+      confirmed: false,
+    };
+    const annotation = base.annotations[0];
+    if (!annotation) throw new Error("注釈が無い");
+    render(
+      <AnnotationDetail
+        {...base}
+        annotations={[{ ...annotation, state: "created", items: [before] }]}
+        interpretation={{
+          ...base.interpretation,
+          states: {
+            "frame-1": {
+              running: false,
+              runs: [
+                {
+                  id: 1,
+                  at: "2026-01-01T00:00:00Z",
+                  granularity: "",
+                  result,
+                  basis: { input: "input-frame-1" },
+                  created: [
+                    { runId: 2, createdAt: "2026-01-02T00:00:00Z", items: [lost] },
+                  ],
+                },
+              ],
+              selectedId: 1,
+            },
+          },
+        }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("1 件目のタイトル"), {
+      target: { value: "認証基盤" },
+    });
+
+    expect(
+      screen.getByText("作成済みの epic の子として作られます。epic は書き換えません。"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/作成済みの epic「/)).toBeNull();
+  });
+
   // ボードの背景（ADR 0093）。押す前に見せるのは背景だけで、結果には何を添えたかを
   // 載せる。黙って材料を足すと、出力がなぜそうなったかを読めない（中核思想 3）。
   describe("絵の外から添えるもの", () => {
