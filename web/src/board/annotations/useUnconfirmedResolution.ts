@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 
-import { boardsApi } from "../../api/boards";
+import { ApiError, boardsApi } from "../../api/boards";
 import { describeFailure } from "../../api/errorMessage";
 import type { UnconfirmedResolution } from "../../api/types";
 import { useReentryGuard } from "../exclusion";
@@ -27,6 +27,11 @@ export type UnconfirmedResolutions = {
 export function useUnconfirmedResolution(
   boardId: string,
   refreshAnnotations: () => Promise<unknown>,
+  /**
+   * 引いてある実行の履歴を捨てる（`useRunHistories`）。記録を解くと
+   * 「何件が確定したか」が変わるので、引いたままの履歴は古くなる。
+   */
+  discardRuns: (annotationId: string) => void,
 ): UnconfirmedResolutions {
   const [states, setStates] = useState<Record<number, ResolutionState>>({});
   // 同じ行の二重押しを弾く。2 回目はサーバーが 404 で断るが、押した人には
@@ -59,14 +64,24 @@ export function useUnconfirmedResolution(
             failure: describeFailure("記録できませんでした", e),
           },
         }));
+        // **応答を失ったか 404 なら、一覧を取り直す。** 記録は届いていたかも
+        // しれず、404 は行がもう解けていることを言う。どちらも手元の一覧のまま
+        // では押し直しても 404 が続く。取り直して行が残っていれば、押し直せる。
+        // 入力の拒否（422 など）は記録を変えていないので取り直さない。
+        if (!(e instanceof ApiError) || e.status === 404) {
+          discardRuns(annotationId);
+          // 取り直しの失敗は `useAnnotationStates` が通知する。
+          await refreshAnnotations().catch(() => undefined);
+        }
         guard.leave(key);
         return;
       }
-      // **記録できたら、取り直しを待たずに手元からも外す。** 取り直しが失敗すると
-      // 一覧は前の値のまま残り、押すと 404 になる行が並ぶ（`.claude/rules/async-ui.md`）。
+      // **記録できたら、取り直しが失敗しても手元からは外す。** 外さないと一覧は
+      // 前の値のまま残り、押すと 404 になる行が並ぶ（`.claude/rules/async-ui.md`）。
       // 外すのは取り直しが終わってから。先に外すと、取り直すあいだ在ったものが
       // 「GitHub にある」にも出ない隙間ができる。
       // 取り直しの失敗は `useAnnotationStates` が通知する。
+      discardRuns(annotationId);
       try {
         await refreshAnnotations();
       } finally {
@@ -74,7 +89,7 @@ export function useUnconfirmedResolution(
         guard.leave(key);
       }
     },
-    [boardId, guard, refreshAnnotations],
+    [boardId, guard, refreshAnnotations, discardRuns],
   );
 
   return useMemo(() => ({ states, resolve }), [states, resolve]);

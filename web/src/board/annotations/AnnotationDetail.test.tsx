@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { InterpretationResult, SyncItem } from "../../api/types";
 import { AnnotationDetail } from "./AnnotationDetail";
-import type { CreationState } from "./panelShared";
+import type { CreationState, ResolutionState } from "./panelShared";
 
 function props(): ComponentProps<typeof AnnotationDetail> {
   return {
@@ -763,6 +763,57 @@ describe("AnnotationDetail", () => {
       rerender(<AnnotationDetail {...withState({ running: false })} />);
 
       expect(screen.getByRole("button", { name: "絵解く" })).toHaveFocus();
+    });
+  });
+
+  // 未確定の書き込みを記録すると、押したボタンが押せなくなり、記録できたら行ごと
+  // 消える。どちらでも焦点が行き場を失うので、面へ戻す（ADR 0126）。
+  describe("未確定の書き込みを記録したあとの焦点", () => {
+    const row: SyncItem = {
+      recordId: 7,
+      itemId: "",
+      kind: "issue",
+      title: "返金導線",
+      body: "",
+      localId: "c1",
+      action: "created",
+      confirmed: false,
+    };
+    function withRow(rows: SyncItem[], status?: "pending" | "done") {
+      const detailProps = props();
+      const annotation = detailProps.annotations[0];
+      if (!annotation) throw new Error("注釈が無い");
+      return {
+        ...detailProps,
+        annotations: [
+          { ...annotation, state: "created" as const, unconfirmedItems: rows },
+        ],
+        resolution: {
+          ...detailProps.resolution,
+          states: (status ? { 7: { status } } : {}) as Record<number, ResolutionState>,
+        },
+      };
+    }
+
+    it("記録中に押したボタンが押せなくなったら、面へ戻す", () => {
+      const { rerender } = render(<AnnotationDetail {...withRow([row])} />);
+      const absent = screen.getByRole("button", { name: /無かった/ });
+      absent.focus();
+
+      rerender(<AnnotationDetail {...withRow([row], "pending")} />);
+
+      expect(absent).toBeDisabled();
+      expect(screen.getByRole("dialog")).toHaveFocus();
+    });
+
+    it("記録できて行が消えたら、面へ戻す", () => {
+      const { rerender } = render(<AnnotationDetail {...withRow([row])} />);
+      screen.getByRole("button", { name: /無かった/ }).focus();
+
+      rerender(<AnnotationDetail {...withRow([], "done")} />);
+
+      expect(screen.queryByRole("button", { name: /無かった/ })).toBeNull();
+      expect(screen.getByRole("dialog")).toHaveFocus();
     });
   });
 

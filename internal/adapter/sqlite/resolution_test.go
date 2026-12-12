@@ -271,6 +271,7 @@ func TestResolveUnconfirmedItem_OnlyListedRows(t *testing.T) {
 
 	// どれも書いていない。
 	assertResolution(t, db, ids["c1"], "", time.Time{}, false, "")
+	assertResolution(t, db, ids["e1"], "", time.Time{}, true, "PVTI_a")
 	assertResolution(t, db, ids["u1"], "", time.Time{}, false, "PVTI_a")
 	assertResolution(t, db, ids["done"], "absent", baseTime, false, "")
 	assertResolution(t, db, other["c9"], "", time.Time{}, false, "")

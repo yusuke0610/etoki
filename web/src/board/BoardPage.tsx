@@ -298,10 +298,11 @@ export function BoardPage({
     discard: discardRuns,
   } = useRunHistories(board.id);
   // 届いたか分からない書き込みを、確かめた結果で解く（ADR 0126）。記録できたら
-  // 注釈の状態を取り直す。
+  // 注釈の状態を取り直し、引いてある実行の履歴を捨てる。
   const { states: resolutions, resolve: resolveUnconfirmed } = useUnconfirmedResolution(
     board.id,
     refreshAnnotations,
+    discardRuns,
   );
 
   // キャンバスに渡す最初のシーンと、開いた時点でサーバーが持っていた画像

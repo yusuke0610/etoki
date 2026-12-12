@@ -85,8 +85,8 @@ func TestResolveUnconfirmedItem_Absent(t *testing.T) {
 func TestResolveUnconfirmedItem_PresentCreation(t *testing.T) {
 	t.Parallel()
 
-	gh := &stubGitHub{projectItems: []port.ProjectItem{
-		{ItemID: "PVTI_found", DatabaseID: 777, DraftIssue: true},
+	gh := &stubGitHub{projectItems: map[string][]port.ProjectItem{
+		"PVT_1": {{ItemID: "PVTI_found", DatabaseID: 777, DraftIssue: true}},
 	}}
 	r, id, record := seedUnconfirmedCreation(t, gh)
 
@@ -135,12 +135,12 @@ func TestResolveUnconfirmedItem_Rejects(t *testing.T) {
 			body:   map[string]any{"resolution": "present", "itemUrl": resolutionItemURL},
 			status: http.StatusUnprocessableEntity, code: apitypes.ErrorCodeItemNotInProject},
 		{name: "draft issue でない",
-			gh:     stubGitHub{projectItems: []port.ProjectItem{{ItemID: "PVTI_issue", DatabaseID: 777}}},
+			gh:     stubGitHub{projectItems: map[string][]port.ProjectItem{"PVT_1": {{ItemID: "PVTI_issue", DatabaseID: 777}}}},
 			body:   map[string]any{"resolution": "present", "itemUrl": resolutionItemURL},
 			status: http.StatusUnprocessableEntity, code: apitypes.ErrorCodeItemNotDraftIssue},
 		// 作った epic（stubGitHub が PVTI_a と振る）を指す。
 		{name: "記録済みの item",
-			gh:     stubGitHub{projectItems: []port.ProjectItem{{ItemID: "PVTI_a", DatabaseID: 777, DraftIssue: true}}},
+			gh:     stubGitHub{projectItems: map[string][]port.ProjectItem{"PVT_1": {{ItemID: "PVTI_a", DatabaseID: 777, DraftIssue: true}}}},
 			body:   map[string]any{"resolution": "present", "itemUrl": resolutionItemURL},
 			status: http.StatusConflict, code: apitypes.ErrorCodeItemAlreadyRecorded},
 		{name: "引けなかった", gh: stubGitHub{findErr: errors.New("github: boom")},
@@ -202,6 +202,14 @@ func TestResolveUnconfirmedItem_LookupFailures(t *testing.T) {
 		}
 		if got := decode[apitypes.ErrorResponse](t, rec); got.Code != tc.code {
 			t.Errorf("%v: code = %q, want %q", tc.err, got.Code, tc.code)
+		}
+		// 弾いた記録は未確定のまま残り、確定にも移らない。
+		items, open := unconfirmedOf(t, r, id)
+		if len(open) != 1 || open[0].RecordID != record {
+			t.Errorf("%v: 未確定 = %+v, want 記録 %d が残る", tc.err, open, record)
+		}
+		if len(items) != 1 {
+			t.Errorf("%v: GitHub にある = %+v, want epic だけ", tc.err, items)
 		}
 	}
 }

@@ -111,8 +111,7 @@ export function AnnotationFace({
   const busy =
     (interpretation.states[id]?.running ?? false) ||
     creation.states[id]?.status === "running";
-  useEffect(() => {
-    if (!busy || !open) return;
+  const recoverFocus = () => {
     const active = document.activeElement;
     const lost =
       active === null ||
@@ -120,7 +119,28 @@ export function AnnotationFace({
       (element.current?.contains(active) === true &&
         (active as HTMLButtonElement).disabled === true);
     if (lost) element.current?.focus();
+  };
+  useEffect(() => {
+    if (!busy || !open) return;
+    recoverFocus();
   }, [busy, open]);
+
+  // 未確定の書き込みの「あった / 無かった」も同じ（ADR 0126）。記録中は押した
+  // ボタンが押せなくなり、記録できたらその行ごと消える。**どちらでも焦点は
+  // 行き場を失う**ので、行の進み具合が変わるたびに面へ戻す。戻す先は面で、
+  // 行が消えても残る。
+  const resolutionKey = (a.unconfirmedItems ?? [])
+    .map(
+      (it) =>
+        `${it.recordId ?? ""}:${(it.recordId && resolution.states[it.recordId]?.status) || ""}`,
+    )
+    .join(",");
+  const lastResolutionKey = useRef(resolutionKey);
+  useEffect(() => {
+    if (lastResolutionKey.current === resolutionKey) return;
+    lastResolutionKey.current = resolutionKey;
+    if (open) recoverFocus();
+  });
 
   return (
     // 中の入力欄から泡立つ Escape を受けるだけで、面そのものは押させない。

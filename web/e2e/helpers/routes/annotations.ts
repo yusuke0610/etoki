@@ -255,8 +255,13 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
 /**
  * 確かめた結果を注釈の状態に写す（ADR 0126）。
  *
- * 在った作成は `items` に入り、ほかは `unconfirmedItems` から外れるだけ。
- * 在った作成の item ID はモックが名乗る（実物は貼った URL から GitHub で引く）。
+ * 在った作成は `items` に入り、在った更新は同じ `itemId` の中身を書いた内容に
+ * 置き換える（実物は最新の確定した行で畳み込む）。無かったものは
+ * `unconfirmedItems` から外れるだけ。在った作成の item ID はモックが名乗る
+ * （実物は貼った URL から GitHub で引く）。
+ *
+ * **キャンバスに無い注釈は、どちらの一覧も空になったら返さない。** 実物は
+ * 何も持たない注釈を一覧に載せない。
  *
  * **入力の弾き方はサーバーと同じにする**（`CreationService.ResolveUnconfirmed`）。
  * URL を添えてよいのは在った作成だけで、在った作成には URL が要る。緩くすると、
@@ -291,6 +296,25 @@ function resolveIn(
           confirmed: true,
         },
       ];
+    } else if (body.resolution === "present") {
+      // 更新が届いていた。同じ item の中身を書いた内容にする。
+      const written = { ...row, confirmed: true };
+      const items = a.items ?? [];
+      a.items = items.some((it) => it.itemId === row.itemId)
+        ? items.map((it) =>
+            it.itemId === row.itemId
+              ? { ...written, itemDatabaseId: it.itemDatabaseId }
+              : it,
+          )
+        : [...items, written];
+    }
+    const detached = mock.detached[boardId] ?? [];
+    if (
+      detached.some((x) => x === a) &&
+      (a.items ?? []).length === 0 &&
+      (a.unconfirmedItems ?? []).length === 0
+    ) {
+      mock.detached[boardId] = detached.filter((x) => x !== a);
     }
     return "ok";
   }

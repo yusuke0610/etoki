@@ -3555,6 +3555,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            413: components["responses"]["RequestTooLarge"];
             /**
              * @description 指した item を結べない。作成先の Project に無い
              *     （`item_not_in_project`）、上限まで探して見つからなかった

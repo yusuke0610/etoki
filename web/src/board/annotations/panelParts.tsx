@@ -124,7 +124,8 @@ export function UnconfirmedItems({
   annotationId?: string;
   resolution?: ResolutionProps;
 }) {
-  // 記録できた行は、取り直しを待たずに外す（`useUnconfirmedResolution`）。
+  // 記録できた行は、取り直しが終わったら外す。取り直しが失敗しても外す
+  // （`useUnconfirmedResolution`）。
   const open = items.filter(
     (it) => !(it.recordId && resolution?.states[it.recordId]?.status === "done"),
   );

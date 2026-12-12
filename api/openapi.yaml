@@ -1423,6 +1423,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/RequestTooLarge"
         "409":
           description: |
             指した item を、このボードの記録がすでに指している
