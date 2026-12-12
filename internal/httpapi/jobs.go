@@ -9,7 +9,7 @@ import (
 	"github.com/yusuke0610/etoki/internal/usecase"
 )
 
-// jobStore は 1 種類のジョブの置き場（InterpretationJobs / DiagramJobs）が持つ口。
+// jobStore は 1 種類のジョブの置き場（InterpretationJobs）が持つ口。
 //
 // 始める口（Start）は入れない。受け取る入力が種類ごとに違う。
 type jobStore[In, R any] interface {
@@ -18,7 +18,7 @@ type jobStore[In, R any] interface {
 	Discard(ctx context.Context, boardID, jobID string) error
 }
 
-// 以下の 3 つは、ジョブの一覧・取得・破棄の口の共通の形（ADR 0085 / 0091）。
+// 以下の 3 つは、ジョブの一覧・取得・破棄の口の共通の形（ADR 0085）。
 // 種類ごとに違うのは、ジョブを境界の DTO に詰め替える関数だけ。
 //
 // **未設定（nil）の判定は呼ぶ側に残す。** nil のポインタをインターフェースに

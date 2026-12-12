@@ -18,17 +18,8 @@ export type Granularity = Schemas["Granularity"];
 /** GitHub に作る draft issue の種別。epic と issue の 2 階層のみ。 */
 export type ItemKind = Schemas["ItemKind"];
 
-/** 図の種類。テンプレートとドラフト生成が同じ語彙を指す。 */
+/** 図の種類。ひな形と注釈の種別が同じ語彙を指す（ADR 0047）。 */
 export type DiagramKind = Schemas["DiagramKind"];
-
-/** 図のドラフトを直してきたやりとり 1 往復。サーバーは保存しない。 */
-export type DiagramTurn = Schemas["DiagramTurn"];
-
-/** ドラフト生成のリクエストボディ。保存済みシーンは読まれない。 */
-export type GenerateDiagramRequest = Schemas["GenerateDiagramRequest"];
-
-/** 生成された図のドラフト。まだキャンバスには置かれていない。 */
-export type DiagramDraft = Schemas["DiagramDraft"];
 
 /** ボードの共通部分。一覧と詳細の両方がこれを取り込む。シーンは含まない。 */
 export type BoardSummary = Schemas["BoardSummary"];
@@ -138,14 +129,6 @@ export type InterpretationContext = Schemas["InterpretationContext"];
 
 /** 同じボードの別の絵から作ったもの 1 件。種別とタイトルだけ（ADR 0093）。 */
 export type OtherItem = Schemas["OtherItem"];
-
-/**
- * 1 回の図のドラフト生成の、いまの様子（ADR 0091）。
- *
- * 解釈と同じく、始めるリクエストと受け取るリクエストが別。`request` は始めた
- * ときに送った入力で、開き直した画面が会話を戻すのに使う。
- */
-export type DiagramJob = Schemas["DiagramJob"];
 
 /** 作成した run。途中で失敗しても、作れたぶんは items に入る。 */
 export type CreatedRun = Schemas["CreatedRun"];

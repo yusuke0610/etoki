@@ -672,10 +672,10 @@ func (stuckLLM) Complete(ctx context.Context, _ port.VisionRequest) (port.Vision
 	return port.VisionResponse{}, ctx.Err()
 }
 
-// 1 回の呼び出しを待つ上限は、解釈と図のドラフト生成の両方に届く（ADR 0104）。
-// ユースケース層のテストは Options から先を見ないので、詰め替えで片方に渡し
-// 忘れるとここでしか気づけない。渡し忘れた側は既定の 5 分まで待ち続ける。
-func TestNewPassesLLMCallTimeoutToBothJobs(t *testing.T) {
+// 1 回の呼び出しを待つ上限は、解釈のジョブに届く（ADR 0104）。ユースケース層の
+// テストは Options から先を見ないので、詰め替えで渡し忘れるとここでしか気づけない。
+// 渡し忘れると既定の 5 分まで待ち続ける。
+func TestNewPassesLLMCallTimeoutToJobs(t *testing.T) {
 	t.Parallel()
 
 	opts := options(t, "")
@@ -723,33 +723,23 @@ func TestNewPassesLLMCallTimeoutToBothJobs(t *testing.T) {
 		return j
 	}
 
-	// 枠は解釈と図で 1 つを共有する（ADR 0044）ので、1 つずつ終わらせてから次へ進む。
-	for _, tc := range []struct {
-		name, start, jobs, body string
-	}{
-		{"解釈", "/api/boards/b1/annotations/annot-1/interpret", "/api/boards/b1/interpretation-jobs/", "{}"},
-		{"図の生成", "/api/boards/b1/diagram-draft", "/api/boards/b1/diagram-jobs/", `{"kind":"todo","prompt":"段取り"}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			started := do(t, http.MethodPost, tc.start, tc.body)
+	started := do(t, http.MethodPost, "/api/boards/b1/annotations/annot-1/interpret", "{}")
 
-			deadline := time.Now().Add(5 * time.Second)
-			got := started
-			for got.Status == "running" {
-				if time.Now().After(deadline) {
-					t.Fatal("ジョブが終わらない（1 回の上限が届いていない）")
-				}
-				time.Sleep(10 * time.Millisecond)
-				got = do(t, http.MethodGet, tc.jobs+started.ID, "")
-			}
-			// 1 回の上限に当たった時間切れは llm_timed_out（ADR 0127）。
-			if got.Status != "failed" || got.Error == nil || got.Error.Code != "llm_timed_out" {
-				t.Fatalf("job = %+v, want failed with llm_timed_out", got)
-			}
-			if !strings.Contains(got.Error.Error, "no response within 50ms") {
-				t.Errorf("error = %q, want the limit that was reached", got.Error.Error)
-			}
-		})
+	deadline := time.Now().Add(5 * time.Second)
+	got := started
+	for got.Status == "running" {
+		if time.Now().After(deadline) {
+			t.Fatal("ジョブが終わらない（1 回の上限が届いていない）")
+		}
+		time.Sleep(10 * time.Millisecond)
+		got = do(t, http.MethodGet, "/api/boards/b1/interpretation-jobs/"+started.ID, "")
+	}
+	// 1 回の上限に当たった時間切れは llm_timed_out（ADR 0127）。
+	if got.Status != "failed" || got.Error == nil || got.Error.Code != "llm_timed_out" {
+		t.Fatalf("job = %+v, want failed with llm_timed_out", got)
+	}
+	if !strings.Contains(got.Error.Error, "no response within 50ms") {
+		t.Errorf("error = %q, want the limit that was reached", got.Error.Error)
 	}
 }
 
@@ -1052,7 +1042,7 @@ func TestNewPassesSetupHintsToRouter(t *testing.T) {
 	}
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
-		"/api/boards/b/diagram-draft", strings.NewReader("{}"))
+		"/api/boards/b/annotations/a/interpret", strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")
 	req.Host = "127.0.0.1:8080"
 	rec := httptest.NewRecorder()

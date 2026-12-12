@@ -12,8 +12,6 @@
  * **畳んで見せるのはサーバーが返した本文だけ。** 応答が返ってこなかったときの
  * 例外は console に固定する（`web/CLAUDE.md`）。
  */
-import { MERMAID_MAX_TEXT_SIZE } from "../excalidraw/mermaid";
-import { ACCEPTED_KINDS_LABEL, type PasteFailure } from "../excalidraw/mermaidPaste";
 import { log } from "../app/logger";
 import { ApiError } from "./boards";
 import type { ErrorCode, ProjectFieldRequirement } from "./types";
@@ -77,7 +75,7 @@ export function missingProjectFieldsMessage(
  *
  * **`Record` にすることが担保。** `ErrorCode` は `api/openapi.yaml` からの
  * 生成物なので、契約に code を足して文言を書き忘れると `tsc` が落ちる
- * （`web/src/board/diagram/diagramLabels.ts` の `DIAGRAM_KIND_LABELS` と同じ形）。
+ * （`web/src/board/annotations/diagramLabels.ts` の `DIAGRAM_KIND_LABELS` と同じ形）。
  *
  * 書くのは**次に何をすればよいか**。同じステータスでも打ち手が違うから code を
  * 分けたのであって、原因の言い換えだけでは分けた意味が無い。
@@ -129,8 +127,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   // 配線だけ（環境変数の名前を書かない ADR 0083 と同じ理由）。名前はサーバーの
   // 本文として「詳細」に出る。
   project_field_missing: `作成先の Project に、${projectFieldsPhrase(ALL_PROJECT_FIELDS)}が要ります。GitHub 側で作ってから押し直せば、ボードはそのままで続けられます。フィールドの名前は詳細にあります。`,
-  // LLM の呼び出しの失敗は打ち手で分ける（ADR 0087）。**どれも「絵解き」と
-  // 言い切らない。** 図の生成でも同じ code が返る。
+  // LLM の呼び出しの失敗は打ち手で分ける（ADR 0087）。
   // llm_unavailable は原因を名乗らなかった失敗の受け皿でもある（差し込んだ
   // 実装が名乗らない、認証、接続先の誤り）。鍵と接続に決めつけない。
   llm_unavailable:
@@ -154,22 +151,11 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
     "LLM の応答を待ちきれませんでした。etoki を起動する側で待つ上限を延ばすか、速いモデルにするか、一度に頼む量を減らして試してください。",
   interpretation_failed:
     "LLM の出力が期待した形になりませんでした。もう一度試してください。",
-  // 接続はできたが図が返らなかった。llm_unavailable と打ち手が違う。あちらは
-  // 設定を見る話で、こちらは頼み方を変える話。
-  diagram_failed:
-    "図を生成できませんでした。指示を具体的にして、もう一度試してください。",
-  // 送った内容は正しく、積み上がりすぎただけ（ADR 0041）。**古いやりとりは
-  // こちらでは捨てない**ので、やり直すかどうかを選べるように言い切る。
-  diagram_chat_too_long:
-    "会話が長くなりすぎました。新しい会話として最初から指示し直してください。",
   // LLM を叩く実行の上限（ADR 0044）。**打ち手が違うので畳まない。**
   // 片方は待つ長さの話、もう片方は「もう 1 つ走っている」話。
-  // **「絵解き」と言い切らない。** 枠は図のドラフト生成と共有なので、こちらは
-  // 図の側にも出る。片方の名前で書くと、もう片方で見たときに食い違う。
   rate_limited:
     "実行できる回数の上限に達しました。しばらく時間をおいてから試してください。",
-  concurrency_limited:
-    "絵解きか図の生成がまだ実行中です。終わるのを待ってから試してください。",
+  concurrency_limited: "絵解きがまだ実行中です。終わるのを待ってから試してください。",
   creation_incomplete:
     "draft issue を 1 件も作れませんでした。GitHub 側の状態を確かめてください。",
   github_unavailable:
@@ -390,71 +376,6 @@ export function targetProjectMissingFailure(): Failure {
       "作成先の Project が GitHub 側で見つかりませんでした。消されたか、権限が変わっています。",
     detail: "",
   };
-}
-
-/**
- * 生成した図がキャンバスに置ける形にならなかった（ADR 0040 / 0041）。
- *
- * `ErrorCode` を持たない。サーバーは 200 を返していて、手元の変換器が
- * 「置けない形」と判断しただけ。**それでも文言はここに置く**（`web/CLAUDE.md`）。
- * コンポーネントに書くと、同じ「置けません」がまた散る。
- *
- * `detail` は空にする。変換器のメッセージは英語の内部文言で、利用者の打ち手は
- * 「図の種類を変える」だけ（`web/CLAUDE.md` の「例外の中身は画面に出さない」）。
- */
-export function diagramNotPlaceableFailure(): Failure {
-  return {
-    message:
-      "この図はキャンバスに置ける形になりませんでした。図の種類を変えて試してください。",
-    detail: "",
-  };
-}
-
-/**
- * 貼った mermaid をキャンバスに置けなかった（ADR 0062）。
- *
- * `ErrorCode` を持たない。サーバーを通らず、手元の前検査と変換器が判断した
- * だけ。**それでも文言はここに置く**（`web/CLAUDE.md`）。
- *
- * 図のドラフト（`diagramNotPlaceableFailure`）と文を分けるのは、**頼み直す
- * 相手がいない**ため。あちらの「種類を変えて」は LLM への頼み方の話で、
- * 貼った人が直すのは貼ったもの。どの理由でもキャンバスには触っていないので、
- * そう言い切る。
- *
- * **構文エラーのときだけ `detail` にパーサのメッセージを載せる。** 「例外の
- * 中身は画面に出さない」（`web/CLAUDE.md`）の例外。貼った本人しか直せず、
- * どこが読めなかったかは mermaid の位置つきの英文にしか無い。畳んで添え、
- * 前に出すのは固定文にする（サーバーの本文と同じ扱い、ADR 0034）。
- */
-export function mermaidPasteFailure(reason: PasteFailure, detail: string): Failure {
-  switch (reason) {
-    case "empty":
-      return {
-        message: "フェンスの中に図がありません。キャンバスはそのままです。",
-        detail: "",
-      };
-    case "kind":
-      return {
-        message: `置けるのは ${ACCEPTED_KINDS_LABEL} だけです。キャンバスはそのままです。`,
-        detail: "",
-      };
-    case "tooLarge":
-      return {
-        message: `mermaid が変換できる長さ（${MERMAID_MAX_TEXT_SIZE.toLocaleString("ja-JP")} 文字）を超えています。図を分けて貼ってください。キャンバスはそのままです。`,
-        detail: "",
-      };
-    case "syntax":
-      return {
-        message:
-          "mermaid として読めませんでした。詳細の行番号を手がかりに直してください。キャンバスはそのままです。",
-        detail,
-      };
-    case "unsupported":
-      return {
-        message: "この図は図形に分解できませんでした。キャンバスはそのままです。",
-        detail: "",
-      };
-  }
 }
 
 /**

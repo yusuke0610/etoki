@@ -1,7 +1,7 @@
 import { FONT_FAMILY } from "@excalidraw/excalidraw";
 import { describe, expect, it } from "vitest";
 
-import { diagramKinds } from "../board/diagram/diagramLabels";
+import { diagramKinds } from "../board/annotations/diagramLabels";
 import {
   ETOKI_NAMESPACE,
   isAnnotation,

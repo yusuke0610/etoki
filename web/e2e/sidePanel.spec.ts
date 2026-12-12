@@ -1,51 +1,32 @@
 import { expect, test } from "@playwright/test";
 
-import { openBoardWithMock, openPanelTab } from "./helpers/board";
+import { openBoardWithMock } from "./helpers/board";
 import { BOARD_ID, baseMock } from "./helpers/fixtures";
 
 /**
- * 右のパネル（`SidePanel`、ADR 0065）。「絵解いた」（注釈）と「etoki AI」（図の
- * ドラフト）をタブで並べる。
+ * 右のパネル（`SidePanel`、ADR 0065）。並ぶタブは「絵解いた」（注釈）の 1 つ
+ * （「etoki AI」は ADR 0137 で外した）。
  *
- * **守りたいのは「切り替えても手元の作業が消えない」こと。** Excalidraw の
- * `Sidebar` に載せなかった理由がそれで（閉じるとタブの中身ごと外れる）、1 度
- * 開いたタブは描いたまま隠している。ここが崩れると、図への指示の書きかけが
- * タブを切り替えただけで消える。
+ * **守りたいのは「畳んでも中身が外れない」こと。** Excalidraw の `Sidebar` に
+ * 載せなかった理由がそれで（閉じるとタブの中身ごと外れる）、畳んだパネルは
+ * 描いたまま隠している。
  *
  * 下書きの手直しはタブではなく注釈の詳細に出る。消えないことはそちらで見る
  * （`annotationDetail.spec.ts`）。
  */
 test.describe("右のパネル", () => {
-  test("図のドラフトの書きかけの指示は、タブを切り替えても残る", async ({ page }) => {
-    await openBoardWithMock(page, baseMock());
-
-    const chat = await openPanelTab(page, "etoki AI");
-    await chat.getByLabel("図への指示").fill("返金の分岐も足して");
-
-    await openPanelTab(page, "絵解いた");
-    await openPanelTab(page, "etoki AI");
-
-    await expect(chat.getByLabel("図への指示")).toHaveValue("返金の分岐も足して");
-  });
-
-  // WAI-ARIA の tabs の形。矢印で隣のタブへ移り、そのまま開く。選ばれている
-  // タブだけが Tab キーで止まる。
-  test("矢印キーで隣のタブへ移り、そのタブが開く", async ({ page }) => {
+  // WAI-ARIA の tabs の形。矢印で隣のタブへ移り、端から先は反対の端へ回る。
+  // タブが 1 つなので、移っても同じタブに留まり、開いたまま。
+  test("矢印キーを押しても、タブは選ばれたまま開いている", async ({ page }) => {
     await openBoardWithMock(page, baseMock());
 
     const annotations = page.getByRole("tab", { name: "絵解いた", exact: true });
     await annotations.focus();
     await page.keyboard.press("ArrowRight");
 
-    const diagram = page.getByRole("tab", { name: "etoki AI", exact: true });
-    await expect(diagram).toBeFocused();
-    await expect(diagram).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("tabpanel", { name: "etoki AI" })).toBeVisible();
-    await expect(annotations).toHaveAttribute("tabindex", "-1");
-
-    // 端から先は反対の端へ回る。
-    await page.keyboard.press("ArrowRight");
     await expect(annotations).toBeFocused();
+    await expect(annotations).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel", { name: "絵解いた" })).toBeVisible();
   });
 
   // 切れると: 「絵解いた」の先頭（「絵 0 件」の見出しと案内）はフォーカスできない
@@ -68,26 +49,27 @@ test.describe("右のパネル", () => {
     await expect(panel).toBeFocused();
   });
 
-  // 畳める（#202）。**畳んでも中身は外さない。** 外すと、図への指示の書きかけが
-  // 畳んだだけで消える（タブを切り替えたときと同じ理由）。
-  test("畳むと帯が残り、開き直すと書きかけが残っている", async ({ page }) => {
+  // 畳める（#202）。**畳んでも中身は外さない。** 枠を隠すだけにしてある。
+  test("畳むと帯が残り、中身は隠れるだけで、開き直すとタブへ焦点が戻る", async ({
+    page,
+  }) => {
     await openBoardWithMock(page, baseMock());
-
-    const chat = await openPanelTab(page, "etoki AI");
-    await chat.getByLabel("図への指示").fill("返金の分岐も足して");
 
     await page.getByRole("button", { name: "パネルを閉じる" }).click();
     await expect(page.getByRole("tablist", { name: "パネル" })).toBeHidden();
     const rail = page.getByRole("navigation", { name: "パネル" });
     await expect(rail).toBeVisible();
+    // 隠れているが、DOM からは外れていない。
+    await expect(page.locator("#side-panel")).toBeHidden();
+    await expect(page.locator("#side-panel aside.panel")).toHaveCount(1);
     // 畳んだら焦点は帯の「いまのタブ」へ。押したボタンが消えるので、移さないと
     // body に落ちる。
-    await expect(rail.getByRole("button", { name: "etoki AI" })).toBeFocused();
+    const opener = rail.getByRole("button", { name: /^絵解いた/ });
+    await expect(opener).toBeFocused();
 
-    await rail.getByRole("button", { name: "etoki AI" }).click();
+    await opener.click();
     await expect(rail).toBeHidden();
-    await expect(page.getByRole("tab", { name: "etoki AI", exact: true })).toBeFocused();
-    await expect(chat.getByLabel("図への指示")).toHaveValue("返金の分岐も足して");
+    await expect(page.getByRole("tab", { name: "絵解いた", exact: true })).toBeFocused();
   });
 
   // 畳んでいるあいだも状態を隠さない（ADR 0064）。添えるのは手を打つ必要が
@@ -106,10 +88,6 @@ test.describe("右のパネル", () => {
       }),
     ).toBeVisible();
     await expect(rail.getByText("作成済み")).toHaveCount(0);
-    // 件数の無いタブは名前だけ。
-    await expect(
-      rail.getByRole("button", { name: "etoki AI", exact: true }),
-    ).toBeVisible();
   });
 
   // 開閉は端末ごとに覚え、ボードをまたいで同じにする。

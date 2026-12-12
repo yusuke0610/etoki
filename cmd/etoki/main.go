@@ -67,7 +67,7 @@ environment:
                         手元の LLM 向け。Anthropic の接続先では起動時に断る
   ETOKI_LLM_EFFORT      思考の深さ（low / medium / high / xhigh / max）
                         未設定なら送らず、モデルの既定に任せる
-  ETOKI_LLM_MAX_CONCURRENT     1 人が同時に走らせられる解釈・図の生成の数
+  ETOKI_LLM_MAX_CONCURRENT     1 人が同時に走らせられる解釈の数
                                （既定: ` + strconv.Itoa(etoki.DefaultLLMMaxConcurrent) + `）
   ETOKI_LLM_RATE_LIMIT         ETOKI_LLM_RATE_WINDOW のあいだに始められる回数
                                未設定なら無制限。単独で設定してよく、

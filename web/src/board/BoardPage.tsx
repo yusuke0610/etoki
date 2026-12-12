@@ -19,8 +19,6 @@ import { useExclusion } from "./exclusion";
 import { useEditedDrafts } from "./annotations/useEditedDrafts";
 import { useInterpretations } from "./annotations/useInterpretations";
 import { UsageGuideDialog } from "./UsageGuideDialog";
-import { type DiagramMode } from "./diagram/DiagramTab";
-import { useDiagramDraft } from "./diagram/useDiagramDraft";
 import { projectLabel } from "../boards/grouping";
 import { SaveConflictAlert, SceneLimitWarning } from "./BoardAlerts";
 import { BoardBar } from "./BoardBar";
@@ -29,7 +27,7 @@ import { BoardContext } from "./BoardContext";
 import { BoardMenu } from "./BoardMenu";
 import { BoardStatus } from "./BoardStatus";
 import { DeleteConfirm } from "./DeleteConfirm";
-import { AnnotationsTabContent, DiagramTabContent } from "./PanelTabContents";
+import { AnnotationsTabContent } from "./PanelTabContents";
 import { PremiseDialog } from "./premise/PremiseDialog";
 import { usePremise } from "./premise/usePremise";
 import { SidePanel, type TabSpec } from "./SidePanel";
@@ -258,8 +256,6 @@ export function BoardPage({
   // 持つ。** 閉じても消えない。開くのはキャンバスのメニュー。
   const premise = usePremise({ board, onChanged: onPremiseChanged });
   const openPremise = premise.openEditor;
-  // 図のドラフトのタブで、LLM に作らせるか mermaid を貼るか（`DiagramTab`）。
-  const [diagramMode, setDiagramMode] = useState<DiagramMode>("generate");
   // 注釈の詳細の開閉（`useAnnotationDetail`）。保存で消えた注釈の詳細は閉じる。
   const { detailId, detailRequest, openDetail, closeDetail } =
     useAnnotationDetail(annotations);
@@ -326,29 +322,6 @@ export function BoardPage({
     scheduleMeasure,
   });
 
-  // 図のドラフト（LLM に作らせる・mermaid を貼る・置く）。`useDiagramDraft`。
-  const {
-    chat,
-    prompt: diagramPrompt,
-    setPrompt: setDiagramPrompt,
-    generate: generateDiagram,
-    changeKind: handleChangeKind,
-    placeDraft,
-    draftPlaced,
-    pasteText,
-    setPasteText,
-    pasteMermaid,
-  } = useDiagramDraft({
-    api,
-    boardId: board.id,
-    currentElements,
-    updateElements,
-    // 置いた図を見せる。スマホでは全面のパネルがキャンバスを隠している（#199）。
-    onPlaced: closePhonePanel,
-    // 未設定のうちは引かない。capabilities が届くまで（null）も待つ。
-    enabled: capabilities?.diagramDraft === true,
-  });
-
   // 表を置く・検索の面を開く・フレームへ寄せる（`useCanvasCommands`）。
   const { addTable, openSearch, focusFrame } = useCanvasCommands({
     api,
@@ -397,9 +370,6 @@ export function BoardPage({
    * 待つあいだに描き足していたら、いまのキャンバスは保存したものではないので、
    * 比べられない。途中の回で止まった保存（`complete` が false）も、保存済み
    * シーンがキャンバスと食い違うので比べられない。どちらも全部捨てる。
-   *
-   * **図のドラフトの会話は捨てない。** 生成は保存済みシーンを読まないので、
-   * 保存しても前提が変わらない（解釈との非対称、ADR 0041）。
    *
    * 注釈の状態の取り直しは**etoki 自身の状態の読み直しであって GitHub への
    * 同期ではない**（`.claude/rules/async-ui.md`）。保存の排他の中で待つので、
@@ -471,8 +441,8 @@ export function BoardPage({
   // キャンバスより上に生きているので、残すと別のボードの画面や一覧に並ぶ。
   // **key の有無で選ばない**（#517）。ボードの画面から出した通知には印が付いて
   // いる（`useBoardNotify`）ので、印で下げる。key で数え上げていたころは、key の
-  // 無い通知（取り込み・改名・削除・作成先の名前の取り直し・mermaid の貼り付けの
-  // 失敗）が一覧にも別のボードにも残った。とくに残せないのは次のもの。
+  // 無い通知（取り込み・改名・削除・作成先の名前の取り直しの失敗）が一覧にも
+  // 別のボードにも残った。とくに残せないのは次のもの。
   //
   // - `SAVE_FAILED` — 「再試行」が呼ぶのは押した時点の save、つまり**いま開いて
   //   いるボードの保存**なので、読んでいる文と起きることが食い違う。
@@ -535,9 +505,6 @@ export function BoardPage({
   // **引くのはここ 1 箇所で、下へは文言として渡す。** 各コンポーネントで
   // 引き直すと、同じ判定が枝の数だけ増える。
   const interpretationUnavailable = unavailableReason(capabilities, "interpretation");
-  // **解釈とは別に引く。** 同じ LLM の設定で決まるが、答えている問いが違う
-  // （ADR 0041）。片方から推し量ると、使えると案内したほうが 503 を返す。
-  const diagramUnavailable = unavailableReason(capabilities, "diagramDraft");
   const creationUnavailable = unavailableReason(capabilities, "creation");
 
   const annotationIdsOnCanvas = new Set(
@@ -749,10 +716,10 @@ export function BoardPage({
   );
 
   /*
-   * 「絵解いた」（注釈）と「etoki AI」（図のドラフト）は右の 1 か所にタブで並べる
-   * （ADR 0065）。ボードそのものの管理（背景や使い方）は、ここではなくメニューから
-   * ダイアログで開く（ADR 0078）。スマホの上の帯（`BoardBar`）も、同じタブから
-   * 開くボタンを作る。中身と境界の包み方は `PanelTabContents`。
+   * 「絵解いた」（注釈）は右の 1 か所にタブで並べる（ADR 0065）。ボードそのものの
+   * 管理（背景や使い方）は、ここではなくメニューからダイアログで開く（ADR 0078）。
+   * スマホの上の帯（`BoardBar`）も、同じタブから開くボタンを作る。中身と境界の
+   * 包み方は `PanelTabContents`。
    */
   // 印の札にも一覧と同じ見出しを出す（#517、ADR 0022 の追記）。名前はキャンバスの
   // 値、番号は保存済みの一覧の位置で、カードと同じ規則。**パネルの境界の外で
@@ -790,34 +757,6 @@ export function BoardPage({
           projectLink={link}
           onOpenDetail={openDetail}
           onOpenGuide={openGuide}
-        />
-      ),
-    },
-    // 図のドラフト。LLM が未設定でもタブは出す。**黙って消さず、開いた先で
-    // 理由を見せる**（ADR 0030、中核思想 3）。mermaid を貼る口（ADR 0062）も
-    // 同じタブに置く。LLM を通さないので未設定でも使える。
-    {
-      id: "diagram",
-      label: "etoki AI",
-      content: (
-        <DiagramTabContent
-          mode={diagramMode}
-          onModeChange={setDiagramMode}
-          chat={{
-            chat,
-            prompt: diagramPrompt,
-            onPromptChange: setDiagramPrompt,
-            onChangeKind: handleChangeKind,
-            onSend: generateDiagram,
-            onPlace: () => void placeDraft(),
-            placed: draftPlaced,
-            unavailable: diagramUnavailable,
-          }}
-          paste={{
-            text: pasteText,
-            onChangeText: setPasteText,
-            onPlace: pasteMermaid,
-          }}
         />
       ),
     },
@@ -934,9 +873,9 @@ export function BoardPage({
 
             {/*
               右のパネル（`panelTabs`）。**並べられる幅ではキャンバスを覆わない。**
-              図のドラフトは置いた図がどこに出るかを見ながら直す道具なので、上に
-              敷くと「置く」を押した結果が確かめられない。並べるとキャンバスが
-              モバイル用 UI になる幅では重ね、スマホでは全面に開く（#199）。
+              上に敷くと、描いている絵の右側がパネルの下に隠れる。並べると
+              キャンバスがモバイル用 UI になる幅では重ね、スマホでは全面に開く
+              （#199）。
             */}
             <SidePanel
               active={panelTab}

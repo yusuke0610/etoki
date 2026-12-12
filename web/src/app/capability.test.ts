@@ -6,7 +6,6 @@ import { unavailableReason } from "./capability";
 
 const all: Capabilities = {
   interpretation: true,
-  diagramDraft: true,
   creation: true,
   mcpConnections: true,
 };
@@ -21,9 +20,6 @@ describe("unavailableReason", () => {
     expect(unavailableReason({ ...all, interpretation: false }, "interpretation")).toBe(
       ERROR_MESSAGES.llm_not_configured,
     );
-    expect(unavailableReason({ ...all, diagramDraft: false }, "diagramDraft")).toBe(
-      ERROR_MESSAGES.llm_not_configured,
-    );
     expect(unavailableReason({ ...all, creation: false }, "creation")).toBe(
       ERROR_MESSAGES.github_not_configured,
     );
@@ -33,11 +29,10 @@ describe("unavailableReason", () => {
   });
 
   // **設定するものが違えば違う文言。** 畳むと「何を設定すればよいか」を
-  // 言えない。逆に、同じものを設定すれば直る機能は同じ文言でよい。
+  // 言えない。
   it("設定するものが違えば違う文言を出す", () => {
     const none: Capabilities = {
       interpretation: false,
-      diagramDraft: false,
       creation: false,
       mcpConnections: false,
     };
@@ -46,19 +41,12 @@ describe("unavailableReason", () => {
     );
 
     expect(new Set(messages).size).toBe(messages.length);
-
-    // 解釈と生成は同じ LLM の設定で直る。**capabilities は別々に持つが**
-    // （答えている問いが違う、ADR 0041）、直し方が同じなら文言も同じでよい。
-    expect(unavailableReason(none, "diagramDraft")).toBe(
-      unavailableReason(none, "interpretation"),
-    );
   });
 
   // まだ引けていない状態を「使えない」に倒すと、確かめていないことを確かめた
   // ように見せることになる（中核思想 3）。押させておけば 503 が理由を返す。
   it("まだ確かめていないうちは止めない", () => {
     expect(unavailableReason(null, "interpretation")).toBeNull();
-    expect(unavailableReason(null, "diagramDraft")).toBeNull();
     expect(unavailableReason(null, "creation")).toBeNull();
     expect(unavailableReason(null, "mcpConnections")).toBeNull();
   });

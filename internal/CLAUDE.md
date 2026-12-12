@@ -26,12 +26,12 @@ UI は未保存の変更があることを表示する。
 この流れのどこかで守る約束のうち、複数のパッケージにまたがるものはここに、
 1 つのパッケージで閉じるものはそのディレクトリに置く。
 
-| 場所                                | 中身                                                         |
-| ----------------------------------- | ------------------------------------------------------------ |
-| `internal/domain/CLAUDE.md`         | `content_hash` の入力、解釈の結果の検査（epic / issue）      |
-| `internal/usecase/CLAUDE.md`        | 一覧の件数、解釈の入力、図のドラフト生成、LLM の上限、作成先 |
-| `internal/httpapi/CLAUDE.md`        | Gin ハンドラ、境界の DTO とエラー、Origin 検証               |
-| `internal/adapter/github/CLAUDE.md` | GitHub アダプタのページングなど、API を叩く側の縁            |
+| 場所                                | 中身                                                    |
+| ----------------------------------- | ------------------------------------------------------- |
+| `internal/domain/CLAUDE.md`         | `content_hash` の入力、解釈の結果の検査（epic / issue） |
+| `internal/usecase/CLAUDE.md`        | 一覧の件数、解釈の入力、LLM の上限、作成先              |
+| `internal/httpapi/CLAUDE.md`        | Gin ハンドラ、境界の DTO とエラー、Origin 検証          |
+| `internal/adapter/github/CLAUDE.md` | GitHub アダプタのページングなど、API を叩く側の縁       |
 
 ## シーンと画像の保存
 
@@ -158,9 +158,9 @@ UI は未保存の変更があることを表示する。
 - **LLM の呼び出しの失敗は打ち手で分ける**（ADR 0087）。打ち切り・拒否・上流の
   混雑は、アダプタが `port.ErrLLMTruncated` / `ErrLLMRefused` / `ErrLLMOverloaded`
   を名乗り、ユースケース層が自分の sentinel に写す。**写すのは `llmCallError` の
-  1 箇所で、解釈も図の生成もそこを通す。** **port の sentinel は `%v` で文言だけ
-  残し、入れ子にしない**（httpapi の表は「sentinel は入れ子にならない」前提）。
-  名乗らない失敗は `ErrLLMUnavailable` に落ち、元のエラーは `%w` のまま
+  1 箇所で、LLM を叩く経路はどれもそこを通す。** **port の sentinel は `%v` で
+  文言だけ残し、入れ子にしない**（httpapi の表は「sentinel は入れ子にならない」
+  前提）。名乗らない失敗は `ErrLLMUnavailable` に落ち、元のエラーは `%w` のまま
   （`context.Canceled` を辿るため）。**どれも再送しない。**
   - **時間切れ（`ErrLLMTimedOut`）は port を通らない**（ADR 0127）。1 回の上限を
     掛けたユースケース層が `ctx` の原因で見分け、実装の名乗りより先に決める。

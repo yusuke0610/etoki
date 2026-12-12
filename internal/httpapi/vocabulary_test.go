@@ -59,10 +59,9 @@ func TestVocabulary_MatchesContract(t *testing.T) {
 			name: "ProjectFieldsStatus", dir: "internal/usecase",
 		},
 		{
-			// ジョブの状態（ADR 0085 / 0091）。usecase では解釈と図のドラフト生成で
-			// 1 つの型だが、契約はジョブの型ごとに inline の enum を持つ。
+			// ジョブの状態（ADR 0085）。契約はジョブの型ごとに inline の enum を持つ。
 			name: "JobStatus", dir: "internal/usecase",
-			apiNames: []string{"InterpretationJobStatus", "DiagramJobStatus"},
+			apiNames: []string{"InterpretationJobStatus"},
 		},
 		{
 			name: "RunOutcome", dir: "port",

@@ -13,7 +13,6 @@ import {
   openBoard,
   openBoardMenu,
   openBoardWithMock,
-  openMermaidPaste,
   openPanelTab,
   picker,
   saveButton,
@@ -61,7 +60,6 @@ test.describe("押せない理由が本文として読める", () => {
       status: 200,
       body: {
         interpretation: false,
-        diagramDraft: false,
         creation: true,
         mcpConnections: false,
       },
@@ -73,49 +71,6 @@ test.describe("押せない理由が本文として読める", () => {
       detail.getByRole("button", { name: "絵解く" }),
       "LLM が未設定です。",
     );
-  });
-
-  // 図のドラフトも同じ LLM の設定で決まるが、答えている問いは解釈と別
-  // （ADR 0041）。**diagramChat.spec.ts は id の値を見ている。** こちらが見るのは、
-  // その先が実在して読めること。
-  test("生成する：LLM が未設定のとき", async ({ page }) => {
-    const mock = baseMock();
-    mock.capabilities = {
-      status: 200,
-      body: {
-        interpretation: false,
-        diagramDraft: false,
-        creation: true,
-        mcpConnections: false,
-      },
-    };
-    await openBoardWithMock(page, mock);
-    await openPanelTab(page, "etoki AI");
-
-    await expectBlockedReason(
-      page.getByRole("button", { name: "生成", exact: true }),
-      "LLM が未設定です。",
-    );
-  });
-
-  // 置いた図がキャンバスに残っているあいだは、同じ図を置き直させない（ADR 0040 の
-  // 追記）。**消せばまた置けることまで読めないと、置き直すには「直す」で往復を
-  // 使うしかないと読める。**
-  test("キャンバスに置く：置いた図が残っているとき", async ({ page }) => {
-    await openBoardWithMock(page, baseMock());
-    await openPanelTab(page, "etoki AI");
-    await page.getByLabel("図への指示").fill("注文から出荷までの流れ");
-    await page.getByRole("button", { name: "生成", exact: true }).click();
-    const place = page.getByRole("button", { name: "キャンバスに置く" });
-    // 理由は押したあとに出るので、知らせる箱は押す前から描いておく（#412）。
-    // 箱ごと出し入れすると、読み上げは中身が出たことを拾わない。
-    await expect(page.locator(".diagram-chat [role='status']")).not.toHaveCount(0);
-    await place.click();
-
-    const reason =
-      "この図はキャンバスに置いてあるので、置き直せません。置いた図を消すと、また置けます。";
-    await expectBlockedReason(place, reason);
-    await expect(page.getByRole("status").filter({ hasText: reason })).toHaveCount(1);
   });
 
   // 作成は取り消せない（ADR 0009）。何が足りなくて押せないのかが読めないと、
@@ -749,7 +704,6 @@ for (const colorScheme of ["light", "dark"] as const) {
         status: 200,
         body: {
           interpretation: true,
-          diagramDraft: true,
           creation: false,
           mcpConnections: false,
         },
@@ -821,49 +775,6 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     test("ボードを開いた状態", async ({ page }) => {
       await openBoardWithMock(page, baseMock());
-
-      await expectNoAxeViolations(page);
-    });
-
-    // 図のドラフトのチャットは、右のパネルのタブの 1 つ（ADR 0065）。
-    // **開かないと DOM に出ない**ので、上の 2 つでは一度も掛かっていない。
-    // 生成結果を出したところまで開けて、`.diagram-mermaid` と
-    // 「ここまでのやりとり」まで含めて見る。
-    test("図のドラフトを生成した状態", async ({ page }) => {
-      await openBoardWithMock(page, baseMock());
-
-      await openPanelTab(page, "etoki AI");
-      await page.getByLabel("図への指示").fill("注文から出荷までの流れ");
-      await page.getByRole("button", { name: "生成", exact: true }).click();
-      await page.locator(".diagram-mermaid").waitFor();
-
-      await expectNoAxeViolations(page);
-    });
-
-    // 置き直せない理由は、置いたあとにしか DOM に出ない（ADR 0040 の追記）。
-    // 上の「生成した状態」では一度も掛かっていない。
-    test("図のドラフトを置いた状態", async ({ page }) => {
-      await openBoardWithMock(page, baseMock());
-
-      await openPanelTab(page, "etoki AI");
-      await page.getByLabel("図への指示").fill("注文から出荷までの流れ");
-      await page.getByRole("button", { name: "生成", exact: true }).click();
-      await page.getByRole("button", { name: "キャンバスに置く" }).click();
-      await page.locator("#diagram-placed").waitFor();
-
-      await expectNoAxeViolations(page);
-    });
-
-    // mermaid の貼り付けは、図のドラフトのタブの中で切り替えて出す（ADR 0062、
-    // `DiagramTab`）。**開かないと DOM に出ない。** 構文エラーまで出して、失敗の
-    // 帯と畳んだ本文を含めて見る。
-    test("mermaid の貼り付けで構文エラーを出した状態", async ({ page }) => {
-      await openBoardWithMock(page, baseMock());
-
-      await openMermaidPaste(page);
-      await page.getByLabel("貼る mermaid").fill("flowchart TD\n  A[[[[ -->");
-      await page.getByRole("button", { name: "キャンバスに置く" }).click();
-      await page.locator(".mermaid-paste .error").waitFor();
 
       await expectNoAxeViolations(page);
     });

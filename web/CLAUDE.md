@@ -15,7 +15,6 @@
 | `web/src/boards/`                      | ボードの一覧と、新しいボードのダイアログ                 |
 | `web/src/board/`                       | 1 枚のボードの画面、そのフック、排他の表、右のパネルの枠 |
 | `web/src/board/annotations/`           | 注釈のパネルと詳細、解釈・作成・実行の履歴               |
-| `web/src/board/diagram/`               | 図のドラフトのチャットと mermaid の貼り付け              |
 | `web/src/board/target/`                | 作成先の選択と、GitHub へ辿るリンク                      |
 | `web/src/excalidraw/`                  | キャンバスに置くものと、シーンを読む純関数               |
 | `web/src/connections/`                 | MCP のクライアントへの同意の画面と、接続の一覧           |
@@ -38,19 +37,18 @@
 1 つのディレクトリで閉じる約束はそのディレクトリの `CLAUDE.md` に、画面を
 またぐ約束はこのファイルに置く。
 
-| 場所                                  | 中身                                       |
-| ------------------------------------- | ------------------------------------------ |
-| `web/src/app/CLAUDE.md`               | ロゴ、開いているボードと URL               |
-| `web/src/board/CLAUDE.md`             | キャンバスの移動、使い方のダイアログ       |
-| `web/src/board/annotations/CLAUDE.md` | 引いた解釈と実行の履歴、更新と取り残し     |
-| `web/src/board/diagram/CLAUDE.md`     | 図のドラフトのチャット、mermaid の貼り付け |
-| `web/src/board/target/CLAUDE.md`      | GitHub へ辿るリンク                        |
-| `web/src/boards/CLAUDE.md`            | ボードの一覧                               |
-| `web/src/connections/CLAUDE.md`       | MCP のクライアントへの接続                 |
-| `web/src/excalidraw/CLAUDE.md`        | ひな形、表、mermaid の変換と前検査         |
-| `web/src/api/CLAUDE.md`               | 生成物                                     |
-| `web/e2e/CLAUDE.md`                   | モックの E2E                               |
-| `web/e2e-stack/CLAUDE.md`             | 通しの E2E                                 |
+| 場所                                  | 中身                                   |
+| ------------------------------------- | -------------------------------------- |
+| `web/src/app/CLAUDE.md`               | ロゴ、開いているボードと URL           |
+| `web/src/board/CLAUDE.md`             | キャンバスの移動、使い方のダイアログ   |
+| `web/src/board/annotations/CLAUDE.md` | 引いた解釈と実行の履歴、更新と取り残し |
+| `web/src/board/target/CLAUDE.md`      | GitHub へ辿るリンク                    |
+| `web/src/boards/CLAUDE.md`            | ボードの一覧                           |
+| `web/src/connections/CLAUDE.md`       | MCP のクライアントへの接続             |
+| `web/src/excalidraw/CLAUDE.md`        | ひな形、表                             |
+| `web/src/api/CLAUDE.md`               | 生成物                                 |
+| `web/e2e/CLAUDE.md`                   | モックの E2E                           |
+| `web/e2e-stack/CLAUDE.md`             | 通しの E2E                             |
 
 ## 契約の型
 
@@ -203,23 +201,25 @@
   （ADR 0036）。frame の `name` は解釈の入力なので、印を付けると見分けたいだけの
   操作で LLM が読むものが変わる。
 - **etoki がキャンバスに加える変更は、人の操作として履歴に積む**（#144）。
-  図のドラフト・mermaid の貼り付け・表・注釈の付け外しと種別・取り込みは、
-  どれも開発者が押して起こした変更で、置き間違いを戻す手段が要る。
+  表・注釈の付け外しと種別・取り込みは、どれも開発者が押して起こした変更で、
+  置き間違いを戻す手段が要る。
   `useCanvasAnnotations` の `updateElements` が
   `captureUpdate: IMMEDIATELY` を渡す。既定（`EVENTUALLY`）のままだと積まれず、
   戻すと直前に描いたものが消える。**取り込みも積む。** 確認を経た置き換えだが、
   戻せるほうが失うものが少ない。選択だけを変える `updateScene` は既定のままにする。
 - **etoki が置く図形は、要素に詰め替える前に、すべての要素とラベルを
   `roughness: 0` にし、文字と図形・矢印のラベルの書体を Nunito にする**
-  （`withCleanStyle`、`web/src/excalidraw/drawingStyle.ts`、ADR 0095）。ひな形・表・
-  図のドラフトがこれを通している。通さないと、置いたものだけ揺れる線と手書き風の
+  （`withCleanStyle`、`web/src/excalidraw/drawingStyle.ts`、ADR 0095）。ひな形と
+  表がこれを通している。通さないと、置いたものだけ揺れる線と手書き風の
   書体に戻る。人が描くものの既定は、ボードを開くたびに同じ値を渡している
   （`BoardPage` の `initialData`）。保存したシーンには載らない。
   **詰め替えたあとに書体を差し替えない。** 字の箱は詰め替えのときに書体で測る。
-  **測る前に書体の読み込みを待つ**（`loadCleanFont`）。待たないと、まだ Nunito を
-  使っていないボードでは代わりの書体の寸法で箱が決まり、Excalidraw は読み込み後に
-  測り直さない。図のドラフトと mermaid の貼り付けが待っている。ひな形は一覧の
-  画面で組むのでキャンバスの書体の登録が無く、待てない（#416 で残した制約）。
+  まだ Nunito を使っていないボードでは代わりの書体の寸法で箱が決まり、
+  Excalidraw は読み込み後に測り直さない。ひな形は一覧の画面で組むので
+  キャンバスの書体の登録が無く、読み込みを待てない（#416 で残した制約）。表は
+  文字を持たない。**文字を持つものを置く口を足すなら、詰め替える前に書体の
+  読み込みを待つ。** 待つ処理は、待っていた口（図のドラフトと mermaid の
+  貼り付け）と一緒に外した（ADR 0137）。
 - **戻したあとも「未保存」が残ることがある。** 戻した要素は Excalidraw が
   version を上げて書き戻すので、中身が保存したときと同じでも署名が変わる。
   保存しなくてよいものを保存させる向きの食い違いで、描いたものを失う向きでは
@@ -377,8 +377,8 @@
 
 ## 描画に失敗したとき（ADR 0027）
 
-- **境界はキャンバスの外側に置く。** 右のパネルのタブの中身（注釈・図の
-  ドラフト・mermaid の貼り付け、`web/src/board/PanelTabContents.tsx`）、注釈の枠
+- **境界はキャンバスの外側に置く。** 右のパネルのタブの中身（注釈、
+  `web/src/board/PanelTabContents.tsx`）、注釈の枠
   （`web/src/board/BoardCanvas.tsx`）、注釈の詳細（`BoardPage`）、ボードの背景の
   ダイアログの中身を 1 枚ずつ `ErrorBoundary` で包み、`main.tsx` で `App` を包む。
   **外側の 1 枚にまとめないこと。** まとめると落ちた瞬間にキャンバスごと外れ、
@@ -390,10 +390,6 @@
 - **出口は巻き込んだ範囲で変える。** パネルは「再表示」、外側は「読み込み直す」。
   読み込み直す側では**失われていることを先に言う**。
 - **例外の中身は画面に出さない。** 行き先は console に固定する（`logger.ts`）。
-  **例外は貼った mermaid の構文エラーだけ**（ADR 0062）。貼った本人しか直せず、
-  どこが読めなかったかはパーサの位置つきの英文にしか無い。固定文を前に出し、
-  メッセージは `<details>` に畳む（`mermaidPasteFailure`）。図のドラフトの構文
-  エラーは LLM に頼み直すので、これまでどおり出さない。
 - 境界が拾うのはレンダリング中の例外だけ。イベントハンドラの中と Promise の
   reject は `logUncaught`（`main.tsx` で登録）が console に残す。**画面には
   出さない。** この経路には差し出せる出口が無い。
@@ -524,8 +520,8 @@
   そこにも足す。** そこの部品の**色のコントラストは
   axe では判定できない**（ライブラリの層に重なって背景が決まらず、違反ではなく
   判定不能になる）。効くのは構造の検査だけなので、色はトークンの側で守る。
-  **開かないと DOM に出ない領域は、開いた状態を 1 つずつ足す。** 図のドラフト・
-  mermaid の貼り付け・削除の確認・ボードの背景のダイアログ
+  **開かないと DOM に出ない領域は、開いた状態を 1 つずつ足す。** 削除の確認・
+  ボードの背景のダイアログ
   （先に書き換えられていたと出た状態）・作成が済んだ下書き・キャンバスの
   メニュー・新しいボードのダイアログ・利用者のメニュー・注釈の詳細で開く
   「GitHub にある」と「実行の履歴」・MCP の同意の画面・MCP の接続の
@@ -630,9 +626,7 @@ cd web && bunx playwright test -c playwright.stack.config.ts e2e-stack/save.spec
   気づけるのはフォントが `web/e2e/assets.spec.ts`、test セクションが vitest の
   起動。**フォントの配り先の定数をアプリ側に書き写さない。**
 - **`web/src/test-setup.ts`** — canvas と `FontFace` のスタブ。**要るのは読み
-  込めることだけで、測った文字幅は本物ではない。** mermaid の `getBBox` の
-  スタブも同じ理由で `src/excalidraw/mermaid.test.ts` の中だけに閉じてある。
-  種類ごとに要素になるかはブラウザ（E2E）でしか分からない（ADR 0040）。
+  込めることだけで、測った文字幅は本物ではない。**
 - **`web/tsconfig.json`** — `include` の `e2e` / `e2e-stack`（モックと通しの
   E2E を契約の生成型で検査する、ADR 0012）と `allowImportingTsExtensions`
   （`web/build/` を拡張子つきで import する）。
@@ -649,10 +643,6 @@ cd web && bunx playwright test -c playwright.stack.config.ts e2e-stack/save.spec
 props で消せない UI に外から手を入れている箇所と、ライブラリの値の写しがある。
 **上げると黙って戻りうる**ので、落ちたらここを疑う。
 
-- `@excalidraw/mermaid-to-excalidraw` を `@excalidraw/excalidraw` が依存している版
-  （`node_modules/@excalidraw/excalidraw/package.json`）に**同じコミットで**揃える。
-  揃えないと同じ変換器が 2 つ入り、excalidraw が使うものと etoki が呼ぶものが
-  別になる。
 - フォントの家族が変わったら `web/build/fontNotices.ts` を直す。
 - 自前の mermaid の入口を閉じている（ADR 0067）。落ちるのは
   `web/e2e/excalidrawMermaid.spec.ts` と `src/excalidraw/excalidrawMermaid.test.ts`。
@@ -668,17 +658,7 @@ props で消せない UI に外から手を入れている箇所と、ライブ�
   `playwright-driver.browsers`（nixpkgs 側）と揃っていないと、要求される
   リビジョンのブラウザが見つからず E2E が起動しない。`nix flake update` で
   `playwright-driver` が動いたら `web/package.json` も同じ値に上げる。
-- **`@excalidraw/mermaid-to-excalidraw` は exact 指定**（理由は上）。
-- **`overrides` で mermaid を古い版に固定している**（ADR 0061、#180）。新しい
-  mermaid では ER 図と subgraph 付きの flowchart が画像に落ち、図のドラフトが
-  置けない。**外す条件は `web/e2e/diagramChat.spec.ts` の「図形として置ける」が
-  `overrides` なしで通ること。** 変換器を上げたらまず外して回す。固定した版に
-  残る脆弱性を受け入れている理由は ADR 0061 / 0062。**外したら、受け入れた
-  CSS の注入が消えたかを確かめる。** 自前の mermaid の入口を閉じている（上）のも、
-  この受け入れの前提。
 
-ここで固定しているもの（mermaid を除く）は `.github/dependabot.yml` の `ignore` にも
-入っている（[ADR 0035](../docs/adr/0035-know-about-dependency-updates.md)）。
+ここで固定しているものは `.github/dependabot.yml` の `ignore` にも入っている
+（[ADR 0035](../docs/adr/0035-know-about-dependency-updates.md)）。
 **固定をやめるならそちらも外す。** 残っていると、上げたつもりで上がらない。
-mermaid は間接依存で version updates の対象にならず、脆弱性の知らせは残して
-おきたいので入れていない（ADR 0061）。

@@ -309,7 +309,7 @@ func TestJobs_RejectsBeforeCreatingJob(t *testing.T) {
 			if err != nil || len(list) != 0 {
 				t.Errorf("List() = %v, %v, want 空", list, err)
 			}
-			// 弾いた入力は枠を食わない（TestDiagramJobs_RejectsBeforeCreatingJob と同じ）。
+			// 弾いた入力は枠を食わない（TestJobs_RejectedStartDoesNotConsumeRate と同じ）。
 			if _, err := jobs.Start(ctx, "board-1", "annot-1", nil); err != nil {
 				t.Errorf("弾いた後の Start() = %v, want 始められる", err)
 			}

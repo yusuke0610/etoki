@@ -63,12 +63,6 @@ func TestBoardGuard(t *testing.T) {
 				Start(ctx, "board-1", "annot-1", nil)
 			return err
 		}},
-		{"図のドラフト", func(ctx context.Context, boards *fakeBoards) error {
-			llm := &fakeLLM{responses: []string{validMermaid}}
-			_, err := usecase.NewDiagramJobs(usecase.NewDiagramService(boards, llm, newLimiter())).
-				Start(ctx, "board-1", req("段取り"))
-			return err
-		}},
 		{"作成", func(ctx context.Context, boards *fakeBoards) error {
 			gh := &fakeGitHub{fields: projectFields()}
 			_, err := usecase.NewCreationService(boards, &fakeMappings{}, gh,

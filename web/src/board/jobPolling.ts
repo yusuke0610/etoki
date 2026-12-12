@@ -4,8 +4,8 @@ import type { ErrorResponse } from "../api/types";
 /**
  * ジョブを見に行く間隔（ミリ秒）。
  *
- * 解釈は 1〜数分、図のドラフト生成は数十秒かかる。短くしても結果が早く届くわけ
- * ではなく、問い合わせが増えるだけ。長くすると、終わってから画面に出るまでが遅れる。
+ * 解釈は 1〜数分かかる。短くしても結果が早く届くわけではなく、問い合わせが
+ * 増えるだけ。長くすると、終わってから画面に出るまでが遅れる。
  */
 export const JOB_POLL_INTERVAL_MS = 1500;
 
@@ -20,7 +20,7 @@ export const JOB_POLL_INTERVAL_MS = 1500;
 export const JOB_POLL_MAX_FAILURES = 5;
 
 /**
- * 見に行くジョブの形。解釈（ADR 0085）と図のドラフト生成（ADR 0091）で共通の部分。
+ * 見に行くジョブの形。解釈のジョブ（ADR 0085）のうち、見に行くのに要る部分。
  */
 export type PolledJob<R> = {
   status: string;

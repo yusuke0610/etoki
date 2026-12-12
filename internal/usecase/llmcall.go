@@ -29,13 +29,12 @@ var errCallTimedOut = fmt.Errorf("%w", context.DeadlineExceeded)
 
 // LLM の呼び出しが失敗した原因のうち、打ち手が違うもの（ADR 0087）。
 //
-// 解釈と図のドラフト生成の両方で返る。原因が分からない失敗は
-// ErrLLMUnavailable（interpretation.go）のまま。
+// 解釈で返る。原因が分からない失敗は ErrLLMUnavailable（interpretation.go）のまま。
 var (
 	// ErrLLMTruncated は応答が出力の上限で打ち切られたことを表す。
 	//
 	// 頼み方では直らない。向こうのコンテキスト長か出力の上限を広げる話で、
-	// ErrInterpretationFailed / ErrDiagramFailed（出力の形が違った）とも別。
+	// ErrInterpretationFailed（出力の形が違った）とも別。
 	ErrLLMTruncated = errors.New("etoki: llm output was truncated")
 
 	// ErrLLMRefused はモデルが応答を拒んだことを表す。設定の誤りではない。
@@ -74,9 +73,8 @@ var llmCallFailures = []error{
 
 // IsLLMCallFailure は err が LLM の呼び出しそのものの失敗かを返す。
 //
-// 記録を残すのは、解釈と図のドラフト生成で共有するジョブの置き場
-// （jobTable.logFailure、ADR 0085 / 0091）。**判定はここに置く。** 記録の側で
-// 列挙し直すと、足した原因が記録から消える。
+// 記録を残すのはジョブの置き場（jobTable.logFailure、ADR 0085）。**判定は
+// ここに置く。** 記録の側で列挙し直すと、足した原因が記録から消える。
 func IsLLMCallFailure(err error) bool {
 	for _, s := range llmCallFailures {
 		if errors.Is(err, s) {
@@ -97,8 +95,8 @@ var llmCauses = []struct {
 
 // llmCallError は llm.Complete の失敗を、ユースケース層のエラーに包み直す。
 //
-// 解釈と図のドラフト生成は**どちらもここを通す。** 片方だけ写すと、同じ
-// 打ち切りが解釈では llm_truncated、図では llm_unavailable になる。
+// LLM を叩く経路は**どれもここを通す。** 経路ごとに写すと、同じ打ち切りが
+// 経路によって llm_truncated と llm_unavailable に割れる。
 //
 // **sentinel を入れ子にしない。** port の sentinel を名乗るなら、ユースケース層の
 // sentinel だけを %w で包み、元のエラーは %v で文言だけ残す。両方を %w で包むと
@@ -126,14 +124,13 @@ func llmCallError(attempt int, err error) error {
 	return fmt.Errorf("%w (attempt %d): %w", ErrLLMUnavailable, attempt, err)
 }
 
-// llmRetry は 1 回の実行（解釈 1 回、図のドラフト生成 1 回）で LLM を呼ぶ手順。
-// T は読み取った結果。
+// llmRetry は 1 回の実行（解釈 1 回）で LLM を呼ぶ手順。T は読み取った結果。
 //
-// **解釈と図のドラフト生成はどちらもここを通す**（llmCallError と同じ理由）。
+// **LLM を叩く経路はどれもここを通す**（llmCallError と同じ理由）。
 // 「呼ぶ前に数える」「1 回ごとに上限を掛ける」「呼び出しの失敗は再送しない」を
-// 2 つのループに書くと、片方だけ直したときに、図だけが実績を少なく出す、再送で
-// 課金を重ねる、という食い違いになる（ADR 0031 / 0044 / 0087 / 0104）。種類ごとに
-// 渡すのは下のものだけで、骨組みは持たせない。
+// 経路ごとのループに書くと、片方だけ直したときに、片方だけが実績を少なく出す、
+// 再送で課金を重ねる、という食い違いになる（ADR 0031 / 0044 / 0087 / 0104）。
+// 経路ごとに渡すのは下のものだけで、骨組みは持たせない。
 type llmRetry[T any] struct {
 	// maxAttempts は呼ぶ回数の上限。初回を含む。
 	maxAttempts int

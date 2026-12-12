@@ -49,11 +49,6 @@ func TestSetupHints(t *testing.T) {
 			hint: hints.LLM,
 		},
 		{
-			name: "図のドラフト", method: http.MethodPost, path: "/api/boards/b/diagram-draft",
-			status: http.StatusServiceUnavailable, code: apitypes.ErrorCodeLlmNotConfigured,
-			hint: hints.LLM,
-		},
-		{
 			name: "作成", method: http.MethodPost, path: "/api/boards/b/annotations/a/items",
 			status: http.StatusServiceUnavailable, code: apitypes.ErrorCodeGithubNotConfigured,
 			hint: hints.GitHub,
@@ -188,15 +183,18 @@ func TestSetupHints_LLMCallTimeoutOnTimedOutJobs(t *testing.T) {
 
 			boards, mappings := newRepos(t)
 			r := httpapi.NewRouter(httpapi.Deps{
-				Boards:      usecase.NewBoardService(boards, mappings, usecase.NewBoardLocks()),
+				// 時計は saveAnnotatedScene が送る版（fixedTime）に揃える。
+				Boards: usecase.NewBoardService(boards, mappings, usecase.NewBoardLocks(),
+					usecase.WithClock(func() time.Time { return fixedTime })),
 				Annotations: usecase.NewAnnotationService(boards, mappings),
-				Diagrams: usecase.NewDiagramService(boards, tt.llm, newLimiter(),
-					usecase.WithDiagramMaxAttempts(1), usecase.WithDiagramCallTimeout(30*time.Millisecond)),
+				Interpretations: usecase.NewInterpretationService(boards, mappings, tt.llm, newLimiter(),
+					usecase.WithMaxAttempts(1), usecase.WithCallTimeout(30*time.Millisecond)),
 				SetupHints: tt.hints,
 			})
 			id := createBoard(t, r, "設計会")
+			saveAnnotatedScene(t, r, id)
 
-			job := generateAndWait(t, r, id, diagramBody("段取り"))
+			job := interpretAndWait(t, r, id, "annot-1", nil)
 			if job.Error == nil {
 				t.Fatalf("job = %+v, want failed with error", job)
 			}

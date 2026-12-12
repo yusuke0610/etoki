@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
-    "@excalidraw/mermaid-to-excalidraw": "2.2.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -40,8 +39,5 @@
     "typescript-eslint": "^8",
     "vite": "^8",
     "vitest": "^5"
-  },
-  "overrides": {
-    "mermaid": "11.13.0"
   }
 }

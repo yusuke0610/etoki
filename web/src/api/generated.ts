@@ -645,107 +645,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/boards/{id}/diagram-draft": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description ボードの ID */
-                id: components["parameters"]["BoardId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * プロンプトから図のドラフトの生成を始める
-         * @description LLM の応答は待たず、ジョブを返す。結果は `getDiagramJob` で取る
-         *     （ADR 0091）。生成は数十秒かかり、解釈と同じ枠（ADR 0044）を取るので、
-         *     リクエストに結びつけると画面を離れたあとも枠を握ったまま残る。
-         *
-         *     **会話は保存しない**（ADR 0041）。DB にも GitHub にも触れない。ジョブが
-         *     入力を持つのは、捨てられるまで。返した mermaid をキャンバスに置くかどうかは、
-         *     見てから開発者が決める（中核思想 3）。
-         *
-         *     **保存済みシーンを読まないので、未保存でも使える。** 解釈が保存を
-         *     要求する（ADR 0018）のとは非対称だが、手抜きではなく副作用の有無から
-         *     出る違い。
-         *
-         *     注釈でも解釈でもないので、パスはボードの直下に置く。囲みとは無関係で、
-         *     キャンバスに何も無くても呼べる。
-         *
-         *     **同じ利用者が同じボードで、同じ入力（種類・指示・往復・`internal` の
-         *     すべて）の生成をまだ走らせている最中なら、新しく始めず、走っているジョブを
-         *     返す。** どこか 1 つでも違えば別の入力で、429（`concurrency_limited`）。
-         */
-        post: operations["generateDiagramDraft"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/boards/{id}/diagram-jobs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description ボードの ID */
-                id: components["parameters"]["BoardId"];
-            };
-            cookie?: never;
-        };
-        /**
-         * 自分の図のドラフト生成のジョブを返す
-         * @description ボードを開き直したとき、走っている生成と、終わっているが受け取って
-         *     いない生成を知るための口（ADR 0091）。始めた順。**結果は含めず、入力
-         *     （`request`）は含める。** 画面はそれで、どの指示への答えかを会話ごと戻す。
-         *     結果を取るのは `getDiagramJob`。
-         *
-         *     自分が始めたものだけ。他の利用者のジョブは存在も見せない。
-         */
-        get: operations["listDiagramJobs"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/boards/{id}/diagram-jobs/{jobId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description ボードの ID */
-                id: components["parameters"]["BoardId"];
-                /** @description ジョブの ID（解釈と図のドラフト生成で共通の形） */
-                jobId: components["parameters"]["JobId"];
-            };
-            cookie?: never;
-        };
-        /**
-         * 図のドラフト生成のジョブを返す
-         * @description 走っていれば `running`。終わっていれば結果か失敗の理由を載せる。
-         *     **読んでも消えない**（`getInterpretationJob` と同じ理由、ADR 0085）。
-         *     要らなくなったら `discardDiagramJob`。
-         */
-        get: operations["getDiagramJob"];
-        put?: never;
-        post?: never;
-        /**
-         * 図のドラフト生成のジョブを要らないものとして捨てる
-         * @description 走っていれば止める。終わっていれば結果を捨てる（`discardInterpretationJob`
-         *     と同じ扱い、ADR 0085）。捨てたジョブは `getDiagramJob` でも
-         *     `listDiagramJobs` でも出ない。
-         */
-        delete: operations["discardDiagramJob"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/boards/{id}/annotations/{annotationId}/interpret": {
         parameters: {
             query?: never;
@@ -824,7 +723,7 @@ export interface paths {
             path: {
                 /** @description ボードの ID */
                 id: components["parameters"]["BoardId"];
-                /** @description ジョブの ID（解釈と図のドラフト生成で共通の形） */
+                /** @description 解釈のジョブの ID */
                 jobId: components["parameters"]["JobId"];
             };
             cookie?: never;
@@ -906,14 +805,6 @@ export interface components {
             /** @description 注釈を解釈できるか。false は LLM が未設定（ADR 0008） */
             interpretation: boolean;
             /**
-             * @description プロンプトから図のドラフトを生成できるか。false は LLM が未設定。
-             *
-             *     **`interpretation` と畳まない。** 未設定の理由も設定するものも
-             *     同じだが、答えている問いが違う。1 つにすると、画面はどちらの
-             *     ボタンを止めればよいのかをこの値から決められなくなる
-             */
-            diagramDraft: boolean;
-            /**
              * @description draft issue を作れるか。false は GitHub が未設定。**作成先の候補も
              *     引けない**ので、ボードは作成先を選ばずに作る（ADR 0090）。ボード
              *     そのものは false でも作れる
@@ -987,7 +878,7 @@ export interface components {
          *     別の code で返る。
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "diagram_failed" | "diagram_chat_too_long" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
+        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
         /** @description 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。 */
         ErrorResponse: {
             code: components["schemas"]["ErrorCode"];
@@ -1010,17 +901,13 @@ export interface components {
         Granularity: "" | "epic" | "issue";
         /**
          * @description 図の種類。**語彙はここ 1 つ**で、ブレストの出発点になるテンプレートと、
-         *     プロンプトから生成するドラフトが同じ 5 種を指す。
+         *     注釈に開発者が付ける種別（ADR 0047）が同じ 5 種を指す。
          *
          *     - `todo` … やることの洗い出し
          *     - `mindmap` … 発想の広げ方
          *     - `sequence` … 登場人物とやりとりの順序
          *     - `er` … 実体と関連
          *     - `architecture` … 構成要素と境界
-         *
-         *     **どの mermaid 記法で書くかはサーバーが決める**（ADR 0041）。
-         *     `mindmap` と `architecture` は mermaid にも同名の記法があるが、
-         *     Excalidraw の要素に分解できず画像 1 枚になるため使わない（ADR 0040）。
          * @enum {string}
          */
         DiagramKind: "todo" | "mindmap" | "sequence" | "er" | "architecture";
@@ -1683,9 +1570,8 @@ export interface components {
              *     から始めていない注釈がそれ）。
              *
              *     `Granularity` のように空文字を値に持たせず省略で表すのは、種別の
-             *     語彙を 1 つに保つため。プロンプトからのドラフト生成は「何の図か」が
-             *     入力そのものなので指定なしを受け付けず、enum に空文字を足すと
-             *     そちらの契約まで緩む。
+             *     語彙を 1 つに保つため。enum に空文字を足すと、テンプレートの種類の
+             *     ように指定なしを持たない場所まで緩む。
              *
              *     **解釈のプロンプトに載り、`content_hash` の入力にも入る。**
              *     差し替えれば `changed` になる（粒度と同じ）。
@@ -1791,62 +1677,6 @@ export interface components {
             image?: components["schemas"]["AnnotationImage"];
         };
         /**
-         * @description 図のドラフトを直してきたやりとり 1 往復。
-         *
-         *     **サーバーは会話を保存しない**（ADR 0041）ので、ここまでの往復は毎回
-         *     まるごと送る。会話は成果物ではなく、成果物はキャンバス。
-         */
-        DiagramTurn: {
-            /** @description そのとき書いた指示 */
-            prompt: string;
-            /** @description それに対して返った mermaid */
-            mermaid: string;
-            /**
-             * @description 利用者が書いた指示ではない（置けなかった図の変換の投げ直し）ことを表す。
-             *     **プロンプトには載せない。** 画面が会話を表示するための印で、ジョブから
-             *     会話を戻すとき（`DiagramJob.request`）にそのまま返すためだけに預かる
-             *     （ADR 0091）。省略は false
-             */
-            internal?: boolean;
-        };
-        /**
-         * @description 図のドラフトを 1 つ作るための入力。**保存済みシーンもキャンバスも
-         *     読まない**（ADR 0041）ので、未保存でも使える。
-         */
-        GenerateDiagramRequest: {
-            kind: components["schemas"]["DiagramKind"];
-            /**
-             * @description 今回の指示。空白だけのものは 400 で弾く。既定に倒さないのは、
-             *     何を描くかが入力そのものであるため
-             */
-            prompt: string;
-            /**
-             * @description ここまでのやりとり。1 回目は空。**上限を超えたら黙って古いものを
-             *     捨てず、`diagram_chat_too_long` で返す**
-             */
-            history?: components["schemas"]["DiagramTurn"][];
-            /**
-             * @description 今回の指示が変換の投げ直しであることを表す（`DiagramTurn.internal` と
-             *     同じ印）。省略は false
-             */
-            internal?: boolean;
-        };
-        /**
-         * @description 生成した図のドラフト。**キャンバスには置かれていない。** 置くかどうかは
-         *     見てから開発者が決める（中核思想 3）。mermaid を Excalidraw の要素に
-         *     するのはフロントの仕事（ADR 0040）。
-         */
-        DiagramDraft: {
-            kind: components["schemas"]["DiagramKind"];
-            /** @description 生成された mermaid。コードフェンスは外してある */
-            mermaid: string;
-            /**
-             * @description このあと何往復できるか。**上限に当たってから知らせるのでは遅い**
-             *     ので、押す前に見えるようにしている
-             */
-            turnsRemaining: number;
-        };
-        /**
          * @description LLM が注釈をどう解釈したか。
          *
          *     `summary` は GitHub には作らない。作成前に「こう読んだ」を見せるためだけに
@@ -1948,28 +1778,6 @@ export interface components {
             kind: components["schemas"]["ItemKind"];
             title: string;
         };
-        /**
-         * @description 1 回の図のドラフト生成の、いまの様子（ADR 0091）。状態の意味は
-         *     `InterpretationJob` と同じ。
-         *
-         *     - `running` … 走っている
-         *     - `succeeded` … 終わった。`result` にドラフトが入る
-         *     - `failed` … 失敗した。`error` に理由が入る。打ち手は `error.code` で分ける
-         *
-         *     `request` は始めたときに送られた入力をそのまま返す。開き直した画面が、
-         *     どの指示への答えかを会話ごと戻すのに使う。一覧には `result` を載せない。
-         *     取るのは 1 件ずつの取得。
-         */
-        DiagramJob: {
-            id: string;
-            /** @enum {string} */
-            status: "running" | "succeeded" | "failed";
-            /** Format: date-time */
-            startedAt: string;
-            request: components["schemas"]["GenerateDiagramRequest"];
-            result?: components["schemas"]["DiagramDraft"];
-            error?: components["schemas"]["ErrorResponse"];
-        };
         /** @description 作成した run。途中で失敗しても、作れたぶんは items に入る */
         CreatedRun: {
             /** Format: int64 */
@@ -2025,13 +1833,13 @@ export interface components {
          * @description リクエストボディが `/api` の既定の上限を超えている（issue #147）。
          *
          *     **上限は `/api` の入口 1 箇所で掛かる。** 口ごとに置くと、足した口だけが
-         *     歯止めの無いまま残る。より広い本文を受ける口（シーンの保存・解釈の画像・
-         *     図のドラフトの会話）はそれぞれの上限に置き換わる。
+         *     歯止めの無いまま残る。より広い本文を受ける口（シーンの保存・解釈の画像）は
+         *     それぞれの上限に置き換わる。
          *
          *     **置き換わっても code が変わるとは限らない。** 自分の code を持つのは
-         *     シーンの保存（`scene_too_large`）と図のドラフトの会話
-         *     （`diagram_chat_too_long`）と、ボードの背景（`premise_too_large`）だけ。**解釈の画像は上限だけが広く、超えたときは
-         *     この code で返る。** 打ち手が「送っているものを見直す」で同じだから。
+         *     シーンの保存（`scene_too_large`）と、ボードの背景（`premise_too_large`）
+         *     だけ。**解釈の画像は上限だけが広く、超えたときはこの code で返る。**
+         *     打ち手が「送っているものを見直す」で同じだから。
          *
          *     **`scene_too_large` に畳まない。** あちらの打ち手は「貼った画像を減らす」
          *     だが、こちらに当たるのは名前・作成先・作成の項目のような、本来は
@@ -2109,9 +1917,8 @@ export interface components {
             };
         };
         /**
-         * @description LLM を叩く実行の上限に当たった（ADR 0044）。**上限は利用者ごと**で、
-         *     解釈と図のドラフト生成が 1 つの枠を共有する。どちらも課金を伴う外部
-         *     呼び出しなので、片方だけ絞ると抜け道が残る。
+         * @description LLM を叩く実行の上限に当たった（ADR 0044）。**上限は利用者ごと**。
+         *     解釈は課金を伴う外部呼び出しなので、回数と同時実行を絞る。
          *
          *     **code を 2 つに分ける。** ステータスは同じでも打ち手が違う。
          *
@@ -2125,25 +1932,6 @@ export interface components {
          *     **残り枠は返さない。** 無い上限の残りを常時載せることになるため。
          */
         TooManyRequests: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /**
-         * @description 図のドラフトの会話が上限を超えている。往復の回数か、会話全体の長さの
-         *     どちらか。
-         *
-         *     **黙って古いやりとりを捨てない。** 捨てると、積み上げた指示のどれが
-         *     効いているのかが分からなくなる。やり直すかどうかは開発者が決める
-         *     （中核思想 3）。
-         *
-         *     400 ではないのは大きさだから。送られた内容は正しく、打ち手が「送った
-         *     内容を直す」ではなく「会話をやり直す」になる（SceneTooLarge と同じ）。
-         */
-        DiagramChatTooLong: {
             headers: {
                 [name: string]: unknown;
             };
@@ -2187,7 +1975,7 @@ export interface components {
         BoardId: string;
         /** @description 注釈にした frame の要素 ID */
         AnnotationId: string;
-        /** @description ジョブの ID（解釈と図のドラフト生成で共通の形） */
+        /** @description 解釈のジョブの ID */
         JobId: string;
         /** @description リポジトリ所有者の login */
         RepositoryOwner: string;
@@ -3040,159 +2828,6 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
-    generateDiagramDraft: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description ボードの ID */
-                id: components["parameters"]["BoardId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GenerateDiagramRequest"];
-            };
-        };
-        responses: {
-            /** @description 始めた、または走っているジョブ */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DiagramJob"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            413: components["responses"]["DiagramChatTooLong"];
-            429: components["responses"]["TooManyRequests"];
-            500: components["responses"]["InternalError"];
-            /** @description LLM が設定されていない */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    listDiagramJobs: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description ボードの ID */
-                id: components["parameters"]["BoardId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description ジョブ。無ければ空配列 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DiagramJob"][];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            500: components["responses"]["InternalError"];
-            /** @description LLM が設定されていない */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    getDiagramJob: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description ボードの ID */
-                id: components["parameters"]["BoardId"];
-                /** @description ジョブの ID（解釈と図のドラフト生成で共通の形） */
-                jobId: components["parameters"]["JobId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description ジョブ */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DiagramJob"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            500: components["responses"]["InternalError"];
-            /** @description LLM が設定されていない */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    discardDiagramJob: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description ボードの ID */
-                id: components["parameters"]["BoardId"];
-                /** @description ジョブの ID（解釈と図のドラフト生成で共通の形） */
-                jobId: components["parameters"]["JobId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 捨てた */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            500: components["responses"]["InternalError"];
-            /** @description LLM が設定されていない */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     interpretAnnotation: {
         parameters: {
             query?: never;
@@ -3282,7 +2917,7 @@ export interface operations {
             path: {
                 /** @description ボードの ID */
                 id: components["parameters"]["BoardId"];
-                /** @description ジョブの ID（解釈と図のドラフト生成で共通の形） */
+                /** @description 解釈のジョブの ID */
                 jobId: components["parameters"]["JobId"];
             };
             cookie?: never;
@@ -3320,7 +2955,7 @@ export interface operations {
             path: {
                 /** @description ボードの ID */
                 id: components["parameters"]["BoardId"];
-                /** @description ジョブの ID（解釈と図のドラフト生成で共通の形） */
+                /** @description 解釈のジョブの ID */
                 jobId: components["parameters"]["JobId"];
             };
             cookie?: never;

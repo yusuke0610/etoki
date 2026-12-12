@@ -11,18 +11,13 @@ import (
 	"github.com/yusuke0610/etoki/port"
 )
 
-// llmCallers は LLM を叩く 2 つの経路。**写し替えはどちらも同じ**であることを、
-// 同じ表で回して確かめる。片方だけ写すと、同じ打ち切りが経路によって別の
-// code になる（ADR 0087）。
+// llmCallers は LLM を叩く経路。**写し替えはどれも同じ**であることを、
+// 同じ表で回して確かめる。経路を足すならここにも足す。足さないと、同じ打ち切りが
+// 経路によって別の code になる（ADR 0087）。
 var llmCallers = map[string]func(t *testing.T, llm *fakeLLM) error{
 	"解釈": func(t *testing.T, llm *fakeLLM) error {
 		svc, _ := newInterpretService(t, newBoard(interpretScene), llm)
 		_, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
-		return err
-	},
-	"図の生成": func(t *testing.T, llm *fakeLLM) error {
-		svc, _ := newDiagramService(t, llm)
-		_, err := generate(t, svc, t.Context(), "board-1", req("段取り"))
 		return err
 	},
 }
@@ -35,7 +30,6 @@ var llmFailureSentinels = map[string]error{
 	"usecase.ErrLLMOverloaded":        usecase.ErrLLMOverloaded,
 	"usecase.ErrLLMTimedOut":          usecase.ErrLLMTimedOut,
 	"usecase.ErrInterpretationFailed": usecase.ErrInterpretationFailed,
-	"usecase.ErrDiagramFailed":        usecase.ErrDiagramFailed,
 	"port.ErrLLMTruncated":            port.ErrLLMTruncated,
 	"port.ErrLLMRefused":              port.ErrLLMRefused,
 	"port.ErrLLMOverloaded":           port.ErrLLMOverloaded,
@@ -146,17 +140,11 @@ func TestLLMCallError_KeepsCancellationReachable(t *testing.T) {
 	}
 }
 
-// loggingLLMCallers は llmCallers と同じ 2 つの経路を、実績ログを捕まえて走らせる。
+// loggingLLMCallers は llmCallers と同じ経路を、実績ログを捕まえて走らせる。
 var loggingLLMCallers = map[string]func(t *testing.T, llm *fakeLLM) (string, error){
 	"解釈": func(t *testing.T, llm *fakeLLM) (string, error) {
 		svc, buf := newLoggingInterpretService(t, llm, 3)
 		_, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
-		return buf.String(), err
-	},
-	"図の生成": func(t *testing.T, llm *fakeLLM) (string, error) {
-		buf, logger := captureLogs()
-		svc, _ := newDiagramService(t, llm, usecase.WithDiagramLogger(logger))
-		_, err := generate(t, svc, t.Context(), "board-1", req("段取り"))
 		return buf.String(), err
 	},
 }
@@ -197,7 +185,7 @@ func TestLLMRetry_LogsUsageCarriedByFailedCall(t *testing.T) {
 			name: "読めない出力のあとで拒否",
 			llm: func() *fakeLLM {
 				return &fakeLLM{
-					// 解釈でも図の生成でも読めない出力。修正指示を添えて投げ直す。
+					// 解釈として読めない出力。修正指示を添えて投げ直す。
 					responses: []string{"図は描けません"},
 					usages:    []port.Usage{{InputTokens: 1000, OutputTokens: 100}},
 					errs:      []error{nil, refused},
