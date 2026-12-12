@@ -40,6 +40,7 @@ import {
   baseMock,
   board,
   createdRun,
+  editedOnGitHubConflict,
   historyRuns,
   interpretation,
   matchedInterpretationMock,
@@ -47,6 +48,7 @@ import {
   multiFrameMock,
   repositories,
   signedIn,
+  unavailableConflict,
   unselectedBoard,
   withConnections,
 } from "./helpers/fixtures";
@@ -133,7 +135,7 @@ test.describe("スクリーンショット", () => {
         ],
       },
     };
-    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await detail.getByRole("button", { name: "GitHub で更新する" }).click();
     await detail.getByText("1 件を更新しました。").waitFor();
     await detail.locator(".badge-created", { hasText: "更新した" }).waitFor();
     await shot(page, "04-updated");
@@ -149,6 +151,57 @@ test.describe("スクリーンショット", () => {
     await interpret(card);
     await detail.locator(".left-behind").scrollIntoViewIfNeeded();
     await shot(page, "19-update-and-left-behind");
+  });
+
+  // 書き換える前の差分と、GitHub で直されていた項目（ADR 0125）。前回 etoki が
+  // 書いた内容との差分は畳んで出るので、開いてから撮る。直された項目は送って
+  // 409 で止まったときにだけ出る。
+  test("書き換える前の差分と、GitHub で直された項目を撮る", async ({ page }) => {
+    const mock = matchedInterpretationMock();
+    mock.createItems = { status: 409, body: editedOnGitHubConflict() };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "セッション管理");
+    const detail = annotationDetail(page, "セッション管理");
+    await interpret(card);
+    const updating = detail.locator(".draft-item").filter({
+      has: page.getByLabel("1 件目のタイトル"),
+    });
+    await updating.getByText("前回 etoki が書いた内容 → 今回送る内容").click();
+    await updating.locator("details.update-diff[open] .line-diff").first().waitFor();
+    await updating.scrollIntoViewIfNeeded();
+    await shot(page, "69-update-diff");
+
+    await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
+    await updating.locator(".github-edited").waitFor();
+    await updating.locator(".github-edited").scrollIntoViewIfNeeded();
+    await shot(page, "69-edited-on-github");
+  });
+
+  // 更新先が GitHub で issue に変換されていた（#434）。止まったところと、
+  // 新しく作るに倒して「もう 1 つできる」と言っているところを撮る。
+  test("issue に変換されていた更新先を撮る", async ({ page }) => {
+    const mock = matchedInterpretationMock();
+    mock.createItems = { status: 409, body: unavailableConflict("converted") };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "セッション管理");
+    const detail = annotationDetail(page, "セッション管理");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
+    const updating = detail.locator(".draft-item").filter({
+      has: page.getByLabel("1 件目のタイトル"),
+    });
+    await updating.locator(".github-gone").waitFor();
+    await updating.scrollIntoViewIfNeeded();
+    await shot(page, "70-draft-unavailable");
+
+    await updating.getByLabel("1 件目を更新するか新しく作るか").selectOption("create");
+    await updating
+      .getByText("変換された issue とは別に、draft issue をもう 1 つ作ります。")
+      .waitFor();
+    await updating.scrollIntoViewIfNeeded();
+    await shot(page, "70-create-beside-converted");
   });
 
   // 作る前に選び直せること、選び直した結果がどう見えるかを撮る（ADR 0024）。

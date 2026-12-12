@@ -46,7 +46,7 @@ func (h *handlers) createItems(c *gin.Context) {
 
 	run, err := h.creations.Create(
 		c.Request.Context(), c.Param("id"), c.Param("annotationId"), req.ContentHash, req.BaseRunID,
-		toInterpretation(req))
+		toInterpretation(req), toOverwrites(req))
 
 	// 途中まで作れた場合は run が返る。エラーだけ返すと、開発者は何も作られて
 	// いないと誤解して再実行し、重複を増やす（ADR 0009）。
@@ -86,7 +86,54 @@ func (h *handlers) failCreate(c *gin.Context, err error) {
 			slog.String("path", c.Request.URL.Path), slog.Any("error", err))
 	}
 
+	// GitHub で直されていた・draft issue でなくなっていた（ADR 0125、#434）。
+	// **ステータスと code は表から引き**、ここで足すのは項目ごとの中身だけ。
+	// 画面はそれで差分と止まった理由を見せる。
+	var changed *usecase.ChangedOnGitHubError
+	if errors.As(err, &changed) {
+		if m, ok := lookupError(err); ok {
+			c.JSON(m.status, toCreationConflict(m.code, changed))
+			return
+		}
+	}
+
 	h.fail(c, err)
+}
+
+// toCreationConflict は書く前に止めた項目を 409 の本文に詰める。
+func toCreationConflict(code apitypes.ErrorCode, changed *usecase.ChangedOnGitHubError) apitypes.CreationConflict {
+	edited := make([]apitypes.EditedDraftIssue, len(changed.Edited))
+	for i, it := range changed.Edited {
+		edited[i] = apitypes.EditedDraftIssue{
+			ItemID: it.ItemID, Title: it.Title, Body: it.Body, Version: it.Version,
+		}
+	}
+	unavailable := make([]apitypes.UnavailableDraftIssue, len(changed.Unavailable))
+	for i, it := range changed.Unavailable {
+		unavailable[i] = apitypes.UnavailableDraftIssue{
+			ItemID: it.ItemID, Reason: apitypes.UnavailableReason(it.Reason),
+		}
+	}
+	return apitypes.CreationConflict{
+		Code: code, Error: changed.Error(), EditedItems: edited, UnavailableItems: unavailable,
+	}
+}
+
+// toOverwrites は上書きを選んだ項目を集める（ADR 0125）。
+//
+// 更新先の無い項目の値は捨てる。上書きする相手が無い。
+func toOverwrites(req apitypes.Interpretation) usecase.Overwrites {
+	var out usecase.Overwrites
+	for _, it := range req.Items {
+		if it.PreviousItemID == "" || it.OverwriteVersion == "" {
+			continue
+		}
+		if out == nil {
+			out = make(usecase.Overwrites)
+		}
+		out[it.PreviousItemID] = it.OverwriteVersion
+	}
+	return out
 }
 
 // toInterpretation は境界の DTO をドメインの解釈結果に詰め替える。

@@ -603,6 +603,85 @@
 }
 
 /*
+ * 書き換える項目の差分（ADR 0125）。前回 etoki が書いた内容は畳んで出す。
+ * 書き換えるたびに開いていると、項目が多いと作成ボタンが遠くなる。
+ */
+.update-diff {
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+/*
+ * GitHub で直されていた項目。**畳まない。** 送ると GitHub で足した内容が消え、
+ * 取り消せない。上書きするか選択を外すまで押せないので、注意の帯で出す。
+ * 色だけに頼らない。文（「GitHub で直されています」）が同じことを言っている。
+ */
+/* 更新先が draft issue でなくなっていた（#434）も同じ注意の形で出す。 */
+.github-edited,
+.github-gone {
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-left: 2px solid var(--color-warning);
+  background: var(--color-warning-bg);
+  font-size: var(--text-sm);
+}
+
+.github-edited-note,
+.github-gone-note {
+  margin: 0 0 var(--space-2);
+  color: var(--color-warning);
+}
+
+.github-edited-overwrite {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.diff-view {
+  margin-top: var(--space-2);
+}
+
+/*
+ * 行ごとの差分。行の追加と削除は色だけでなく先頭の記号でも示し、読み上げには
+ * visually-hidden の語で伝える。地は成功と危険の地の変数で、ダークでも
+ * 差し替わる。
+ */
+.line-diff {
+  margin: var(--space-1) 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.line-diff li {
+  display: flex;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+}
+
+.line-diff .diff-removed {
+  background: var(--color-danger-bg);
+}
+
+.line-diff .diff-added {
+  background: var(--color-success-bg);
+}
+
+.diff-mark {
+  flex: none;
+  width: 1ch;
+  color: var(--color-text-subtle);
+}
+
+/*
  * GitHub に届いたか分からない書き込み（ADR 0056）。
  *
  * **「作れた」とも「失敗した」とも見えない色にする。** 成功の側に寄せると

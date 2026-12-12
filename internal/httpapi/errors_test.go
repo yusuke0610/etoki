@@ -63,6 +63,10 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrContentHashMismatch, http.StatusConflict, apitypes.ErrorCodeContentHashMismatch},
 	"usecase.ErrPreviousItemUnknown": {
 		usecase.ErrPreviousItemUnknown, http.StatusConflict, apitypes.ErrorCodePreviousItemUnknown},
+	"usecase.ErrEditedOnGitHub": {
+		usecase.ErrEditedOnGitHub, http.StatusConflict, apitypes.ErrorCodeEditedOnGithub},
+	"usecase.ErrDraftUnavailable": {
+		usecase.ErrDraftUnavailable, http.StatusConflict, apitypes.ErrorCodeDraftUnavailable},
 	"usecase.ErrCreationConflict": {
 		usecase.ErrCreationConflict, http.StatusConflict, apitypes.ErrorCodeCreationConflict},
 
@@ -118,6 +122,8 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrInterpretationFailed, http.StatusBadGateway, apitypes.ErrorCodeInterpretationFailed},
 	"usecase.ErrCreationIncomplete": {
 		usecase.ErrCreationIncomplete, http.StatusBadGateway, apitypes.ErrorCodeCreationIncomplete},
+	"usecase.ErrDraftUnreadable": {
+		usecase.ErrDraftUnreadable, http.StatusBadGateway, apitypes.ErrorCodeGithubUnavailable},
 }
 
 // notMapped は境界の本文に出てこないので表に載せない sentinel。
@@ -132,6 +138,9 @@ var notMapped = map[string]string{
 	"port.ErrLLMTruncated":  "usecase.ErrLLMTruncated に写して返す",
 	"port.ErrLLMRefused":    "usecase.ErrLLMRefused に写して返す",
 	"port.ErrLLMOverloaded": "usecase.ErrLLMOverloaded に写して返す",
+	// ReadDraftIssue が名乗る、書き換え先が draft issue でなくなった理由（#434）。
+	"port.ErrDraftConverted": "usecase.ErrDraftUnavailable に項目ごとの理由として写して返す",
+	"port.ErrDraftGone":      "usecase.ErrDraftUnavailable に項目ごとの理由として写して返す",
 	// 原因ではなく「GitHub が受理していない」という印（ADR 0056 の追記、#438）。
 	// 原因の sentinel（ErrNotAuthenticated / ErrForbidden）と一緒に、作成では
 	// usecase.ErrCreationIncomplete に包まれて届くので、打ち手はそちらで決まる。
