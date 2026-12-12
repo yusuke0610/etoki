@@ -4,6 +4,7 @@ import type {
   BoardDeletion,
   Capabilities,
   InterpretRequest,
+  AuthSessionList,
   LoginRequest,
   LoginResponse,
   SessionStatus,
@@ -375,6 +376,15 @@ export const authApi = {
     }),
 
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
+
+  /** ログイン中のセッションの一覧（#570）。いまのものが先頭に来る。 */
+  sessions: () => request<AuthSessionList>("/api/auth/sessions"),
+
+  /**
+   * いまのセッションのほかをすべて切る（#570）。**いまのものは残る**ので、
+   * 押した画面はそのまま使える。
+   */
+  logoutOthers: () => request<void>("/api/auth/sessions/others", { method: "DELETE" }),
 };
 
 /** 作成先を選ぶための一覧。ボードには紐づかない。 */

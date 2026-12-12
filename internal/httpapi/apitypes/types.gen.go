@@ -473,6 +473,23 @@ type AnnotationStatus struct {
 	UnconfirmedItems []SyncItem `json:"unconfirmedItems,omitempty"`
 }
 
+// AuthSession ログイン中のセッション 1 本（#570）
+type AuthSession struct {
+	// CreatedAt ログインした時刻
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Current この一覧を引いたセッションそのものか
+	Current bool `json:"current"`
+
+	// ExpiresAt 期限。過ぎたら使えなくなる。ログインし直すまで延びない
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// AuthSessionList ログイン中のセッションの一覧（#570）
+type AuthSessionList struct {
+	Sessions []AuthSession `json:"sessions"`
+}
+
 // AuthUser ログイン中の利用者
 type AuthUser struct {
 	DisplayName string `json:"displayName"`

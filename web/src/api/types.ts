@@ -165,6 +165,12 @@ export type SessionStatus = Schemas["SessionStatus"];
 /** ログイン中の利用者。 */
 export type AuthUser = Schemas["AuthUser"];
 
+/** ログイン中のセッション 1 本。時刻と、いまのものかだけを持つ（#570）。 */
+export type AuthSession = Schemas["AuthSession"];
+
+/** ログイン中のセッションの一覧（#570）。 */
+export type AuthSessionList = Schemas["AuthSessionList"];
+
 /** ログイン開始のリクエストボディ。戻り先を渡すときだけ送る。 */
 export type LoginRequest = Schemas["LoginRequest"];
 

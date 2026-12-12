@@ -110,6 +110,37 @@ func (f *fakeSessions) DeleteSession(_ context.Context, tokenHash string) error 
 	return nil
 }
 
+func (f *fakeSessions) ListSessions(
+	_ context.Context, userID string, now time.Time,
+) ([]port.Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var out []port.Session
+	for _, s := range f.sessions {
+		if s.UserID == userID && s.ExpiresAt.After(now) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeSessions) DeleteOtherSessions(
+	_ context.Context, userID, keepTokenHash string,
+) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	deleted := 0
+	for hash, s := range f.sessions {
+		if s.UserID == userID && hash != keepTokenHash {
+			delete(f.sessions, hash)
+			deleted++
+		}
+	}
+	return deleted, nil
+}
+
 func (f *fakeSessions) SaveState(_ context.Context, st port.OAuthState) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -564,5 +595,171 @@ func TestComplete_CarriesReturnTo(t *testing.T) {
 	}
 	if result.ReturnTo != "/?board=board-1" {
 		t.Errorf("ReturnTo = %q, want /?board=board-1", result.ReturnTo)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// セッションの一覧と、ほかのセッションのログアウト（#570）
+// ---------------------------------------------------------------------------
+
+// signIn はログインを通して、cookie に載る token を返す。
+func signIn(t *testing.T, svc *usecase.AuthService, sessions *fakeSessions) string {
+	t.Helper()
+
+	result, err := svc.Complete(t.Context(), "code-1", startedState(t, svc, sessions), "")
+	if err != nil {
+		t.Fatalf("Complete() = %v", err)
+	}
+	return result.Token
+}
+
+// putSession はハッシュを決めてセッションを置く。ログインを通すと時計が
+// 1 つなので、発行時刻の違うセッションを作れない。
+func putSession(t *testing.T, sessions *fakeSessions, hash, userID string, createdAt time.Time) {
+	t.Helper()
+
+	sessions.mu.Lock()
+	defer sessions.mu.Unlock()
+	sessions.sessions[hash] = port.Session{
+		TokenHash: hash, UserID: userID,
+		CreatedAt: createdAt, ExpiresAt: createdAt.Add(usecase.SessionTTL),
+	}
+}
+
+// userIDOf は token のセッションが指す利用者の ID を返す。
+func userIDOf(t *testing.T, sessions *fakeSessions, token string) string {
+	t.Helper()
+
+	sessions.mu.Lock()
+	defer sessions.mu.Unlock()
+	s, ok := sessions.sessions[usecase.HashSessionToken(token)]
+	if !ok {
+		t.Fatal("ログインしたセッションが無い")
+	}
+	return s.UserID
+}
+
+// 一覧は、いまのセッションを持つ利用者の期限内のセッション（#570）。いまの
+// ものを先頭に、ほかは新しい順に並べ、いまのものに印を付ける。ほかの利用者の
+// ものと期限切れは出さない。
+func TestSessions_ListsTheUsersLiveSessions(t *testing.T) {
+	t.Parallel()
+
+	provider, sessions := defaultProvider(), newFakeSessions()
+	svc := newAuthService(t, provider, sessions)
+	token := signIn(t, svc, sessions)
+	me := userIDOf(t, sessions, token)
+
+	// このブラウザのログインを、ほかの 1 つより古くする。新しい順に並べるだけの
+	// 実装でも、いまのものが先頭に来てしまわないように。
+	mine := authNow.Add(-48 * time.Hour)
+	putSession(t, sessions, usecase.HashSessionToken(token), me, mine)
+	older := authNow.Add(-72 * time.Hour)
+	newer := authNow.Add(-24 * time.Hour)
+	putSession(t, sessions, "older", me, older)
+	putSession(t, sessions, "newer", me, newer)
+	putSession(t, sessions, "expired", me, authNow.Add(-usecase.SessionTTL-time.Hour))
+	putSession(t, sessions, "theirs", "someone-else", newer)
+
+	got, err := svc.Sessions(t.Context(), token)
+	if err != nil {
+		t.Fatalf("Sessions() = %v", err)
+	}
+
+	want := []usecase.SessionSummary{
+		{CreatedAt: mine, ExpiresAt: mine.Add(usecase.SessionTTL), Current: true},
+		{CreatedAt: newer, ExpiresAt: newer.Add(usecase.SessionTTL)},
+		{CreatedAt: older, ExpiresAt: older.Add(usecase.SessionTTL)},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("Sessions() = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if !got[i].CreatedAt.Equal(want[i].CreatedAt) ||
+			!got[i].ExpiresAt.Equal(want[i].ExpiresAt) || got[i].Current != want[i].Current {
+			t.Errorf("Sessions()[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// ほかのセッションをまとめて消す（#570）。いまのものと、ほかの利用者のものは
+// 残す。
+func TestLogoutOthers_KeepsTheCurrentSession(t *testing.T) {
+	t.Parallel()
+
+	provider, sessions := defaultProvider(), newFakeSessions()
+	svc := newAuthService(t, provider, sessions)
+	token := signIn(t, svc, sessions)
+	me := userIDOf(t, sessions, token)
+
+	putSession(t, sessions, "laptop", me, authNow.Add(-time.Hour))
+	putSession(t, sessions, "phone", me, authNow.Add(-2*time.Hour))
+	putSession(t, sessions, "theirs", "someone-else", authNow.Add(-time.Hour))
+
+	deleted, err := svc.LogoutOthers(t.Context(), token)
+	if err != nil {
+		t.Fatalf("LogoutOthers() = %v", err)
+	}
+	if deleted != 2 {
+		t.Errorf("消した数 = %d, want 2", deleted)
+	}
+
+	// いまのセッションは生きている。押した直後に未ログインへ倒さない。
+	if user, err := svc.Resolve(t.Context(), token); err != nil || user == nil {
+		t.Errorf("いまのセッションが解決できない: (%+v, %v)", user, err)
+	}
+	sessions.mu.Lock()
+	defer sessions.mu.Unlock()
+	for _, hash := range []string{"laptop", "phone"} {
+		if _, ok := sessions.sessions[hash]; ok {
+			t.Errorf("%s が残っている", hash)
+		}
+	}
+	if _, ok := sessions.sessions["theirs"]; !ok {
+		t.Error("ほかの利用者のセッションまで消している")
+	}
+}
+
+// いまのセッションとして解決できない token では、一覧も消すのも断る。
+// **消す側は何も消していないことまで見る。** 解決できない token のハッシュを
+// 「残す 1 本」として渡す実装は、エラーを返す前に全部を消しうる。
+func TestSessions_RejectUnresolvedToken(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		token func(t *testing.T, svc *usecase.AuthService, sessions *fakeSessions) string
+		// allowed は解決するときの通す相手。ログインはいつも既定の相手で通す。
+		allowed string
+	}{
+		"空":       {token: func(*testing.T, *usecase.AuthService, *fakeSessions) string { return "" }},
+		"発行していない": {token: func(*testing.T, *usecase.AuthService, *fakeSessions) string { return "never-issued" }},
+		// 通す相手を変えた日に、外した人のセッションから一覧も消すのも使わせない。
+		"通さない相手のもの": {token: signIn, allowed: "99"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			provider, sessions := defaultProvider(), newFakeSessions()
+			token := tc.token(t, newAuthService(t, provider, sessions), sessions)
+			putSession(t, sessions, "laptop", "user-1", authNow.Add(-time.Hour))
+			before := len(sessions.sessions)
+
+			allowed := allowedSubject
+			if tc.allowed != "" {
+				allowed = tc.allowed
+			}
+			svc := usecase.NewAuthService(provider, sessions, allowed,
+				usecase.WithAuthClock(func() time.Time { return authNow }))
+
+			if got, err := svc.Sessions(t.Context(), token); !errors.Is(err, port.ErrNotAuthenticated) {
+				t.Errorf("Sessions() = (%+v, %v), want ErrNotAuthenticated", got, err)
+			}
+			if n, err := svc.LogoutOthers(t.Context(), token); !errors.Is(err, port.ErrNotAuthenticated) {
+				t.Errorf("LogoutOthers() = (%d, %v), want ErrNotAuthenticated", n, err)
+			}
+			if after := len(sessions.sessions); after != before {
+				t.Errorf("断ったのにセッションが %d 本から %d 本になった", before, after)
+			}
+		})
 	}
 }

@@ -1,5 +1,6 @@
 import type {
   AnnotationStatus,
+  AuthSessionList,
   BoardDetail,
   CreatedRun,
   DiagramKind,
@@ -277,6 +278,34 @@ export function signedIn(): SessionStatus {
     authRequired: true,
     authenticated: true,
     user: { provider: "github", login: "octocat", displayName: "Octo Cat" },
+  };
+}
+
+/**
+ * ログイン中のセッション（#570）。このブラウザと、ほかに 2 つ。
+ *
+ * サーバーと同じく、このブラウザを先頭に、残りをログインの新しい順に並べる。
+ * 時刻は UTC で書く。画面は手元の時刻で出すので、見る spec は時刻帯を決める。
+ */
+export function authSessions(): AuthSessionList {
+  return {
+    sessions: [
+      {
+        createdAt: "2026-12-10T00:30:00Z",
+        expiresAt: "2026-12-24T00:30:00Z",
+        current: true,
+      },
+      {
+        createdAt: "2026-12-08T11:05:00Z",
+        expiresAt: "2026-12-22T11:05:00Z",
+        current: false,
+      },
+      {
+        createdAt: "2026-12-01T02:00:00Z",
+        expiresAt: "2026-12-15T02:00:00Z",
+        current: false,
+      },
+    ],
   };
 }
 

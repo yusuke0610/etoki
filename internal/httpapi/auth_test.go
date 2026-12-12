@@ -525,6 +525,126 @@ func TestLogout_WithoutSessionIsNoContent(t *testing.T) {
 	}
 }
 
+// listSessions は一覧を引き、200 であることを確かめてから読む。
+func listSessions(t *testing.T, r *gin.Engine, cookie *http.Cookie) []apitypes.AuthSession {
+	t.Helper()
+
+	rec := withCookie(t, r, http.MethodGet, "/api/auth/sessions", cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sessions: status = %d, want 200 (%s)", rec.Code, rec.Body)
+	}
+	return decode[apitypes.AuthSessionList](t, rec).Sessions
+}
+
+// ログイン中のセッションを一覧にし、ほかをまとめて切れる（#570）。なくした
+// 端末に残ったセッションを、手元から切るための口。**押した側のセッションは
+// 残る。** 自分ごと切ると、押した直後に画面が未ログインに倒れる。
+func TestSessions_ListThenLogoutOthers(t *testing.T) {
+	t.Parallel()
+
+	r, _ := newAuthRouter(t, &stubProvider{})
+	here := signIn(t, r)
+	lost := signIn(t, r)
+
+	got := listSessions(t, r, here)
+	if len(got) != 2 {
+		t.Fatalf("一覧 = %+v, want 2 本", got)
+	}
+	// いまのものが先頭で、印はそれだけに付く。
+	if !got[0].Current || got[1].Current {
+		t.Errorf("current = [%v %v], want [true false]", got[0].Current, got[1].Current)
+	}
+	if !got[0].ExpiresAt.After(got[0].CreatedAt) {
+		t.Errorf("期限が発行より後でない: %+v", got[0])
+	}
+
+	rec := withCookie(t, r, http.MethodDelete, "/api/auth/sessions/others", here)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("logout others: status = %d, want 204 (%s)", rec.Code, rec.Body)
+	}
+
+	// 切ったほうはもう通らない。押したほうは通る。
+	if rec := withCookie(t, r, http.MethodGet, "/api/boards", lost); rec.Code != http.StatusUnauthorized {
+		t.Errorf("切ったセッション: status = %d, want 401", rec.Code)
+	}
+	if rec := withCookie(t, r, http.MethodGet, "/api/boards", here); rec.Code != http.StatusOK {
+		t.Errorf("押したセッション: status = %d, want 200 (%s)", rec.Code, rec.Body)
+	}
+	if got := listSessions(t, r, here); len(got) != 1 || !got[0].Current {
+		t.Errorf("切ったあとの一覧 = %+v, want いまのもの 1 本", got)
+	}
+}
+
+// 一覧が返すのは時刻と「いまのものか」だけ（#570）。token のハッシュは DB が
+// 漏れたときの守り（ADR 0015）で、画面に載せる理由が無い。**生成型に decode
+// するだけでは足りない。** 知らないキーは捨てられるので、余計なものを載せても
+// 通る。
+func TestSessions_ReturnOnlyTimesAndCurrent(t *testing.T) {
+	t.Parallel()
+
+	r, _ := newAuthRouter(t, &stubProvider{})
+	cookie := signIn(t, r)
+
+	rec := withCookie(t, r, http.MethodGet, "/api/auth/sessions", cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body)
+	}
+	var raw struct {
+		Sessions []map[string]any `json:"sessions"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(raw.Sessions) != 1 {
+		t.Fatalf("一覧 = %v, want 1 本", raw.Sessions)
+	}
+	for key := range raw.Sessions[0] {
+		switch key {
+		case "createdAt", "expiresAt", "current":
+		default:
+			t.Errorf("一覧に %q が載っている: %v", key, raw.Sessions[0])
+		}
+	}
+	if strings.Contains(rec.Body.String(), usecase.HashSessionToken(cookie.Value)) {
+		t.Error("一覧に token のハッシュが載っている")
+	}
+}
+
+// どちらの口もログインが要る。認証を設定していない構成では、張られた
+// セッションが無いので 503 で「設定していない」と返す（ログインの開始と同じ）。
+func TestSessions_RequireLogin(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		method, path string
+	}{
+		{http.MethodGet, "/api/auth/sessions"},
+		{http.MethodDelete, "/api/auth/sessions/others"},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			t.Parallel()
+
+			r, _ := newAuthRouter(t, &stubProvider{})
+			rec := withCookie(t, r, tc.method, tc.path, nil)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("未ログイン: status = %d, want 401 (%s)", rec.Code, rec.Body)
+			}
+			if got := decode[apitypes.ErrorResponse](t, rec).Code; got != apitypes.ErrorCodeLoginRequired {
+				t.Errorf("未ログイン: code = %q, want login_required", got)
+			}
+
+			r, _ = newAuthRouter(t, nil)
+			rec = withCookie(t, r, tc.method, tc.path, nil)
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("認証なしの構成: status = %d, want 503 (%s)", rec.Code, rec.Body)
+			}
+			if got := decode[apitypes.ErrorResponse](t, rec).Code; got != apitypes.ErrorCodeAuthNotConfigured {
+				t.Errorf("認証なしの構成: code = %q, want auth_not_configured", got)
+			}
+		})
+	}
+}
+
 // 失効したセッションは未ログインとして扱う。
 // セッションを引くときに DB が失敗したら、未ログインに倒さず 500 にする（#515）。
 // 倒すと保護された API は 401、`/api/auth/session` は「未ログイン」を返し、

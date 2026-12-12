@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,10 +39,9 @@ const (
 	// 1 回ごとに oauth_states へ 1 行入り、掃除は期限切れしか消さないので、
 	// 上限が無いと StateTTL のあいだ叩かれた回数だけ表が育つ。
 	//
-	// **数えるのは開始の回数で、いま残っている行数ではない。** 行数を数えると
-	// 口を増やす（port.SessionRepository にメソッドを足す）ことになり、外部
-	// リポジトリの実装が壊れる。開始の回数は残っている行数以上になるので、
-	// 抑えたい方向には安全側に外れる。
+	// **数えるのは開始の回数で、いま残っている行数ではない。** 開始の回数は
+	// 残っている行数以上になるので、抑えたい方向には安全側に外れる。行数を
+	// 数えるなら、開始のたびに表を数える問い合わせが 1 つ増える。
 	//
 	// 60 は「認可画面まで行って戻らなかった」を含めても、1 つのインスタンスで
 	// 10 分に起きる現実的な回数の上。**根拠のある値ではない。** 実際に詰まる
@@ -303,29 +303,120 @@ func (s *AuthService) Complete(
 //
 // 見つからない・失効しているは (nil, nil)。呼び出し側が未ログインとして扱う。
 func (s *AuthService) Resolve(ctx context.Context, token string) (*port.User, error) {
+	_, user, err := s.current(ctx, token)
+	return user, err
+}
+
+// current は token のセッションと、その利用者を引く。
+//
+// 見つからない・失効している・利用者が消えている・通さない相手のものは、
+// どれも (nil, nil, nil)。**照らし方は Resolve と一覧・ほかのログアウトで
+// 1 つにする。** 別々に書くと、ログインできない相手のセッションから一覧を
+// 読めるような食い違いが、片方だけ直したときに生まれる。
+func (s *AuthService) current(
+	ctx context.Context, token string,
+) (*port.Session, *port.User, error) {
 	if token == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	session, err := s.sessions.FindSession(ctx, HashSessionToken(token), s.now())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if session == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// セッションはあるのに利用者が消えている場合も未ログインとして扱う。
 	user, err := s.sessions.FindUser(ctx, session.UserID)
 	if err != nil || user == nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// セッションは発行した時点のログインで決まっているので、通す相手を変えた
 	// あとも残りうる。ここでも照らす。
 	if !s.allows(user.Provider, user.Subject) {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return user, nil
+	return session, user, nil
+}
+
+// SessionSummary は一覧に出す 1 本のセッション（#570）。
+//
+// **token のハッシュは持たせない。** 一覧は画面に出すもので、ハッシュは DB が
+// 漏れたときの守り（ADR 0015）。画面に載せる理由が無い。1 本ずつ選んで切る口を
+// 持たないので、指す値も要らない。
+type SessionSummary struct {
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	// Current はこの一覧を引いたセッションそのものか。
+	Current bool
+}
+
+// Sessions は、いまのセッションを持つ利用者の期限内のセッションを返す（#570）。
+//
+// **いまのものを先頭に、ほかは新しい順。** どれが手元のものかを最初に読ませ、
+// 覚えのないものを下から探させる。
+//
+// いまのセッションとして解決できなければ port.ErrNotAuthenticated。
+func (s *AuthService) Sessions(ctx context.Context, token string) ([]SessionSummary, error) {
+	session, user, err := s.current(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if session == nil {
+		return nil, fmt.Errorf("%w: session is unknown or expired", port.ErrNotAuthenticated)
+	}
+
+	all, err := s.sessions.ListSessions(ctx, user.ID, s.now())
+	if err != nil {
+		return nil, err
+	}
+
+	// 時刻が同じものの並びを決めておく。ハッシュは返さないが、並びの決め手には
+	// 使ってよい（呼ぶたびに入れ替わらない）。
+	slices.SortFunc(all, func(a, b port.Session) int {
+		aCurrent, bCurrent := a.TokenHash == session.TokenHash, b.TokenHash == session.TokenHash
+		switch {
+		case aCurrent != bCurrent:
+			if aCurrent {
+				return -1
+			}
+			return 1
+		case !a.CreatedAt.Equal(b.CreatedAt):
+			return b.CreatedAt.Compare(a.CreatedAt)
+		default:
+			return strings.Compare(a.TokenHash, b.TokenHash)
+		}
+	})
+
+	out := make([]SessionSummary, 0, len(all))
+	for _, x := range all {
+		out = append(out, SessionSummary{
+			CreatedAt: x.CreatedAt,
+			ExpiresAt: x.ExpiresAt,
+			Current:   x.TokenHash == session.TokenHash,
+		})
+	}
+	return out, nil
+}
+
+// LogoutOthers は、いまのセッションのほかを消す（#570）。消した数を返す。
+//
+// **いまのものは消さない。** 自分ごと消すと、押した直後に画面が未ログインに
+// 倒れ、何が起きたのかが読めない。いまのものはふつうのログアウトで消す。
+//
+// いまのセッションとして解決できなければ port.ErrNotAuthenticated で、何も
+// 消さない。
+func (s *AuthService) LogoutOthers(ctx context.Context, token string) (int, error) {
+	session, user, err := s.current(ctx, token)
+	if err != nil {
+		return 0, err
+	}
+	if session == nil {
+		return 0, fmt.Errorf("%w: session is unknown or expired", port.ErrNotAuthenticated)
+	}
+	return s.sessions.DeleteOtherSessions(ctx, user.ID, session.TokenHash)
 }
 
 // Logout はセッションを破棄する。

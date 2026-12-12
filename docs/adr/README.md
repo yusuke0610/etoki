@@ -119,3 +119,4 @@
 | [0133](0133-require-ci-checks-in-a-separate-ruleset.md)          | CI の job を bypass の無いルールセットで必須にし、main 追従は課さない        | 採用                               |
 | [0135](0135-drop-mcp-authorization-server.md)                    | MCP の認可サーバーを外し、`/mcp` は認証なしの構成でだけ開く                  | 一部置き換え（0136）               |
 | [0136](0136-drop-mcp-entrance.md)                                | MCP の入口（`/mcp`）ごと外す                                                 | 採用                               |
+| [0138](0138-list-sessions-and-log-out-the-others.md)             | ログイン中のセッションを見せ、ほかをまとめてログアウトさせる                 | 採用                               |
