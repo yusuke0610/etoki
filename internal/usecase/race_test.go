@@ -43,7 +43,7 @@ func TestSetTarget_WaitsForInFlightCreation(t *testing.T) {
 	hash := currentContentHash(t)
 	createDone := make(chan error, 1)
 	go func() {
-		_, err := creations.Create(t.Context(), "board-1", "annot-1", hash, nil, interpretation())
+		_, err := creations.Create(t.Context(), "board-1", "annot-1", hash, nil, interpretation(), nil)
 		createDone <- err
 	}()
 

@@ -87,7 +87,7 @@ test.describe("解釈と作成", () => {
     await openBoardWithMock(page, baseMock());
 
     // 中核思想 3。開くだけで GitHub に何かが起きる導線があってはならない。
-    await expect(page.getByRole("button", { name: "GitHub に作成する" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^GitHub (に|で)/ })).toHaveCount(0);
 
     const card = annotationCard(page, "ログイン");
     const detail = annotationDetail(page, "ログイン");
@@ -432,9 +432,7 @@ test.describe("解釈と作成", () => {
         "この絵から作るものは無い、と読みました。描き足したり囲み直したりしてから、絵解き直せます。",
       ),
     ).toBeVisible();
-    await expect(detail.getByRole("button", { name: "GitHub に作成する" })).toHaveCount(
-      0,
-    );
+    await expect(detail.getByRole("button", { name: /^GitHub (に|で)/ })).toHaveCount(0);
     await expect(detail.getByRole("button", { name: "絵解き直す" })).toBeEnabled();
     // 失敗ではない。失敗の見せ方（ErrorNotice）は出さない。
     await expect(detail.locator(".error")).toHaveCount(0);
@@ -897,7 +895,7 @@ test.describe("解釈と作成", () => {
     ).toHaveCount(0);
 
     mock.createItems = { status: 201, body: createdRun() };
-    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
     await expect(detail.getByText("3 件を作成しました。")).toBeVisible();
     expect(mock.createRequests).toHaveLength(2);
 

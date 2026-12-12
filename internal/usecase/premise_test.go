@@ -425,7 +425,7 @@ func TestCreate_PassesAfterPremiseChanged(t *testing.T) {
 
 	gh := &fakeGitHub{fields: projectFields()}
 	if _, err := usecase.NewCreationService(boards, m, gh, usecase.NewBoardLocks()).
-		Create(t.Context(), "board-1", "annot-1", interpreted.ContentHash, interpreted.BaseRunID, interpreted.Interpretation); err != nil {
+		Create(t.Context(), "board-1", "annot-1", interpreted.ContentHash, interpreted.BaseRunID, interpreted.Interpretation, nil); err != nil {
 		t.Fatalf("背景を変えたあとの Create() = %v, want 通る", err)
 	}
 }

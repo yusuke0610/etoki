@@ -692,7 +692,7 @@ func TestCreate_RejectsBoardWithoutTarget(t *testing.T) {
 	svc := usecase.NewCreationService(&fakeBoards{board: board}, &fakeMappings{}, gh,
 		usecase.NewBoardLocks())
 
-	_, err := svc.Create(t.Context(), "board-1", "annot-1", "sha256:whatever", nil, interpretation())
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", "sha256:whatever", nil, interpretation(), nil)
 	if !errors.Is(err, usecase.ErrTargetNotSelected) {
 		t.Fatalf("Create() = %v, want ErrTargetNotSelected", err)
 	}
@@ -713,7 +713,7 @@ func TestCreate_UsesTargetProjectOfBoard(t *testing.T) {
 		usecase.NewBoardLocks())
 
 	if _, err := svc.Create(
-		t.Context(), "board-1", "annot-1", currentContentHash(t), nil, interpretation(),
+		t.Context(), "board-1", "annot-1", currentContentHash(t), nil, interpretation(), nil,
 	); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
