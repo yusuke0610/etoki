@@ -1330,9 +1330,11 @@ type InterpretedItem struct {
 	// サーバーが確かめ、外れていれば `previous_item_unknown` の 409。
 	// epic は書き換えず、書く前に GitHub でいまのタイトルを読んで子の
 	// `Parent` に書く。同じリクエストで書き換える epic は
-	// `parentLocalId` で指す
-	ParentItemID  string `json:"parentItemId,omitempty"`
-	ParentLocalID string `json:"parentLocalId,omitempty"`
+	// `parentLocalId` で指す。
+	//
+	// **親にしないなら省略する。空文字は 400 で弾く**（省略と取り違えない）
+	ParentItemID  *string `json:"parentItemId,omitempty"`
+	ParentLocalID string  `json:"parentLocalId,omitempty"`
 
 	// PreviousItemID 書き換える対象の itemId（ADR 0026）。新しく作るなら省略する。
 	//

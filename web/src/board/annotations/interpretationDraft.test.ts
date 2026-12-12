@@ -1588,6 +1588,46 @@ describe("GitHub にある epic を親にする", () => {
     expect(shownParentOf(draft, "i3", previous)).toBeUndefined();
   });
 
+  // GitHub にある epic を親に選んだあと、その epic を書き換える下書きの epic だけを
+  // 送った。候補からは外れるが、子が送る親はその item のまま。欄も同じ親を出す。
+  it("親に選んだ epic を下書きの epic が書いたら、欄はその下書きの epic を出す", () => {
+    const draft = markCreated(
+      setParent(createDraft(sample()), "i3", { itemId: "PVTI_e9" }),
+      createdRun([created("e1", "PVTI_e9")]),
+    );
+
+    expect(githubParentCandidates(draft, previous)).toEqual([]);
+    expect(sentItem(draft, "i3")).toMatchObject({ parentItemId: "PVTI_e9" });
+    expect(shownParentOf(draft, "i3", previous)).toEqual({ localId: "e1" });
+  });
+
+  // 親に選んだ epic を、選んでいる下書きの項目が issue に倒して書き換える。子は
+  // 親なしで送られるので、並びでも GitHub の epic のまとまりに置かない。
+  it("親に選んだ epic を issue に倒して書き換えるなら、子は親なしに並ぶ", () => {
+    let draft = setParent(createDraft(sample()), "i3", { itemId: "PVTI_e9" });
+    draft = {
+      ...draft,
+      items: draft.items.map((d) =>
+        d.item.localId === "i1"
+          ? {
+              ...d,
+              updatesPrevious: true,
+              item: { ...d.item, previousItemId: "PVTI_e9" },
+            }
+          : d,
+      ),
+    };
+
+    expect(sentItem(draft, "i3")).not.toHaveProperty("parentItemId");
+    expect(sentItem(draft, "i3")).not.toHaveProperty("parentLocalId");
+    const groups = draftGroups(draft, previous);
+    expect(groups.some((g) => g.onGitHub?.itemId === "PVTI_e9")).toBe(false);
+    const last = groups.at(-1);
+    expect(last?.epic).toBeUndefined();
+    expect(last?.onGitHub).toBeUndefined();
+    expect(last?.issues.map((it) => it.localId)).toContain("i3");
+  });
+
   // 並びでは GitHub にある epic のまとまりに置く。「epic に属さない issue」に並べると、
   // 親を付けたのに親なしに見える。
   it("GitHub にある epic を親にした issue は、その epic のまとまりに並ぶ", () => {

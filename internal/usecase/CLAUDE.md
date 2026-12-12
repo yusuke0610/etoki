@@ -143,7 +143,9 @@
   書く前に GitHub でいまのタイトルを読んで子の `Parent` に書く**
   （`readParentTitles`）。控えのタイトルは書かない（改題されていると存在しない
   タイトルを指す）。同じ親は 1 回だけ読む。issue に変換された・消えたなら
-  `ErrParentUnavailable`、読めなければ `ErrDraftUnreadable` で、何も書かない。
+  `ErrParentUnavailable`、作成先に触れなければ `port.ErrForbidden` のまま
+  （403。打ち手は作成先の設定）、ほかの理由で読めなければ `ErrDraftUnreadable`
+  で、どれも何も書かない。
 - **作成は、解釈が前回ぶんとして読んだ run（`baseRunId`）をいまの最新の run と
   照合する**（ADR 0122）。食い違えば何も作らずに 409。作成してもシーンは変わらない
   ので、ハッシュの照合（ADR 0010）は別のタブや届かなかった応答のあとの押し直しを

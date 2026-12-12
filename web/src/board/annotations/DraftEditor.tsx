@@ -274,6 +274,14 @@ export function DraftEditor({
     }
     return previous.find((it) => it.itemId === itemId);
   };
+  // 書き換えずに親とする作成済みの epic の名前。**下書きの名前は使わない。**
+  // 選択を外した epic の名前は手直しできるが送られず、GitHub の名前は変わらない。
+  // 出すのは作ったときに書いた名前（確定した控え）。
+  const createdParentTitleOf = (localId: string): string | undefined => {
+    const parent = createdParentOf(draft, localId);
+    if (!parent?.createdItemId) return undefined;
+    return writtenOf(parent.createdItemId)?.title ?? parent.item.title;
+  };
   const updateDiffOf = (item: InterpretedItem): ReactNode => {
     const d = draftOf.get(item.localId);
     const target = d && targetItemIdOf(d);
@@ -316,7 +324,7 @@ export function DraftEditor({
       frozenId={frozenReason !== null ? frozenId : undefined}
       parent={parentValue(shownParentOf(draft, item.localId, previous))}
       parentCandidates={candidates}
-      createdParent={createdParentOf(draft, item.localId)?.item.title}
+      createdParent={createdParentTitleOf(item.localId)}
       removable={removableItems.has(item.localId)}
       onParent={(value) => {
         setDraft((d) => setParent(d, item.localId, parseParentValue(value)));

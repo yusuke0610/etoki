@@ -1437,6 +1437,34 @@ func TestCreateItems_ParentItemIDPointsAtAnEpicOnGitHub(t *testing.T) {
 	}
 }
 
+// parentItemId の空文字は省略（親にしない）に畳まず、400 で弾く。
+//
+// 切れると: 空文字を省略に落とすと、親を指したつもりの子が親なしで作られる。
+func TestCreateItems_RejectsEmptyParentItemID(t *testing.T) {
+	t.Parallel()
+
+	gh := &stubGitHub{}
+	r, _ := newCreateRouter(t, gh)
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+	body := createBody(currentHash(t, r, id))
+	items, _ := body["items"].([]map[string]any)
+	items[1]["parentItemId"] = ""
+	delete(items[1], "parentLocalId")
+
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (%s)", rec.Code, rec.Body)
+	}
+	if got := decode[apitypes.ErrorResponse](t, rec); got.Code != apitypes.ErrorCodeInvalidInput {
+		t.Errorf("code = %q, want %q", got.Code, apitypes.ErrorCodeInvalidInput)
+	}
+	if gh.seq != 0 {
+		t.Errorf("弾いたのに作っている: %d 件", gh.seq)
+	}
+}
+
 // 親に指した epic が GitHub で issue に変換されていたら、parent_unavailable の
 // 409 で止める（ADR 0134）。書き換える相手が無くなった draft_unavailable とは
 // 打ち手が違う（選び直すのは親）。

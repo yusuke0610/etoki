@@ -599,7 +599,9 @@ export function githubParentCandidates(draft: Draft, previous: SyncItem[]): Sync
 }
 
 /**
- * 親の欄に出す親。指す先がいま候補に無ければ undefined（なし）。
+ * 親の欄に出す親。送る親（`sentParentOf`）と同じものを出す。GitHub にある epic を
+ * 指したまま、それを下書きの epic が作った・書き換えたなら、その下書きの epic を
+ * 出す。どちらにも当たらなければ undefined（なし）。
  *
  * 選択は見ない。選択の外れた epic を親にした子は、欄にはその epic を出し、
  * どう作られるかを別に出す（`orphanedLocalIds` / `createdParentOf`）。
@@ -613,9 +615,16 @@ export function shownParentOf(
   if (item === undefined) return undefined;
   if (item.parentItemId !== undefined) {
     const itemId = item.parentItemId;
-    return githubParentCandidates(draft, previous).some((it) => it.itemId === itemId)
-      ? { itemId }
-      : undefined;
+    if (githubParentCandidates(draft, previous).some((it) => it.itemId === itemId)) {
+      return { itemId };
+    }
+    // 下書きの epic が同じ item を作った・書き換えたので候補から外れた。送るのは
+    // その item（`sentParentOf`）なので、欄にはそれに当たる下書きの epic を出す。
+    // 「なし」と出すと、出ている親と送る親が食い違う。
+    const same = draft.items.find(
+      (d) => d.item.kind === "epic" && targetItemIdOf(d) === itemId,
+    );
+    return same ? { localId: same.item.localId } : undefined;
   }
   const parentLocalId = item.parentLocalId;
   if (parentLocalId === undefined) return undefined;
@@ -642,18 +651,15 @@ export type DraftGroup = {
  * 選んでいる下書きの epic がその item を書き換えるなら、その epic の下に置く。
  */
 export function draftGroups(draft: Draft, previous: SyncItem[]): DraftGroup[] {
-  // 選んでいる下書きの epic が書き換える item。送るときの規則（`sentParentOf`）と
-  // 揃える。選択の外れた epic は書き換えないので、子は GitHub にある epic を指す。
-  const rewrittenBy = new Map<string, string>();
+  // 選んでいる下書きの項目が書き換える item。送るときの規則（`sentParentOf`）と
+  // 揃える。**種別は見ずに引き、引いてから種別で分ける。** issue に倒して書き換える
+  // なら、その item を親にした子は親なしで送られる。選択の外れた項目は書き換えない
+  // ので、子は GitHub にある epic を指す。
+  const rewrittenBy = new Map<string, InterpretedItem>();
   for (const d of draft.items) {
     const target = targetItemIdOf(d);
-    if (
-      d.selected &&
-      d.item.kind === "epic" &&
-      target !== undefined &&
-      !rewrittenBy.has(target)
-    ) {
-      rewrittenBy.set(target, d.item.localId);
+    if (d.selected && target !== undefined && !rewrittenBy.has(target)) {
+      rewrittenBy.set(target, d.item);
     }
   }
 
@@ -661,9 +667,13 @@ export function draftGroups(draft: Draft, previous: SyncItem[]): DraftGroup[] {
   const rest: InterpretedItem[] = [];
   for (const { item } of draft.items) {
     if (item.kind === "issue" && item.parentItemId !== undefined) {
-      const local = rewrittenBy.get(item.parentItemId);
-      if (local !== undefined) {
-        rest.push({ ...item, parentLocalId: local });
+      const rewriting = rewrittenBy.get(item.parentItemId);
+      if (rewriting !== undefined) {
+        // 並べ替えのための写し。親なしは末尾の「epic に属さない issue」に並ぶ。
+        const copy: InterpretedItem = { ...item };
+        if (rewriting.kind === "epic") copy.parentLocalId = rewriting.localId;
+        else delete copy.parentItemId;
+        rest.push(copy);
         continue;
       }
       const epic = previous.find(

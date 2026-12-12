@@ -765,6 +765,67 @@ describe("AnnotationDetail", () => {
     });
   });
 
+  // 作れた epic の選択を外したまま子を送る（ADR 0134）。epic は書き換えないので、
+  // 子の案内に出す名前は作ったときに書いた名前で、手直し中の下書きの名前ではない。
+  it("作成済みの epic の名前を手直ししても、子の案内は作ったときの名前を出す", () => {
+    const base = props();
+    const result: InterpretationResult = {
+      summary: "ログインまわり",
+      contentHash: "h",
+      items: [
+        { localId: "e1", kind: "epic", title: "ログイン基盤", body: "" },
+        { localId: "i1", kind: "issue", title: "SSO", body: "", parentLocalId: "e1" },
+      ],
+      context: { premise: "", otherItems: [], omittedOtherItems: 0 },
+    };
+    const epic: SyncItem = {
+      itemId: "PVTI_e1",
+      kind: "epic",
+      title: "ログイン基盤",
+      body: "",
+      localId: "e1",
+      action: "created",
+      confirmed: true,
+    };
+    render(
+      <AnnotationDetail
+        {...base}
+        interpretation={{
+          ...base.interpretation,
+          states: {
+            "frame-1": {
+              running: false,
+              runs: [
+                {
+                  id: 1,
+                  at: "2026-01-01T00:00:00Z",
+                  granularity: "",
+                  result,
+                  basis: { input: "input-frame-1" },
+                  created: [
+                    { runId: 1, createdAt: "2026-01-02T00:00:00Z", items: [epic] },
+                  ],
+                },
+              ],
+              selectedId: 1,
+            },
+          },
+        }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("1 件目のタイトル"), {
+      target: { value: "認証基盤" },
+    });
+
+    expect(
+      screen.getByText(
+        "作成済みの epic「ログイン基盤」の子として作られます。epic は書き換えません。",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/作成済みの epic「認証基盤」/)).toBeNull();
+  });
+
   // ボードの背景（ADR 0093）。押す前に見せるのは背景だけで、結果には何を添えたかを
   // 載せる。黙って材料を足すと、出力がなぜそうなったかを読めない（中核思想 3）。
   describe("絵の外から添えるもの", () => {
