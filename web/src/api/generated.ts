@@ -918,7 +918,7 @@ export interface components {
          *     別の code で返る。
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "item_already_recorded" | "edited_on_github" | "draft_unavailable" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "item_not_in_project" | "item_lookup_truncated" | "item_not_draft_issue" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
+        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "item_already_recorded" | "edited_on_github" | "draft_unavailable" | "parent_unavailable" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "item_not_in_project" | "item_lookup_truncated" | "item_not_draft_issue" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
         /** @description 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。 */
         ErrorResponse: {
             code: components["schemas"]["ErrorCode"];
@@ -1723,6 +1723,20 @@ export interface components {
             title: string;
             body: string;
             parentLocalId?: string;
+            /**
+             * @description 親に指す、GitHub にある epic の itemId（ADR 0134）。作成のリクエストで
+             *     だけ意味を持ち、解釈のレスポンスには入らない（LLM には出させない）。
+             *     `parentLocalId` と同時には持てず、epic には付けられない。
+             *
+             *     **指せるのはその注釈の畳み込み（「GitHub にある」）の epic だけ。**
+             *     サーバーが確かめ、外れていれば `previous_item_unknown` の 409。
+             *     epic は書き換えず、書く前に GitHub でいまのタイトルを読んで子の
+             *     `Parent` に書く。同じリクエストで書き換える epic は
+             *     `parentLocalId` で指す。
+             *
+             *     **親にしないなら省略する。空文字は 400 で弾く**（省略と取り違えない）
+             */
+            parentItemId?: string;
             /**
              * @description 書き換える対象の itemId（ADR 0026）。新しく作るなら省略する。
              *
@@ -3162,8 +3176,12 @@ export interface operations {
              *
              *     - `content_hash_mismatch` / `previous_item_unknown` /
              *       `creation_conflict` … 解釈時点と現在のシーンの contentHash が
-             *       食い違うか、`previousItemId` がその注釈のものではないか、解釈の
-             *       あとにこの注釈の作成が記録された。どれも解釈からやり直す
+             *       食い違うか、`previousItemId` か `parentItemId` がその注釈のもの
+             *       ではないか、解釈のあとにこの注釈の作成が記録された。どれも解釈
+             *       からやり直す
+             *     - `parent_unavailable` … `parentItemId` で指した epic が、GitHub で
+             *       issue に変換されたか消されている（ADR 0134）。親を選び直して
+             *       送り直す
              *     - `edited_on_github` … 書き換える draft issue が、前回 etoki が
              *       書いたあとに GitHub で直されている（ADR 0125）。`editedItems` に
              *       GitHub のいまの内容が載る。上書きするなら、その項目の
@@ -3198,8 +3216,8 @@ export interface operations {
             500: components["responses"]["InternalError"];
             /**
              * @description GitHub への作成が 1 件も成功しなかった（`creation_incomplete`）か、
-             *     書き換える draft issue のいまの内容を読めなかった
-             *     （`github_unavailable`、ADR 0125）。後者は何も書いていない
+             *     書き換える draft issue か親に指した epic のいまの内容を読めなかった
+             *     （`github_unavailable`、ADR 0125 / 0134）。後者は何も書いていない
              */
             502: {
                 headers: {

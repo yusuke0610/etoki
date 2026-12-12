@@ -101,8 +101,9 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   target_mismatch: "作成先が変わっています。ボードを開き直してください。",
   content_hash_mismatch:
     "絵解きのあとにボードが変わりました。絵解きからやり直してください。",
+  // 親に選んだ GitHub の epic（ADR 0134）も同じ code で返る。
   previous_item_unknown:
-    "更新先がこの絵のものではありません。絵解きからやり直してください。",
+    "更新先か親の epic がこの絵のものではありません。絵解きからやり直してください。",
   // 確かめた結果で結ぼうとした item（ADR 0126）。**記録は何も変えていない**ことと、
   // 次にすることまで言う。
   item_already_recorded:
@@ -116,6 +117,10 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   // 項目ごとの案内に任せる。
   draft_unavailable:
     "GitHub で issue に変換されたか消された項目があります。項目ごとの案内に従って選び直してから押し直してください。",
+  // 選び直すのは親（ADR 0134）。書き換える相手が無くなった draft_unavailable とは
+  // 打ち手が違う。
+  parent_unavailable:
+    "親に選んだ GitHub の epic が、issue に変換されたか消されています。親の epic を選び直してから押し直してください。",
   // 解釈のあとに作成が記録された（ADR 0122）。**ボードは変わっていない**ので
   // content_hash_mismatch の文に畳まない。何が作られたかを先に確かめさせる。
   creation_conflict:

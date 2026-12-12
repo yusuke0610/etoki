@@ -94,6 +94,7 @@ var errorMappings = []errorMapping{
 	// 直された項目のいまの内容が載る（create.go の failCreate）。
 	{usecase.ErrEditedOnGitHub, http.StatusConflict, apitypes.ErrorCodeEditedOnGithub},
 	{usecase.ErrDraftUnavailable, http.StatusConflict, apitypes.ErrorCodeDraftUnavailable},
+	{usecase.ErrParentUnavailable, http.StatusConflict, apitypes.ErrorCodeParentUnavailable},
 	// 解釈のあとに作成が記録された（ADR 0122）。打ち手は上の 2 つと同じく絵解き
 	// 直しだが、**content_hash_mismatch に畳まない。** ボードは変わっておらず、
 	// 「GitHub にあるものを確かめる」が先に要る。
