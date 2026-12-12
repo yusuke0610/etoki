@@ -883,16 +883,19 @@ test.describe("解釈と作成", () => {
     await expect(detail.getByLabel("1 件目を作成する")).not.toBeChecked();
     await expect(detail.getByLabel("2 件目を作成する")).toBeChecked();
     await expect(detail.getByLabel("3 件目を作成する")).toBeChecked();
-    // epic が外れたままなら、子は親なしで作られることを先に見せる。
-    await expect(
-      detail.getByText("epic に属さない issue として作られます。"),
-    ).toHaveCount(2);
-
-    await detail.getByLabel("1 件目を作成する").check();
-    await expect(detail.getByText("作成した draft issue を書き換えます。")).toBeVisible();
+    // epic が外れたままなら、子は作った epic を書き換えずにその子として作られる
+    // ことを先に見せる（ADR 0134）。
+    const underCreated = detail.getByText(
+      "作成済みの epic「ログイン基盤」の子として作られます。epic は書き換えません。",
+    );
+    await expect(underCreated).toHaveCount(2);
     await expect(
       detail.getByText("epic に属さない issue として作られます。"),
     ).toHaveCount(0);
+
+    await detail.getByLabel("1 件目を作成する").check();
+    await expect(detail.getByText("作成した draft issue を書き換えます。")).toBeVisible();
+    await expect(underCreated).toHaveCount(0);
 
     mock.createItems = { status: 201, body: createdRun() };
     await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
@@ -906,6 +909,44 @@ test.describe("解釈と作成", () => {
     expect(byId.get("i1")?.parentLocalId).toBe("e1");
     expect(byId.get("i2")?.previousItemId).toBeUndefined();
     expect(byId.get("i2")?.parentLocalId).toBe("e1");
+  });
+
+  // epic を選び直さずに残りを送ると、epic は送らず、子は作った epic を itemId で
+  // 指す（ADR 0134）。サーバーが GitHub でいまのタイトルを読んで Parent に書く。
+  test("途中で失敗したあと、epic を書き換えずに残りの子を作れる", async ({ page }) => {
+    const mock = baseMock();
+    mock.createItems = {
+      status: 201,
+      body: {
+        ...createdRun(),
+        items: createdRun().items.slice(0, 1),
+        incomplete: true,
+        error: "github: rate limited",
+      },
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await expect(detail.getByText("途中で失敗しました（1 件は作成済み）")).toBeVisible();
+
+    mock.createItems = {
+      status: 201,
+      body: { ...createdRun(), items: createdRun().items.slice(1) },
+    };
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await expect(detail.getByText("2 件を作成しました。")).toBeVisible();
+    expect(mock.createRequests).toHaveLength(2);
+
+    const second = mock.createRequests[1];
+    expect(second?.items.map((it) => it.localId)).toEqual(["i1", "i2"]);
+    for (const it of second?.items ?? []) {
+      expect(it.parentItemId).toBe("PVTI_1");
+      expect(it.parentLocalId).toBeUndefined();
+      expect(it.previousItemId).toBeUndefined();
+    }
   });
 
   test("LLM が未設定なら、その注釈の中だけにエラーを出す", async ({ page }) => {

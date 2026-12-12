@@ -121,4 +121,5 @@
 | [0129](0129-hash-unwrapped-text-and-arrow-links.md)              | ハッシュは折り返す前の文字で見て、人がつないだ矢印も入れる                   | 採用                               |
 | [0130](0130-carry-upstream-retry-after.md)                       | 上流が名乗った待ち時間を、応答の本文で画面の主文まで運ぶ                     | 採用                               |
 | [0133](0133-require-ci-checks-in-a-separate-ruleset.md)          | CI の job を bypass の無いルールセットで必須にし、main 追従は課さない        | 採用                               |
+| [0134](0134-point-at-an-existing-epic-as-parent.md)              | GitHub にある epic を書き換えずに親として指せるようにする                    | 採用                               |
 | [0135](0135-drop-mcp-authorization-server.md)                    | MCP の認可サーバーを外し、`/mcp` は認証なしの構成でだけ開く                  | 採用                               |

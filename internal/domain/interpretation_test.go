@@ -726,6 +726,108 @@ func TestValidate_RejectsDuplicatePreviousItemID(t *testing.T) {
 	}
 }
 
+// 親に GitHub にある epic を指す parentItemId（ADR 0134）は、画面と API を直接
+// 叩く経路でだけ来る。指す先がその注釈の epic かはユースケース層が畳み込みと
+// 照らす。ここで見るのは、入力だけで決まる組み合わせ。
+func TestValidate_ParentItemID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		items []domain.InterpretedItem
+		// wantField は報告されてほしい Field。空ならエラーなしを期待する。
+		wantField string
+	}{
+		{
+			name: "issue が GitHub にある epic を指す",
+			items: []domain.InterpretedItem{
+				{LocalID: "i1", Kind: domain.KindIssue, Title: "t", ParentItemID: ptr("PVTI_e")},
+			},
+		},
+		{
+			// 階層は 2 段だけ（ADR 0006）。どちらの欄で指しても epic は親を持てない。
+			name: "epic に parentItemId",
+			items: []domain.InterpretedItem{
+				{LocalID: "e1", Kind: domain.KindEpic, Title: "t", ParentItemID: ptr("PVTI_e")},
+			},
+			wantField: "items[0].parentItemId",
+		},
+		{
+			// どちらの親を書けばよいのかが決まらない。片方を黙って捨てない。
+			name: "parentLocalId と同時に持つ",
+			items: []domain.InterpretedItem{
+				{LocalID: "e1", Kind: domain.KindEpic, Title: "t1"},
+				{LocalID: "i1", Kind: domain.KindIssue, Title: "t2", ParentLocalID: ptr("e1"), ParentItemID: ptr("PVTI_e")},
+			},
+			wantField: "items[1].parentItemId",
+		},
+		{
+			name: "空文字",
+			items: []domain.InterpretedItem{
+				{LocalID: "i1", Kind: domain.KindIssue, Title: "t", ParentItemID: ptr("")},
+			},
+			wantField: "items[0].parentItemId",
+		},
+		{
+			// 同じリクエストで書き換える epic は parentLocalId で指す。
+			// parentItemId で指すと、子の Parent に書き換える前のタイトルが入る。
+			// 書き換える項目が後ろに並んでいても弾く（順に依らない）。
+			name: "同じリクエストで書き換える epic を指す",
+			items: []domain.InterpretedItem{
+				{LocalID: "i1", Kind: domain.KindIssue, Title: "t1", ParentItemID: ptr("PVTI_e")},
+				{LocalID: "e1", Kind: domain.KindEpic, Title: "t2", PreviousItemID: ptr("PVTI_e")},
+			},
+			wantField: "items[0].parentItemId",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := domain.Interpretation{Summary: "s", Items: tt.items}.Validate(domain.GranularityAuto)
+			if tt.wantField == "" {
+				if err != nil {
+					t.Fatalf("Validate() = %v, want nil", err)
+				}
+				return
+			}
+
+			var verrs domain.ValidationErrors
+			if !errors.As(err, &verrs) {
+				t.Fatalf("Validate() = %v, want ValidationErrors", err)
+			}
+			if len(verrs) != 1 {
+				t.Fatalf("エラーが %d 件: %v（1 件を期待）", len(verrs), verrs)
+			}
+			if verrs[0].Field != tt.wantField || verrs[0].Rule != domain.RuleParentItemID {
+				t.Errorf("got (%s, %s), want (%s, %s)", verrs[0].Field, verrs[0].Rule, tt.wantField, domain.RuleParentItemID)
+			}
+		})
+	}
+}
+
+// 粒度 epic の注釈でも、GitHub にある epic の子だけを送れる（ADR 0134）。作れた
+// epic を書き換えずに子だけ送り直すのがこの欄の目的で、弾くと epic を書き換える
+// しか道が無くなる。親の無い issue だけなら、これまでどおり弾く。
+func TestValidate_GranularityEpicCountsParentItemID(t *testing.T) {
+	t.Parallel()
+
+	ok := domain.Interpretation{Summary: "s", Items: []domain.InterpretedItem{
+		{LocalID: "i1", Kind: domain.KindIssue, Title: "t", ParentItemID: ptr("PVTI_e")},
+	}}
+	if err := ok.Validate(domain.GranularityEpic); err != nil {
+		t.Errorf("Validate() = %v, want nil", err)
+	}
+
+	ng := domain.Interpretation{Summary: "s", Items: []domain.InterpretedItem{
+		{LocalID: "i1", Kind: domain.KindIssue, Title: "t"},
+	}}
+	if got := errorRules(t, ng.Validate(domain.GranularityEpic)); !slices.Equal(got, []domain.RuleID{domain.RuleGranularityEpic}) {
+		t.Errorf("rules = %v, want [granularityEpic]", got)
+	}
+}
+
 // 親は epic のタイトル文字列で指す（ADR 0006）。同名の epic が並ぶと、その配下は
 // GitHub 上で 1 つにまとまり、どちらの子なのか区別が付かなくなる。エラーにならず
 // 作成は最後まで通り、draft issue は削除できないので気づいた時点では取り返せない。
@@ -1005,6 +1107,12 @@ func TestRules_MatchValidation(t *testing.T) {
 			Items: []domain.InterpretedItem{
 				{LocalID: "i1", Kind: domain.KindIssue, Title: "t1", PreviousItemID: ptr("PVTI_a")},
 				{LocalID: "i2", Kind: domain.KindIssue, Title: "t2", PreviousItemID: ptr("PVTI_a")},
+			},
+		}},
+		domain.RuleParentItemID: {in: domain.Interpretation{Summary: "s",
+			Items: []domain.InterpretedItem{
+				{LocalID: "e1", Kind: domain.KindEpic, Title: "t1"},
+				{LocalID: "i1", Kind: domain.KindIssue, Title: "t2", ParentLocalID: ptr("e1"), ParentItemID: ptr("PVTI_e")},
 			},
 		}},
 		domain.RuleGranularityIssue: {

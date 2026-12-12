@@ -936,6 +936,37 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expectNoAxeViolations(page);
     });
 
+    // 作れた epic を書き換えずに親にする子の説明（ADR 0134）。**作成が途中で
+    // 止まらないと DOM に出ない**ので、上の検査では一度も掛かっていない。
+    test("作れた epic の子を、epic を書き換えずに送る下書き", async ({ page }) => {
+      const mock = baseMock();
+      mock.createItems = {
+        status: 201,
+        body: {
+          ...createdRun(),
+          items: createdRun().items.slice(0, 1),
+          incomplete: true,
+          error: "github: rate limited",
+        },
+      };
+      await installApi(page, mock);
+
+      await page.goto("/");
+      await openBoard(page, BOARD_NAME);
+
+      const card = annotationCard(page, "ログイン");
+      const detail = annotationDetail(page, "ログイン");
+      await interpret(card);
+      await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+      await expect(
+        detail.getByText(
+          "作成済みの epic「ログイン基盤」の子として作られます。epic は書き換えません。",
+        ),
+      ).toHaveCount(2);
+
+      await expectNoAxeViolations(page);
+    });
+
     // 届いたか分からない書き込みの帯（ADR 0056）。**「作れた」とも「失敗した」とも
     // 見えない色**に寄せてあるので、コントラストは描いて測るしかない。
     // **作成がこけないと DOM に出ない**ので、上の検査では一度も掛かっていない。

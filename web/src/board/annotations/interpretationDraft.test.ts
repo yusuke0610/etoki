@@ -12,9 +12,12 @@ import {
   buildInterpretation,
   canResend,
   createDraft,
+  createdParentOf,
   createsBesideConverted,
   type Draft,
   draftEdited,
+  draftGroups,
+  githubParentCandidates,
   leftBehindItemIds,
   markCreated,
   markEditedOnGitHub,
@@ -793,16 +796,15 @@ describe("markCreated", () => {
   });
 
   // 部分失敗のいちばん多い形。epic は先に作られるので、epic だけ作れて子が
-  // 残る。子だけ送ると親に紐づけられないので、epic を選び直せば
-  // 「epic の更新 + 子の作成」で親子がつながる。
+  // 残る。epic を選び直せば「epic の更新 + 子の作成」で親子がつながる。
+  // 選び直さないときは、epic を書き換えずに作った epic の子として送る（ADR 0134）。
   it("部分失敗のあと、epic を選び直すと子は親つきで作られる", () => {
     let draft = markCreated(
       createDraft(sample()),
       createdRun([created("e1", "PVTI_e1")]),
     );
 
-    // epic が外れたままでは、子は親なしになることを見せる。
-    expect(orphanedLocalIds(draft)).toEqual(new Set(["i1", "i2"]));
+    expect(orphanedLocalIds(draft).size).toBe(0);
 
     draft = toggleItem(draft, "e1");
 
@@ -916,7 +918,7 @@ describe("draftEdited", () => {
     ["本文", (d: Draft) => setBody(d, "i1", "直した本文")],
     ["種別", (d: Draft) => setKind(d, "i3", "epic")],
     ["作るかどうか", (d: Draft) => toggleItem(d, "i2")],
-    ["親の epic", (d: Draft) => setParent(d, "i3", "e1")],
+    ["親の epic", (d: Draft) => setParent(d, "i3", { localId: "e1" })],
     ["項目を足す", (d: Draft) => addItem(d)],
   ])("%sを変えたら、手直ししている", (_, edit) => {
     expect(draftEdited(edit(createDraft(sample())), original)).toBe(true);
@@ -1367,7 +1369,7 @@ describe("項目を足す・取り除く（#436）", () => {
   it("取り除いた epic の子は、親なしと出る", () => {
     let draft = addItem(createDraft(sample()));
     const id = last(draft).item.localId;
-    draft = setParent(setKind(draft, id, "epic"), "i3", id);
+    draft = setParent(setKind(draft, id, "epic"), "i3", { localId: id });
     draft = removeItem(draft, id);
 
     expect(orphanedLocalIds(draft)).toEqual(new Set(["i3"]));
@@ -1400,7 +1402,7 @@ describe("親の epic を付け替える（#436）", () => {
 
   it("付け替えた親で送る", () => {
     let draft = sample3();
-    draft = setParent(draft, "i2", "e1");
+    draft = setParent(draft, "i2", { localId: "e1" });
     expect(sentItem(draft, "i2").parentLocalId).toBe("e1");
 
     draft = setParent(draft, "i1", undefined);
@@ -1408,25 +1410,40 @@ describe("親の epic を付け替える（#436）", () => {
     expect(orphanedLocalIds(draft).has("i1")).toBe(false);
   });
 
-  // 親は同じリクエストに載った epic のタイトルで指す（ADR 0006）。選択の外れた
-  // epic は載らないので、親なしと出す。**epic を勝手に選び直さない**（ADR 0052）。
-  it("選択の外れた epic を親にしたら、親なしと出し、epic は選び直さない", () => {
-    const draft = setParent(sample3(), "i2", "e3");
+  // 作った epic は GitHub にあるので、選択が外れたままでも書き換えずに親にできる
+  // （ADR 0134）。**epic を勝手に選び直さない**（ADR 0052）。
+  it("選択の外れた作成済みの epic を親にしたら、書き換えずにその子として送る", () => {
+    const draft = setParent(sample3(), "i2", { localId: "e3" });
 
-    expect(shownParentOf(draft, "i2")).toBe("e3");
-    expect(orphanedLocalIds(draft)).toEqual(new Set(["i2"]));
+    expect(shownParentOf(draft, "i2", [])).toEqual({ localId: "e3" });
+    expect(orphanedLocalIds(draft).size).toBe(0);
+    expect(createdParentOf(draft, "i2")?.item.localId).toBe("e3");
     expect(sentIds(draft)).not.toContain("e3");
+    expect(sentItem(draft, "i2").parentItemId).toBe("PVTI_e3");
     expect(sentItem(draft, "i2").parentLocalId).toBeUndefined();
 
     // 選び直せば、作った ID の書き換えと一緒に送られてつながる。
     const reselected = toggleItem(draft, "e3");
     expect(sentItem(reselected, "i2").parentLocalId).toBe("e3");
+    expect(sentItem(reselected, "i2").parentItemId).toBeUndefined();
     expect(sentItem(reselected, "e3").previousItemId).toBe("PVTI_e3");
+  });
+
+  // 作っていない epic は GitHub に無いので、選択が外れていれば親なしと出す。
+  it("選択の外れた、作っていない epic を親にしたら、親なしと出す", () => {
+    let draft = setParent(sample3(), "i2", { localId: "e1" });
+    draft = toggleItem(draft, "e1");
+    draft = toggleItem(draft, "i2");
+
+    expect(orphanedLocalIds(draft)).toEqual(new Set(["i2"]));
+    expect(createdParentOf(draft, "i2")).toBeUndefined();
+    expect(sentItem(draft, "i2").parentLocalId).toBeUndefined();
+    expect(sentItem(draft, "i2").parentItemId).toBeUndefined();
   });
 
   // 付け替えた先の epic を外すと、子も一緒に外れる（ADR 0024 の連動は新しい親に従う）。
   it("付け替えた先の epic を外すと、子も外れる", () => {
-    let draft = setParent(createDraft(sample()), "i3", "e1");
+    let draft = setParent(createDraft(sample()), "i3", { localId: "e1" });
     draft = toggleItem(draft, "e1");
     expect(selectedIds(draft)).toEqual([]);
   });
@@ -1435,9 +1452,194 @@ describe("親の epic を付け替える（#436）", () => {
   // 種別を epic に戻せば親も戻る（`setKind` は親を消さない）。
   it("親を issue に倒したら欄は「なし」、戻せば親も戻る", () => {
     let draft = setKind(createDraft(sample()), "e1", "issue");
-    expect(shownParentOf(draft, "i1")).toBeUndefined();
+    expect(shownParentOf(draft, "i1", [])).toBeUndefined();
 
     draft = setKind(draft, "e1", "epic");
-    expect(shownParentOf(draft, "i1")).toBe("e1");
+    expect(shownParentOf(draft, "i1", [])).toEqual({ localId: "e1" });
+  });
+});
+
+// 親に GitHub にある epic を書き換えずに指す（ADR 0134）。
+describe("GitHub にある epic を親にする", () => {
+  /** 注釈の「GitHub にある」もの。epic が 1 件、issue が 1 件。 */
+  const previous: SyncItem[] = [
+    { ...created("e9", "PVTI_e9"), title: "決済フロー" },
+    { ...created("i9", "PVTI_i9"), title: "Stripe" },
+  ];
+
+  // W1. 作れた epic の子だけが残った。epic は送らず、子は作った epic を itemId で
+  // 指す。押す前には「作成済みの epic の子として作られる」と言い、親なしとは言わない。
+  it("作れた epic の子は、epic を送らずにその epic を指して送る", () => {
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
+
+    expect(sentIds(draft)).toEqual(["i1", "i2", "i3"]);
+    expect(sentItem(draft, "i1")).toMatchObject({ parentItemId: "PVTI_e1" });
+    expect(sentItem(draft, "i1")).not.toHaveProperty("parentLocalId");
+    expect(sentItem(draft, "i3")).not.toHaveProperty("parentItemId");
+    expect(createdParentOf(draft, "i1")?.item.localId).toBe("e1");
+    expect(createdParentOf(draft, "i3")).toBeUndefined();
+    expect(orphanedLocalIds(draft).size).toBe(0);
+  });
+
+  // W1 と粒度。epic を選ばずに子だけ送っても、GitHub にある epic の下に作るので
+  // 粒度 epic で止めない（サーバーの粒度の検査と同じ）。
+  it("粒度 epic でも、作れた epic の子だけを送れる", () => {
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
+    expect(blockingReasons(draft, "epic")).toEqual([]);
+
+    // 親の無い issue だけなら、これまでどおり止める。
+    const orphansOnly = toggleItem(toggleItem(draft, "i1"), "i2");
+    expect(blockingReasons(orphansOnly, "epic")).toEqual([
+      "粒度に epic を指定しているので、epic を少なくとも 1 件選んでください。",
+    ]);
+  });
+
+  // W2. 作れた epic を選び直したら、これまでどおり書き換えと一緒に localId で送る。
+  it("作れた epic を選び直したら、localId で指す", () => {
+    let draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1")]),
+    );
+    draft = toggleItem(draft, "e1");
+
+    expect(sentItem(draft, "i1")).toMatchObject({ parentLocalId: "e1" });
+    expect(sentItem(draft, "i1")).not.toHaveProperty("parentItemId");
+    expect(createdParentOf(draft, "i1")).toBeUndefined();
+  });
+
+  // W3. 親の欄で GitHub にある epic を選ぶ。選んだことは手直しに数える。
+  it("GitHub にある epic を選ぶと itemId で送り、手直しに数える", () => {
+    const original = createDraft(sample());
+    const draft = setParent(original, "i3", { itemId: "PVTI_e9" });
+
+    expect(sentItem(draft, "i3")).toMatchObject({ parentItemId: "PVTI_e9" });
+    expect(sentItem(draft, "i3")).not.toHaveProperty("parentLocalId");
+    expect(shownParentOf(draft, "i3", previous)).toEqual({ itemId: "PVTI_e9" });
+    expect(draftEdited(draft, original)).toBe(true);
+
+    // 下書きの epic に付け替えたら、itemId は残さない（2 つは同時に持てない）。
+    const back = setParent(draft, "i3", { localId: "e1" });
+    expect(sentItem(back, "i3")).toMatchObject({ parentLocalId: "e1" });
+    expect(sentItem(back, "i3")).not.toHaveProperty("parentItemId");
+  });
+
+  // W4. 選んでいる下書きの epic がその item を書き換えるなら、書き換えた後の
+  // タイトルを親にするため localId で指す。サーバーは itemId で指すのを 400 で弾く。
+  it("書き換える epic を指したら、その下書きの epic を localId で指す", () => {
+    const answer: Interpretation = {
+      ...sample(),
+      items: [{ ...epic("e1"), previousItemId: "PVTI_e9" }, issue("i3")],
+    };
+    let draft = setParent(createDraft(answer), "i3", { itemId: "PVTI_e9" });
+
+    expect(sentItem(draft, "i3")).toMatchObject({ parentLocalId: "e1" });
+    expect(sentItem(draft, "i3")).not.toHaveProperty("parentItemId");
+
+    // 並びも送るものと揃え、書き換える epic の下に置く。
+    const heads = (x: Draft) =>
+      draftGroups(x, previous).map((g) => g.epic?.localId ?? g.onGitHub?.itemId);
+    expect(heads(draft)).toEqual(["e1"]);
+
+    // 選択を外した epic は書き換えないので、子は GitHub にある epic を指し、その下に並ぶ。
+    const deselected = toggleItem(draft, "e1");
+    expect(sentItem(deselected, "i3")).toMatchObject({ parentItemId: "PVTI_e9" });
+    expect(heads(deselected)).toEqual(["e1", "PVTI_e9"]);
+
+    // 書き換えをやめたら（新しく作るに倒したら）、GitHub にある epic を指す。
+    draft = setUpdatesPrevious(draft, "e1", false);
+    expect(sentItem(draft, "i3")).toMatchObject({ parentItemId: "PVTI_e9" });
+    expect(heads(draft)).toEqual(["e1", "PVTI_e9"]);
+  });
+
+  // W6. 届いたか分からない epic は ID が無いので指せない。親なしのまま。
+  it("届いたか分からない epic の子は、親なしと出す", () => {
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([{ ...created("e1", ""), confirmed: false }]),
+    );
+
+    expect(orphanedLocalIds(draft)).toEqual(new Set(["i1", "i2"]));
+    expect(sentItem(draft, "i1")).not.toHaveProperty("parentItemId");
+    expect(createdParentOf(draft, "i1")).toBeUndefined();
+  });
+
+  // 候補は GitHub にある epic だけ。この下書きから作った epic は下書きの epic として
+  // 出ているので重ねない。
+  it("候補は GitHub にある epic で、この下書きから作ったものは除く", () => {
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e9")]),
+    );
+    expect(
+      githubParentCandidates(createDraft(sample()), previous).map((it) => it.itemId),
+    ).toEqual(["PVTI_e9"]);
+    expect(githubParentCandidates(draft, previous)).toEqual([]);
+  });
+
+  // 候補に無い item を指したままなら、欄は「なし」を出す。
+  it("候補に無い epic を指していたら、欄は「なし」", () => {
+    const draft = setParent(createDraft(sample()), "i3", { itemId: "PVTI_gone" });
+    expect(shownParentOf(draft, "i3", previous)).toBeUndefined();
+  });
+
+  // GitHub にある epic を親に選んだあと、その epic を書き換える下書きの epic だけを
+  // 送った。候補からは外れるが、子が送る親はその item のまま。欄も同じ親を出す。
+  it("親に選んだ epic を下書きの epic が書いたら、欄はその下書きの epic を出す", () => {
+    const draft = markCreated(
+      setParent(createDraft(sample()), "i3", { itemId: "PVTI_e9" }),
+      createdRun([created("e1", "PVTI_e9")]),
+    );
+
+    expect(githubParentCandidates(draft, previous)).toEqual([]);
+    expect(sentItem(draft, "i3")).toMatchObject({ parentItemId: "PVTI_e9" });
+    expect(shownParentOf(draft, "i3", previous)).toEqual({ localId: "e1" });
+  });
+
+  // 親に選んだ epic を、選んでいる下書きの項目が issue に倒して書き換える。子は
+  // 親なしで送られるので、並びでも GitHub の epic のまとまりに置かない。
+  it("親に選んだ epic を issue に倒して書き換えるなら、子は親なしに並ぶ", () => {
+    let draft = setParent(createDraft(sample()), "i3", { itemId: "PVTI_e9" });
+    draft = {
+      ...draft,
+      items: draft.items.map((d) =>
+        d.item.localId === "i1"
+          ? {
+              ...d,
+              updatesPrevious: true,
+              item: { ...d.item, previousItemId: "PVTI_e9" },
+            }
+          : d,
+      ),
+    };
+
+    expect(sentItem(draft, "i3")).not.toHaveProperty("parentItemId");
+    expect(sentItem(draft, "i3")).not.toHaveProperty("parentLocalId");
+    const groups = draftGroups(draft, previous);
+    expect(groups.some((g) => g.onGitHub?.itemId === "PVTI_e9")).toBe(false);
+    const last = groups.at(-1);
+    expect(last?.epic).toBeUndefined();
+    expect(last?.onGitHub).toBeUndefined();
+    expect(last?.issues.map((it) => it.localId)).toContain("i3");
+  });
+
+  // 並びでは GitHub にある epic のまとまりに置く。「epic に属さない issue」に並べると、
+  // 親を付けたのに親なしに見える。
+  it("GitHub にある epic を親にした issue は、その epic のまとまりに並ぶ", () => {
+    const draft = setParent(createDraft(sample()), "i3", { itemId: "PVTI_e9" });
+    const groups = draftGroups(draft, previous);
+
+    expect(groups.map((g) => g.epic?.localId ?? g.onGitHub?.itemId ?? "-")).toEqual([
+      "e1",
+      "PVTI_e9",
+    ]);
+    expect(groups[1]?.issues.map((it) => it.localId)).toEqual(["i3"]);
+    // 並べ替えのために写しを作っても、渡すのは下書きの項目そのもの。
+    expect(groups[1]?.issues[0]).toBe(draft.items[3]?.item);
   });
 });
