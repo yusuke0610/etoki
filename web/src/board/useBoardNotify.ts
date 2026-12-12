@@ -8,7 +8,7 @@ import type { NotifyOptions } from "../notification/types";
  * ボードの画面から出す通知の印（`NotifyOptions.scope`）。ボードを離れるときに、
  * これを持つ通知を全部下げる（`dismissBoard`、#517）。
  */
-export const BOARD_NOTIFICATION_SCOPE = "board";
+const BOARD_NOTIFICATION_SCOPE = "board";
 
 /** ボードの画面から失敗を通知に出す口。 */
 export type BoardErrorHandler = (

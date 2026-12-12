@@ -281,6 +281,6 @@ function unsavedCount(
 }
 
 /** 保存していない絵があることの知らせ。並ぶ条件（保存）まで言う。 */
-export function unsavedNotice(count: number): string {
+function unsavedNotice(count: number): string {
   return `保存していない絵が ${count} 件あります。保存するとここに並びます。`;
 }

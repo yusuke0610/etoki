@@ -300,7 +300,7 @@ export function repositories(): RepositoryList {
   };
 }
 
-export function projects(): Project[] {
+function projects(): Project[] {
   return [
     // URL は GitHub が返すもので、番号から組み立てたものではない。owner が
     // user か org かで形が変わる（ADR 0025）。両方の形を混ぜてある。
@@ -500,7 +500,7 @@ export function createdRun(): CreatedRun {
  * **変換できる mermaid にしてある。** 置ける形かどうかを決めるのは変換器なので、
  * ここに置けないものを書くと、置く流れの spec が別の理由で落ちる。
  */
-export function diagramDraft(): DiagramDraft {
+function diagramDraft(): DiagramDraft {
   return {
     kind: "todo",
     mermaid: "flowchart TD\n  A[受注] --> B[出荷]",
