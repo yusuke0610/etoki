@@ -52,13 +52,16 @@ jobs:
       - name: image-check
         run: nix develop --command make image-check
 
-  # main に入ったときだけ動く。書く権限（GHCR）はこの job にだけ渡す。
-  publish:
+  # main に入ったときだけ動く。組んで確かめ、確かめたイメージを artifact に置く。
+  # **書く権限は持たない。** リポジトリのコード（依存を含む）が動くのはこの job で、
+  # 同じ job の手順は前の手順に後ろの手順を変えられる（$GITHUB_PATH・$GITHUB_ENV、
+  # ホームの下のファイル、残したプロセス）。書けるトークンを同じ job に置くと、
+  # 「動き終えてから使う」では守れない（ADR 0109 の追記、#569）。
+  build:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.value }}
     steps:
       # git describe が版を言うために、履歴を取る。タグは打たないので、ふつうは
       # コミットの短い SHA になる。
@@ -79,21 +82,51 @@ jobs:
       - name: setup
         run: nix develop --command make setup
 
-      # 送るものと同じものを確かめる。**トークンを使うのはこの後だけ。** リポジトリの
-      # コード（依存を含む）が動くあいだ、書けるトークンは環境にもファイルにも置かない。
+      # 送るものと同じものを確かめる。
       - name: image-check
         env:
           VERSION: ${{ steps.version.outputs.value }}
         run: nix develop --command make image-check VERSION="$VERSION"
 
-      # 確かめたイメージに名前を付け直して送る。組み直さない。
+      # 確かめたイメージそのものを渡す。送る job では組み直さない。
+      - name: save the image
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: docker save --output etoki-image.tar "etoki:$VERSION"
+
+      # 送り終えたら要らないので、残すのは 1 日。
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: etoki-image.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  # 確かめたイメージに名前を付け直して送るだけ。書く権限（GHCR）はこの job に
+  # だけ渡す。**リポジトリのコードは動かさない。** checkout も Nix もせず、
+  # アクションも使わない。動くのはランナーにある gh と docker だけ。
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      packages: write
+    steps:
+      - name: download the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: gh run download "$RUN_ID" --repo "$REPO" --name image
+
       - name: push the image
         env:
           TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
           IMAGE: ghcr.io/${{ github.repository }}
-          VERSION: ${{ steps.version.outputs.value }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
+          docker load --input etoki-image.tar
           printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker tag "etoki:$VERSION" "$IMAGE:$VERSION"
           docker push "$IMAGE:$VERSION"

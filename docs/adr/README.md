@@ -106,7 +106,7 @@
 | [0106](0106-github-with-one-pat.md)                              | GitHub は PAT 1 本で叩き、ログインは誰であるかを決めるだけにする             | 採用                               |
 | [0107](0107-no-board-sharing.md)                                 | ボードの共有を外し、ロールで操作を分けない                                   | 採用                               |
 | [0108](0108-single-user-cloud-tool.md)                           | 1 人専用のツールにしてクラウドで使い、手元は開発のために残す                 | 採用                               |
-| [0109](0109-container-image-on-main.md)                          | イメージは linux/amd64 だけを main に入るたびに作り、GHCR に公開する         | 採用                               |
+| [0109](0109-container-image-on-main.md)                          | イメージは linux/amd64 だけを main に入るたびに作り、GHCR に公開する         | 採用（追記で改めた）               |
 | [0110](0110-check-public-url-and-origins-at-startup.md)          | 公開 URL と許すオリジンを起動時に検査し、外では https の公開 URL を求める    | 採用                               |
 | [0111](0111-split-claude-md-by-directory.md)                     | 1 つのディレクトリで閉じる約束は、そのディレクトリの `CLAUDE.md` に置く      | 採用                               |
 | [0120](0120-split-images-across-save-requests.md)                | 保存で送る画像は何回かに分け、基盤の JSON でない 413 も「大きすぎる」と読む  | 採用                               |
