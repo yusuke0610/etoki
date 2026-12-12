@@ -8,7 +8,6 @@ import {
   ekidokiButton,
   openAnnotationDetail,
   openBoardWithMock,
-  openPanelTab,
 } from "./helpers/board";
 import { annotationsOfScene, emptyScene } from "./helpers/boardData";
 import { BOARD_ID, annotatedScene, baseMock, board } from "./helpers/fixtures";
@@ -176,10 +175,9 @@ test.describe("右上の「絵解き」", () => {
   });
 
   // 右上の「絵解き」はどの注釈かを指していない。複数あるなら、選ぶのは人
-  // （中核思想 3）。別のタブを開いていても、畳んでいても、注釈の一覧に戻す。
+  // （中核思想 3）。畳んでいても、注釈の一覧に戻す。
   test("注釈が複数なら、パネルの注釈の一覧を開く", async ({ page }) => {
     await openBoardWithMock(page, baseMock());
-    await openPanelTab(page, "etoki AI");
     await page.getByRole("button", { name: "パネルを閉じる" }).click();
 
     await ekidokiButton(page).click();

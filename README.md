@@ -39,16 +39,15 @@ etoki は 1 人専用のツールで、クラウドに載せて使います
   `ETOKI_ALLOWED_ORIGINS` は、公開 URL と別のオリジン（スキーム・ホスト・ポートの
   どれかが違う URL）からも開くときだけ書きます
   （[ADR 0110](docs/adr/0110-check-public-url-and-origins-at-startup.md)）。
-- **1 台で動かす。** 解釈と図の生成のジョブ、ボードごとの排他、LLM の上限は
+- **1 台で動かす。** 解釈のジョブ、ボードごとの排他、LLM の上限は
   プロセスのメモリにあります。2 台に分かれると、片方で始めたジョブをもう片方
   から受け取れず、排他と上限も台ごとに分かれます。
 - **DB のファイルを残す。** 作成の記録は取り直せません
   （[ADR 0023](docs/adr/0023-record-created-issue-body.md)）。止まるたびに
   ディスクが消える基盤なら、外へ複製し続け、起動のたびに戻します。
-- **応答を返したあとも CPU を止めない。** 解釈と図の生成は、受け付けた
-  リクエストが返ったあとで走ります
-  （[ADR 0085](docs/adr/0085-interpretation-as-server-side-job.md)・
-  [ADR 0091](docs/adr/0091-diagram-draft-as-server-side-job.md)）。
+- **応答を返したあとも CPU を止めない。** 解釈は、受け付けたリクエストが
+  返ったあとで走ります
+  （[ADR 0085](docs/adr/0085-interpretation-as-server-side-job.md)）。
 - **起動の前に `etoki migrate` を当てる。** etoki は移行を自分では当てず、
   足りなければ起動しません。
 - **止めるときは待たせる。** 作成の途中で止められると、作れたぶんを記録して
@@ -127,7 +126,7 @@ direnv allow
 | `ETOKI_LLM_TIMEOUT`              | `5m`                        | LLM の 1 回の呼び出しを待つ上限                                    |
 | `ETOKI_LLM_THINKING`             | （なし）                    | `disabled` で思考を切らせる。Anthropic の接続先では使えない        |
 | `ETOKI_LLM_EFFORT`               | （なし）                    | 思考の深さ（`low`〜`max`）。未設定なら送らずモデルの既定に任せる   |
-| `ETOKI_LLM_MAX_CONCURRENT`       | `1`                         | 1 人が同時に走らせられる解釈・図の生成の数                         |
+| `ETOKI_LLM_MAX_CONCURRENT`       | `1`                         | 1 人が同時に走らせられる解釈の数                                   |
 | `ETOKI_LLM_RATE_LIMIT`           | （なし）                    | 窓のあいだに始められる回数。未設定なら無制限。単独で設定してよい   |
 | `ETOKI_LLM_RATE_WINDOW`          | `1h`                        | 回数を数える窓。単独では設定できない（回数の上限が要る）           |
 | `ETOKI_GITHUB_TOKEN`             | （なし）                    | GitHub の classic PAT。認証を設定しても、GitHub はこの 1 本で叩く  |
@@ -139,8 +138,8 @@ direnv allow
 | `ETOKI_GITHUB_KIND_FIELD`        | `Kind`                      | 種別のカスタムフィールド名                                         |
 | `ETOKI_GITHUB_PARENT_FIELD`      | `Parent`                    | 親のカスタムフィールド名                                           |
 
-解釈と図のドラフト生成は LLM を叩くので課金を伴います。**上限はプロセス全体で
-効き、2 つで 1 つの枠を共有します**（ADR 0044 / 0124）。既定で効くのは同時実行だけで、
+解釈は LLM を叩くので課金を伴います。**上限はプロセス全体で効きます**
+（ADR 0044 / 0124）。既定で効くのは同時実行だけで、
 回数の上限は `ETOKI_LLM_RATE_LIMIT` を設定したときだけ効きます。妥当な回数は
 料金プランと使い方で決まる値なので、etoki は既定を決めません。上限に当たると
 429 が返り、そのとき LLM は 1 回も呼ばれていません。
@@ -250,8 +249,6 @@ CI で PR ごとに通します（[ADR 0097](docs/adr/0097-stack-e2e-in-ci.md)�
 
 対象外のもの:
 
-- **図のドラフト生成。** 偽の LLM は解釈と同じ JSON を返すので、画面では
-  失敗します。
 - **GitHub App の構成。** 認証の変数は外して起動します。
 - **本物の GitHub と一致していること。** 偽物が合わせているのは etoki の
   アダプタが送るリクエストだけです。
@@ -377,8 +374,8 @@ export ETOKI_LLM_EFFORT=high
 export ETOKI_LLM_TIMEOUT=20m
 ```
 
-解釈と図のドラフト生成は、出力の形が違うと直させるために呼び直すので、1 回の
-実行はその回数ぶんまで待ちます。待ちきれなかった呼び出しは呼び直しません。
+解釈は、出力の形が違うと直させるために呼び直すので、1 回の実行はその回数ぶん
+まで待ちます。待ちきれなかった呼び出しは呼び直しません。
 
 確かめたこと（2026-11-13）: Apple M1 / メモリ 16GB、Ollama 0.40.16、
 `qwen3-vl:8b`（画像と思考に対応）で、付箋 6 枚と画像 1 枚の囲みを 1 回ずつ

@@ -21,7 +21,6 @@ import {
   openBoard,
   openBoardMenu,
   openBoardWithMock,
-  openMermaidPaste,
   openPanelTab,
   pasteOnCanvas,
   picker,
@@ -718,7 +717,6 @@ test.describe("スクリーンショット", () => {
       status: 200,
       body: {
         interpretation: false,
-        diagramDraft: false,
         creation: false,
         mcpConnections: false,
       },
@@ -739,7 +737,6 @@ test.describe("スクリーンショット", () => {
       status: 200,
       body: {
         interpretation: false,
-        diagramDraft: false,
         creation: false,
         mcpConnections: false,
       },
@@ -1294,25 +1291,6 @@ test.describe("スクリーンショット", () => {
     await shot(page, "26-rename");
   });
 
-  // プロンプトから図のドラフトを作るチャット（ADR 0041）。**置くまでキャンバスは
-  // 変わらない**ので、生成した直後と置いた後の 2 枚を撮る。1 枚だけだと、
-  // 「置く」を挟んでいることが画像から読めない。
-  test("図のドラフトのチャットを撮る", async ({ page }) => {
-    await openBoardWithMock(page, baseMock());
-
-    await openPanelTab(page, "etoki AI");
-    await page.getByLabel("図への指示").fill("注文から出荷までの流れ");
-    await page.getByRole("button", { name: "生成", exact: true }).click();
-    // mermaid が出るまで待つ。待たずに撮ると、生成中の画面が写る。
-    await page.locator(".diagram-mermaid").waitFor();
-    await shot(page, "27-diagram-draft");
-
-    await page.getByRole("button", { name: "キャンバスに置く" }).click();
-    // 置いた先へ寄せるアニメーションが終わるのを、未保存の表示で待つ。
-    await page.getByText("未保存", { exact: true }).waitFor();
-    await shot(page, "28-diagram-placed");
-  });
-
   // 削除の確認。**GitHub 側に何が残るのかが読める文言になっているか**を画像で
   // 見る（ADR 0042）。件数と「残る」がどちらも出ていること。届いたか分からない
   // 書き込み（ADR 0056）も並べ、2 つの段落が混ざって読めないことを確かめる。
@@ -1502,48 +1480,6 @@ test.describe("スクリーンショット", () => {
     );
     await page.getByText("mermaid の図はキャンバスに直接貼れません").waitFor();
     await shot(page, "40-canvas-mermaid-paste-blocked");
-  });
-
-  // 既存の設計（mermaid）を写しとして貼る（ADR 0062）。**変換器の ER 図の
-  // 描き方**（属性が罫線とばらばらのテキストになる、論点 B）は画像でしか
-  // 確かめられないので、置いた後を撮る。構文エラーは、畳んだパーサの
-  // メッセージを開いた状態で撮る。
-  //
-  // 番号は同時期の PR が 36 を使っているので 37 から。
-  test("mermaid の貼り付けを撮る", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await openBoardWithMock(page, baseMock());
-
-    await openMermaidPaste(page);
-    await page
-      .getByLabel("貼る mermaid")
-      .fill(
-        [
-          "erDiagram",
-          "  CUSTOMER ||--o{ ORDER : places",
-          "  ORDER ||--|{ LINE_ITEM : contains",
-          "  CUSTOMER {",
-          "    int id PK",
-          "    string email",
-          "  }",
-          "  ORDER {",
-          "    int id PK",
-          "    int customer_id FK",
-          "  }",
-        ].join("\n"),
-      );
-    await page.getByRole("button", { name: "キャンバスに置く" }).click();
-    await page.getByText("未保存", { exact: true }).waitFor();
-    // 置いた先へ寄せるアニメーションを待つ。
-    await page.waitForTimeout(600);
-    await shot(page, "37-mermaid-paste-placed");
-
-    await page.getByLabel("貼る mermaid").fill("erDiagram\n  CUSTOMER ||--");
-    await page.getByRole("button", { name: "キャンバスに置く" }).click();
-    const notice = page.locator(".mermaid-paste .error");
-    await notice.waitFor();
-    await notice.locator("summary").click();
-    await shot(page, "38-mermaid-paste-syntax-error");
   });
 
   // ダーク（ADR 0055）。変数を差し替えるだけなので、画面ごとに撮り分ける

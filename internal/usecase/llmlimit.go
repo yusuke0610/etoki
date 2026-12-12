@@ -63,7 +63,7 @@ type LLMLimits struct {
 // 利用者ごとに数えていたころ（ADR 0044）と数える値は変わらない。ボード単位に
 // しないのは変わらない。ボードを作り足せば素通りする。
 //
-// **解釈と図のドラフト生成で 1 つを共有する。** どちらも同じ鍵で同じモデルを
+// **LLM を叩く経路を足すなら、1 つを共有する。** どれも同じ鍵で同じモデルを
 // 叩き、同じ請求に乗るので、片方だけ絞ると抜け道が残る。
 //
 // **状態はメモリだけに持つ。** 再起動すれば消える。依っているのは BoardLocks と
@@ -109,9 +109,9 @@ func WithLLMLimiterClock(now func() time.Time) LLMLimiterOption {
 
 // NewLLMLimiter は LLMLimiter を作る。
 //
-// **InterpretationService と DiagramService には同じものを渡す。** 別々に
-// 持たせると、絞りたいはずの 2 つが別々の枠を持ち、合計では倍叩ける。だから
-// 任意の設定ではなくコンストラクタの引数にしてある（BoardLocks と同じ形）。
+// **LLM を叩くサービスには同じものを渡す。** 別々に持たせると、絞りたいはずの
+// ものが別々の枠を持ち、合計では倍叩ける。だから任意の設定ではなく
+// コンストラクタの引数にしてある（BoardLocks と同じ形）。
 func NewLLMLimiter(limits LLMLimits, opts ...LLMLimiterOption) *LLMLimiter {
 	if limits.MaxConcurrent <= 0 {
 		limits.MaxConcurrent = DefaultLLMMaxConcurrent

@@ -1,5 +1,5 @@
 import { BLANK_TEMPLATE, type TemplateChoice } from "../excalidraw/template";
-import { DIAGRAM_KIND_LABELS, diagramKinds } from "../board/diagram/diagramLabels";
+import { DIAGRAM_KIND_LABELS, diagramKinds } from "../board/annotations/diagramLabels";
 
 type Props = {
   value: TemplateChoice;

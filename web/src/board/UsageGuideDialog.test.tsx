@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { GRANULARITY_LABEL, STATE_LABEL } from "./annotations/annotationLabel";
-import { DIAGRAM_KIND_LABELS } from "./diagram/diagramLabels";
+import { DIAGRAM_KIND_LABELS } from "./annotations/diagramLabels";
 import { UsageGuideBody } from "./UsageGuideDialog";
 
 /**

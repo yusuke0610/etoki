@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 import { ErrorBoundary } from "../app/ErrorBoundary";
 import { GRANULARITY_LABEL, STATE_LABEL } from "./annotations/annotationLabel";
-import { diagramKinds, DIAGRAM_KIND_LABELS } from "./diagram/diagramLabels";
+import { diagramKinds, DIAGRAM_KIND_LABELS } from "./annotations/diagramLabels";
 
 type Props = {
   /** 開いているか。開くのはキャンバスのメニューと、右のパネルの案内（`BoardPage`）。 */

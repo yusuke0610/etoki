@@ -214,18 +214,6 @@ func TestJobs_RejectedStartDoesNotConsumeRate(t *testing.T) {
 					return err
 				}
 		},
-		"図の生成": func(limits *usecase.LLMLimiter) (func() error, func() error) {
-			jobs := usecase.NewDiagramJobs(usecase.NewDiagramService(
-				&fakeBoards{board: newBoard(interpretScene)},
-				&fakeLLM{responses: []string{validMermaid}}, limits))
-			return func() error {
-					_, err := jobs.Start(t.Context(), "no-such-board", req("段取り"))
-					return err
-				}, func() error {
-					_, err := jobs.Start(t.Context(), "board-1", req("段取り"))
-					return err
-				}
-		},
 	}
 	for name, start := range starts {
 		t.Run(name, func(t *testing.T) {
@@ -239,36 +227,5 @@ func TestJobs_RejectedStartDoesNotConsumeRate(t *testing.T) {
 				t.Errorf("弾いた後の Start() = %v, want 始められる", err)
 			}
 		})
-	}
-}
-
-// **解釈と図のドラフト生成は同じ枠**（ADR 0044）。片方だけ絞ると、絞っていない
-// ほうが抜け道として残る。ここが切れると、合計では上限の倍まで叩ける。
-//
-// 同時実行の枠の共有は TestDiagramJobs_ShareLimiterWithInterpretation が見る。
-// ここは回数の枠。
-func TestJobs_InterpretAndDiagramShareOneRateLimit(t *testing.T) {
-	t.Parallel()
-
-	limits := usecase.NewLLMLimiter(usecase.LLMLimits{RateLimit: 1})
-	boards := &fakeBoards{board: newBoard(interpretScene)}
-
-	interpretLLM := &fakeLLM{responses: []string{validLLMOutput}}
-	interpretations := usecase.NewInterpretationService(
-		boards, &fakeMappings{}, interpretLLM, limits)
-
-	diagramLLM := &fakeLLM{responses: []string{validMermaid}}
-	diagrams := usecase.NewDiagramJobs(usecase.NewDiagramService(boards, diagramLLM, limits))
-
-	if _, err := interpret(t, interpretations, t.Context(), "board-1", "annot-1", nil); err != nil {
-		t.Fatalf("interpret() = %v", err)
-	}
-
-	_, err := diagrams.Start(t.Context(), "board-1", req("段取り"))
-	if !errors.Is(err, usecase.ErrRateLimited) {
-		t.Fatalf("図の Start() = %v, want ErrRateLimited", err)
-	}
-	if len(diagramLLM.requests) != 0 {
-		t.Errorf("図の LLM 呼び出し回数 = %d, want 0", len(diagramLLM.requests))
 	}
 }

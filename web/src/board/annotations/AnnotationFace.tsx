@@ -8,7 +8,7 @@ import type {
   InterpretationProps,
 } from "./AnnotationDetail";
 import { AnnotationNameLabel } from "./AnnotationNameLabel";
-import { DIAGRAM_KIND_LABELS, diagramKinds } from "../diagram/diagramLabels";
+import { DIAGRAM_KIND_LABELS, diagramKinds } from "./diagramLabels";
 import { InterpretationSection } from "./InterpretationSection";
 import { ItemBody, ItemLink, ProjectLinkLine, UnconfirmedItems } from "./panelParts";
 import type { ResolutionProps, RunsProps } from "./panelShared";

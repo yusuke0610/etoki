@@ -16,7 +16,6 @@ import {
   openBoardWithMock,
   saveScene,
   ekidokiButton,
-  openPanelTab,
 } from "./helpers/board";
 import { annotationsOfScene } from "./helpers/boardData";
 import {
@@ -475,22 +474,6 @@ test.describe("注釈の詳細", () => {
     await expect(
       card.getByRole("button", { name: "ログイン", exact: true }),
     ).toBeFocused();
-  });
-
-  // 切れると: 開いたまま別のタブへ切り替えると、カードは DOM に残ったまま隠れる。
-  // 隠れたボタンは焦点を受けられず、閉じても焦点が隠した面の中に取り残される。
-  test("別のタブへ切り替えてから閉じると、選んでいるタブへ焦点が戻る", async ({
-    page,
-  }) => {
-    await openBoardWithMock(page, baseMock());
-
-    const detail = await openAnnotationDetail(page, "ログイン");
-    await openPanelTab(page, "etoki AI");
-    await detail.focus();
-    await page.keyboard.press("Escape");
-
-    await expect(detail).toHaveCount(0);
-    await expect(page.getByRole("tab", { name: "etoki AI", exact: true })).toBeFocused();
   });
 
   // 切れると: パネルを畳むとタブの列ごと隠れる（#202）。カードにもタブにも戻れず、

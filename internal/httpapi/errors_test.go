@@ -89,10 +89,6 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrSceneTooLarge, http.StatusRequestEntityTooLarge, apitypes.ErrorCodeSceneTooLarge},
 	"usecase.ErrPremiseTooLarge": {
 		usecase.ErrPremiseTooLarge, http.StatusRequestEntityTooLarge, apitypes.ErrorCodePremiseTooLarge},
-	// 積み上がりすぎた会話。送られた内容は正しいので 400 に畳まない（ADR 0041）。
-	"usecase.ErrDiagramChatTooLong": {
-		usecase.ErrDiagramChatTooLong, http.StatusRequestEntityTooLarge,
-		apitypes.ErrorCodeDiagramChatTooLong},
 
 	// 429 の 2 つ。**畳まない。** 時間をおく話と、いま走っているぶんの終わりを
 	// 待つ話で、次にすることが違う（ADR 0044）。
@@ -112,9 +108,6 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrItemLookupTruncated, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemLookupTruncated},
 	"usecase.ErrItemNotDraftIssue": {
 		usecase.ErrItemNotDraftIssue, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemNotDraftIssue},
-
-	"usecase.ErrDiagramFailed": {
-		usecase.ErrDiagramFailed, http.StatusBadGateway, apitypes.ErrorCodeDiagramFailed},
 
 	"usecase.ErrLLMUnavailable": {
 		usecase.ErrLLMUnavailable, http.StatusBadGateway, apitypes.ErrorCodeLlmUnavailable},

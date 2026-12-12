@@ -60,8 +60,9 @@ func (s *slowLLM) waitList() []time.Duration {
 	return slices.Clone(s.waits)
 }
 
-// timedCallers は LLM を叩く 2 つの経路を、呼ぶ回数と 1 回の上限を決めて走らせる。
-// 上限の掛け方は llmRetry の 1 箇所にあるので、どちらでも同じでなければならない。
+// timedCallers は LLM を叩く経路を、呼ぶ回数と 1 回の上限を決めて走らせる。
+// 上限の掛け方は llmRetry の 1 箇所にあるので、経路を足すならここにも足し、
+// どれでも同じであることを見る。
 var timedCallers = map[string]struct {
 	// invalid は読めずに指摘つきの再送へ回る出力。valid は読める出力。
 	invalid, valid string
@@ -77,19 +78,6 @@ var timedCallers = map[string]struct {
 				&fakeBoards{board: newBoard(interpretScene)}, &fakeMappings{}, llm, newLimiter(),
 				usecase.WithMaxAttempts(attempts), usecase.WithCallTimeout(timeout))
 			_, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
-			return err
-		},
-	},
-	"図の生成": {
-		invalid: "これは図ではありません",
-		valid:   validMermaid,
-		run: func(t *testing.T, llm port.LLMClient, attempts int, timeout time.Duration) error {
-			t.Helper()
-
-			svc := usecase.NewDiagramService(
-				&fakeBoards{board: newBoard(interpretScene)}, llm, newLimiter(),
-				usecase.WithDiagramMaxAttempts(attempts), usecase.WithDiagramCallTimeout(timeout))
-			_, err := generate(t, svc, t.Context(), "board-1", req("段取り"))
 			return err
 		},
 	},
@@ -270,24 +258,15 @@ func TestJobs_TimeoutCoversEveryAttempt(t *testing.T) {
 		return usecase.InterpretationJobTimeout(usecase.NewInterpretationJobs(
 			usecase.NewInterpretationService(newBoards(), &fakeMappings{}, &fakeLLM{}, newLimiter(), opts...)))
 	}
-	diagram := func(opts ...usecase.DiagramServiceOption) time.Duration {
-		return usecase.DiagramJobTimeout(usecase.NewDiagramJobs(
-			usecase.NewDiagramService(newBoards(), &fakeLLM{}, newLimiter(), opts...)))
-	}
 
 	for name, tc := range map[string]struct {
 		got, want time.Duration
 	}{
-		// 既定は 1 回 5 分。解釈は 3 回、図は 2 回まで呼ぶ。
+		// 既定は 1 回 5 分。解釈は 3 回まで呼ぶ。
 		"解釈の既定": {got: interpretation(), want: 16 * time.Minute},
-		"図の既定":  {got: diagram(), want: 11 * time.Minute},
 		"解釈": {
 			got:  interpretation(usecase.WithMaxAttempts(4), usecase.WithCallTimeout(2*time.Minute)),
 			want: 9 * time.Minute,
-		},
-		"図": {
-			got:  diagram(usecase.WithDiagramMaxAttempts(3), usecase.WithDiagramCallTimeout(3*time.Minute)),
-			want: 10 * time.Minute,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

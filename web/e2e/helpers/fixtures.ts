@@ -4,7 +4,6 @@ import type {
   CreatedRun,
   CreationConflict,
   DiagramKind,
-  DiagramDraft,
   Granularity,
   InterpretationResult,
   OAuthGrant,
@@ -496,20 +495,6 @@ export function createdRun(): CreatedRun {
   };
 }
 
-/**
- * 生成された図のドラフト（ADR 0041）。
- *
- * **変換できる mermaid にしてある。** 置ける形かどうかを決めるのは変換器なので、
- * ここに置けないものを書くと、置く流れの spec が別の理由で落ちる。
- */
-export function diagramDraft(): DiagramDraft {
-  return {
-    kind: "todo",
-    mermaid: "flowchart TD\n  A[受注] --> B[出荷]",
-    turnsRemaining: 9,
-  };
-}
-
 /** 素直に全部成功する状態。個別のテストが必要なところだけ書き換える。 */
 export function baseMock(): ApiMock {
   const detail = board();
@@ -529,10 +514,6 @@ export function baseMock(): ApiMock {
     interpretJobError: null,
     jobDiscards: [],
     createRequests: [],
-    diagramDraft: { status: 200, body: diagramDraft() },
-    diagramRequests: [],
-    diagramJobRunning: false,
-    diagramJobDiscards: [],
     createItems: { status: 201, body: createdRun() },
     // 既定は認証を設定していない構成。ログインの導線を見る spec だけが
     // 書き換える。
@@ -544,7 +525,6 @@ export function baseMock(): ApiMock {
       status: 200,
       body: {
         interpretation: true,
-        diagramDraft: true,
         creation: true,
         mcpConnections: false,
       },

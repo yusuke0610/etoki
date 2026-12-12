@@ -9,9 +9,7 @@ import type {
   Capabilities,
   CreatedRun,
   DetachedAnnotation,
-  DiagramDraft,
   ErrorResponse,
-  GenerateDiagramRequest,
   Interpretation,
   InterpretationResult,
   InterpretRequest,
@@ -32,7 +30,6 @@ import type {
 
 import { installAnnotationRoutes } from "./routes/annotations";
 import { installBoardRoutes } from "./routes/boards";
-import { installDiagramRoutes } from "./routes/diagram";
 import { installGitHubRoutes } from "./routes/github";
 import { installOAuthRoutes } from "./routes/oauth";
 import { json } from "./routes/respond";
@@ -127,36 +124,6 @@ export type ApiMock = {
    * （ADR 0024）。
    */
   createRequests: Interpretation[];
-  /**
-   * 図のドラフト生成の応答（ADR 0041）。生成はジョブとして走り（ADR 0091）、
-   * 2xx の本文はジョブの結果、502 はジョブの失敗になる。それ以外は始める時点で
-   * 返る。
-   *
-   * **注釈で引かない。** この口はボードの直下にあり、囲みとは無関係。
-   */
-  diagramDraft: Reply<DiagramDraft>;
-  /**
-   * 図のドラフト生成のジョブを「走っている」ままにする（ADR 0091）。
-   *
-   * 立てている間は、取りに行っても `running` を返す。下ろすと、同じジョブが
-   * `diagramDraft` の応答で終わる。画面を離れて戻る spec が、走っている最中を
-   * 作るために使う。
-   */
-  diagramJobRunning: boolean;
-  /**
-   * 捨てさせた図のドラフト生成のジョブの ID。届いた順に積む。
-   *
-   * 受け取り終えたジョブを捨てているか、種類を変えて止めているかは、ここにしか
-   * 現れない。
-   */
-  diagramJobDiscards: string[];
-  /**
-   * 生成で受け取ったリクエストボディ。届いた順に積む。
-   *
-   * **サーバーは会話を持たない。** 続きを頼むときに会話をまるごと送れて
-   * いるかは、送ったボディを見ないと確かめられない。
-   */
-  diagramRequests: GenerateDiagramRequest[];
   /** 作成先の候補と、取り切ったかどうか（ADR 0054）。 */
   repositories: Reply<RepositoryList>;
   /** `owner/name` をキーにした Projects v2。 */
@@ -307,7 +274,6 @@ export async function installApi(page: Page, mock: ApiMock): Promise<ApiMock> {
   // まとまりの順番は結果を変えない。要るのはキャッチオールより後であることだけ。
   await installBoardRoutes(page, mock);
   await installAnnotationRoutes(page, mock);
-  await installDiagramRoutes(page, mock);
   await installSessionRoutes(page, mock);
   await installGitHubRoutes(page, mock);
   await installOAuthRoutes(page, mock);

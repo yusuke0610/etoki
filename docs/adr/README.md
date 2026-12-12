@@ -43,8 +43,8 @@
 | [0037](0037-refresh-target-display-after-lock.md)                | 作成先の表示名は固定後も取り直せる（固定するのは作成先そのもの）             | 採用                               |
 | [0038](0038-scene-size-limit.md)                                 | シーンの保存に上限を置き、超えたら 413 で弾く                                | 採用                               |
 | [0039](0039-guard-accessibility-decisions.md)                    | アクセシビリティは形と判断に分けて守る（判断は E2E、形は lint と axe）       | 採用                               |
-| [0040](0040-place-mermaid-drafts-as-shapes-only.md)              | mermaid のドラフトは手で直せる図形のときだけ置く                             | 採用                               |
-| [0041](0041-diagram-chat-changes-no-server-state.md)             | 図のドラフト生成はサーバーの状態を変えない（会話も持たない）                 | 採用                               |
+| [0040](0040-place-mermaid-drafts-as-shapes-only.md)              | mermaid のドラフトは手で直せる図形のときだけ置く                             | 置き換え済み（0137）               |
+| [0041](0041-diagram-chat-changes-no-server-state.md)             | 図のドラフト生成はサーバーの状態を変えない（会話も持たない）                 | 置き換え済み（0137）               |
 | [0042](0042-delete-boards-after-showing-what-remains.md)         | ボードの削除は GitHub 側に残るものを見せてから通す                           | 採用                               |
 | [0043](0043-record-run-outcome.md)                               | 途中で失敗した run は記録に残す（埋めずに「不明」を残す）                    | 採用                               |
 | [0044](0044-limit-llm-calls.md)                                  | LLM を叩く実行に上限を置く（利用者単位・プロセス内）                         | 一部置き換え（0124）               |
@@ -64,13 +64,13 @@
 | [0058](0058-notifications-for-passing-failures.md)               | 通知は過ぎ去ってよい失敗のためのもので、状態は通知にしない                   | 採用                               |
 | [0059](0059-open-boards-by-url.md)                               | 開いているボードはクエリで URL に載せ、戻り先は state と一緒に持つ           | 採用                               |
 | [0060](0060-one-table-for-mutual-exclusion.md)                   | 操作どうしの排他は 1 つの表に集め、UI はそれを読むだけにする                 | 採用                               |
-| [0061](0061-pin-mermaid-until-converter-catches-up.md)           | mermaid を 11.13.0 に固定し、既知の脆弱性を受け入れる                        | 採用                               |
-| [0062](0062-paste-mermaid-as-a-copy.md)                          | 既存の設計（mermaid）は写しとして貼り、図形にして置くだけにする              | 採用                               |
+| [0061](0061-pin-mermaid-until-converter-catches-up.md)           | mermaid を 11.13.0 に固定し、既知の脆弱性を受け入れる                        | 置き換え済み（0137）               |
+| [0062](0062-paste-mermaid-as-a-copy.md)                          | 既存の設計（mermaid）は写しとして貼り、図形にして置くだけにする              | 置き換え済み（0137）               |
 | [0063](0063-leave-sticky-notes-to-excalidraw.md)                 | 付箋を置くボタンを外し、Excalidraw の操作に任せる                            | 採用                               |
 | [0064](0064-split-the-board-list-into-its-own-screen.md)         | ボード一覧を別の画面に分け、ボードは全面キャンバスにする                     | 採用                               |
 | [0065](0065-mount-on-excalidraw-extension-points.md)             | 画面の部品は Excalidraw の拡張点に載せ、配色は変数で上書きする               | 採用                               |
 | [0066](0066-where-blocked-reasons-live.md)                       | 押せない理由はボタンの隣に置き、待たされる操作だけ外に残す                   | 採用                               |
-| [0067](0067-close-excalidraw-mermaid-entrances.md)               | Excalidraw 自身の mermaid の入口を閉じる                                     | 採用                               |
+| [0067](0067-close-excalidraw-mermaid-entrances.md)               | Excalidraw 自身の mermaid の入口を閉じる                                     | 採用（追記で改めた）               |
 | [0068](0068-count-annotation-states-in-the-board-list.md)        | ボード一覧で注釈の 3 状態の件数を返し、シーンは 1 枚ずつ読む                 | 採用                               |
 | [0069](0069-place-tables-as-grouped-rectangles.md)               | 表は空の矩形を group にして置き、行と列としては読ませない                    | 採用                               |
 | [0070](0070-third-party-notices-in-the-build.md)                 | ビルドした画面に、同梱したものの表示を 1 つのファイルで残す                  | 採用                               |
@@ -93,7 +93,7 @@
 | [0088](0088-check-project-fields-when-choosing.md)               | 作成先を選んだときに、作成に要るフィールドが揃っているかを見せる             | 採用                               |
 | [0089](0089-save-button-while-unsaved.md)                        | 保存だけの口を、未保存のあいだ「未保存」の隣にボタンで出す                   | 採用                               |
 | [0090](0090-boards-without-target-when-github-is-unset.md)       | GitHub を設定していない構成では、作成先を選ばずにボードを作れる              | 採用                               |
-| [0091](0091-diagram-draft-as-server-side-job.md)                 | 図のドラフト生成もサーバー側のジョブにし、会話はジョブの入力から戻す         | 採用                               |
+| [0091](0091-diagram-draft-as-server-side-job.md)                 | 図のドラフト生成もサーバー側のジョブにし、会話はジョブの入力から戻す         | 置き換え済み（0137）               |
 | [0092](0092-only-scene-saves-advance-the-version.md)             | 版を進めるのはシーンの保存だけにし、ほかの書き込みの応答の版は基準にしない   | 採用                               |
 | [0093](0093-board-premise-for-interpretation.md)                 | 解釈に添える背景をボードに持たせ、ハッシュには入れない                       | 採用                               |
 | [0094](0094-usage-guide-on-demand.md)                            | 使い方は押したときだけ開くダイアログに置き、心得を手順より先に書く           | 採用                               |
@@ -122,3 +122,4 @@
 | [0130](0130-carry-upstream-retry-after.md)                       | 上流が名乗った待ち時間を、応答の本文で画面の主文まで運ぶ                     | 採用                               |
 | [0133](0133-require-ci-checks-in-a-separate-ruleset.md)          | CI の job を bypass の無いルールセットで必須にし、main 追従は課さない        | 採用                               |
 | [0134](0134-point-at-an-existing-epic-as-parent.md)              | GitHub にある epic を書き換えずに親として指せるようにする                    | 採用                               |
+| [0137](0137-drop-diagram-draft-and-mermaid-paste.md)             | 図のドラフト生成と mermaid の貼り付けを外し、mermaid の固定をやめる          | 採用                               |

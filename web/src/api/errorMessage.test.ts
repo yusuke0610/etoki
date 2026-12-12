@@ -5,7 +5,6 @@ import {
   canvasMermaidPasteFailure,
   describeFailure,
   ERROR_MESSAGES,
-  mermaidPasteFailure,
   missingProjectFieldsMessage,
   PROJECT_LIST_MESSAGES,
   SAVE_MESSAGES,
@@ -261,44 +260,6 @@ describe("code を持たない失敗", () => {
   });
 });
 
-describe("mermaidPasteFailure", () => {
-  // どの理由でもキャンバスには触っていない。貼った人が「何か壊したか」を
-  // 確かめに行かなくてよいように言い切る。
-  it.each(["empty", "kind", "tooLarge", "syntax", "unsupported"] as const)(
-    "キャンバスがそのままだと言う（%s）",
-    (reason) => {
-      expect(mermaidPasteFailure(reason, "x").message).toContain(
-        "キャンバスはそのままです",
-      );
-    },
-  );
-
-  // 構文エラーだけは直す場所がパーサの位置つきの英文にしか無い（ADR 0062）。
-  // 前に出すのは固定文で、本文は畳んだ側に置く。
-  it("構文エラーのときだけパーサのメッセージを畳んで添える", () => {
-    const syntax = mermaidPasteFailure("syntax", "Parse error on line 2");
-    expect(syntax.detail).toBe("Parse error on line 2");
-    expect(syntax.message).not.toContain("Parse error");
-
-    for (const reason of ["empty", "kind", "tooLarge", "unsupported"] as const) {
-      expect(
-        mermaidPasteFailure(reason, "conversion returned a image element").detail,
-      ).toBe("");
-    }
-  });
-
-  // 図のドラフトの「種類を変えて」は LLM への頼み方の話。貼った人には打ち手が
-  // 無いので、置ける種類を名指しする。
-  it("種類で拒んだときは、置ける種類を名指しする", () => {
-    const message = mermaidPasteFailure("kind", "").message;
-
-    for (const kind of ["erDiagram", "sequenceDiagram", "flowchart"]) {
-      expect(message).toContain(kind);
-    }
-    expect(message).not.toContain("種類を変えて");
-  });
-});
-
 describe("ERROR_MESSAGES", () => {
   // 網羅は Record<ErrorCode, string> が tsc で見る。ここで見るのは中身のほう。
   it("空の文言を持たない", () => {
@@ -334,13 +295,9 @@ describe("ERROR_MESSAGES", () => {
     expect(new Set(llmCallFailures).size).toBe(llmCallFailures.length);
   });
 
-  // 図の生成でも同じ code が返る。片方の名前で書くと、もう片方で食い違う。
-  // 環境変数の名前も書かない（ADR 0083）。差し込んだ実装は読まない。
-  // 画面の語は「絵解き」（ADR 0086）。前の語の「解釈」も残っていないことを見る。
-  it("LLM の呼び出しの失敗は「絵解き」と言い切らず、環境変数の名前を書かない", () => {
+  // 環境変数の名前を書かない（ADR 0083）。差し込んだ実装は読まない。
+  it("LLM の呼び出しの失敗は環境変数の名前を書かない", () => {
     for (const message of llmCallFailures) {
-      expect(message).not.toContain("絵解き");
-      expect(message).not.toContain("解釈");
       expect(message).not.toMatch(/ETOKI_/);
     }
   });

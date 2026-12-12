@@ -21,16 +21,6 @@ type handlers struct {
 	// interpretationJobs は interpretations を、リクエストから切り離して走らせる
 	// （ADR 0085）。nil の条件は interpretations と同じ。
 	interpretationJobs *usecase.InterpretationJobs
-	// diagrams はプロンプトからの図のドラフト生成。nil でもよい。
-	//
-	// interpretations と同じ LLM の設定で決まるが、**別々に持つ。** 使えるかを
-	// 見せる口（capabilities）が答えているのは「解釈できるか」と「ドラフトを
-	// 作れるか」という別の問いで、1 つに畳むと画面がどちらのボタンを止めれば
-	// よいのかを決められなくなる。
-	diagrams *usecase.DiagramService
-	// diagramJobs は diagrams を、リクエストから切り離して走らせる
-	// （ADR 0091）。nil の条件は diagrams と同じ。
-	diagramJobs *usecase.DiagramJobs
 	// creations は nil でもよい。その場合は 503 を返す。
 	creations *usecase.CreationService
 	// catalog は作成先の候補一覧。nil でもよい。その場合は 503 を返す。
@@ -95,8 +85,8 @@ func (h *handlers) badRequest(c *gin.Context, err error) {
 // 写さないと、同じ「大きすぎる」がボディの大きさしだいで 400 と 413 に割れ、
 // 画面が同じ原因を 2 通りに案内することになる。
 //
-// シーン・解釈・図のドラフトは自分の上限と自分の sentinel を持つので、この
-// ヘルパーは通らない（bindSceneBody / bindInterpretImages / bindDiagramRequest）。
+// シーンと解釈は自分の上限と自分の sentinel を持つので、この
+// ヘルパーは通らない（bindSceneBody / bindInterpretImages）。
 // 読めなかったときの写し方は同じで、どれも failBind を通す。
 func (h *handlers) bindJSON(c *gin.Context, req any) bool {
 	if err := c.ShouldBindJSON(req); err != nil {

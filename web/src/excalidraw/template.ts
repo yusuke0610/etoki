@@ -11,8 +11,8 @@ import { withCleanStyle } from "./drawingStyle";
  * ものであって、勝手に適用するものではない。
  *
  * 種別そのもの（`DiagramKind`）に空白を足さないのは、あれが「何の図か」の
- * 語彙で、空白は図ですらないため。契約の enum に空文字を足すと、図のドラフト
- * 生成（`GenerateDiagramRequest.kind`）まで指定なしを受け付ける形になる。
+ * 語彙で、空白は図ですらないため。契約の enum に空文字を足すと、注釈の種別
+ * （`AnnotationStatus.kind`）まで空文字を受け付ける形になる。
  */
 export type TemplateChoice = "" | DiagramKind;
 
@@ -47,9 +47,8 @@ const PLACEHOLDER = {
 /**
  * 変換器に渡す骨格。
  *
- * ライブラリの `ExcalidrawElementSkeleton` をそのまま受けないのは、
- * `mermaid.ts` の `ElementSkeleton` と同じ理由で、ここで何を組み立てて
- * いるのかが型から読めるようにするため。詰め替えはライブラリに任せる。
+ * ライブラリの `ExcalidrawElementSkeleton` をそのまま受けないのは、ここで何を
+ * 組み立てているのかが型から読めるようにするため。詰め替えはライブラリに任せる。
  */
 type Skeleton = Record<string, unknown> & { type: string; id?: string };
 
@@ -57,8 +56,7 @@ type Skeleton = Record<string, unknown> & { type: string; id?: string };
  * テンプレート 1 つぶんの要素を組み立てる。
  *
  * **注釈の frame は作らない。** etoki が frame を自前生成しない線
- * （ルートの `CLAUDE.md`、ADR 0040 で mermaid の変換結果から frame を拒むのと
- * 同じ理由）を、ひな形のためにも曲げない。**ひな形が配るのは絵だけ**で、
+ * （ルートの `CLAUDE.md`）を、ひな形のためにも曲げない。**ひな形が配るのは絵だけ**で、
  * どこを issue 化の対象にするかは、これまでどおり人がフレームツールで囲んで
  * 決める（ADR 0047）。
  *
@@ -67,7 +65,7 @@ type Skeleton = Record<string, unknown> & { type: string; id?: string };
  * 「種別」）で、ひな形の選択とは別の操作になる。
  *
  * **座標は原点から組む。** 置き場所を決めるのは新規ボードのときだけなので、
- * 既存の絵を避ける必要が無い（`draftOrigin` が要るのはドラフトの側）。
+ * 既存の絵を避ける必要が無い。
  */
 export function templateElements(kind: DiagramKind): SceneElement[] {
   return convertToExcalidrawElements(withCleanStyle(SKELETONS[kind]()) as never[]);

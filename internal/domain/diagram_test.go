@@ -23,8 +23,8 @@ func TestDiagramKind_Valid(t *testing.T) {
 		t.Error("指定なしを無効値として扱っている")
 	}
 
-	// mermaid にはあるが etoki の語彙には無いもの。**mermaid で書けることと、
-	// etoki が選ばせることは別。**
+	// 図の種類としてはあるが etoki の語彙には無いもの。**描けることと、etoki が
+	// 選ばせることは別。**
 	for _, k := range []domain.DiagramKind{"gantt", "class", "state", "TODO"} {
 		if k.Valid() {
 			t.Errorf("%q を知っている種類として扱っている", k)
