@@ -62,8 +62,13 @@ describe("diffLines", () => {
     const lines = diffLines(before, after);
     expect(performance.now() - started).toBeLessThan(1_000);
 
-    expect(lines.filter((l) => l.kind === "removed")).toHaveLength(30_000);
-    expect(lines.filter((l) => l.kind === "added")).toHaveLength(30_000);
+    const textOf = (kind: "removed" | "added") =>
+      lines
+        .filter((l) => l.kind === kind)
+        .map((l) => l.text)
+        .join("\n");
+    expect(textOf("removed")).toBe(before);
+    expect(textOf("added")).toBe(after);
   });
 
   // 突き合わせたあとに残った行は、行数がどれだけ多くても全部返す。関数の引数に

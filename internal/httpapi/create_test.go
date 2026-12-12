@@ -23,7 +23,10 @@ import (
 
 // stubGitHub は draft issue を作ったことにする GitHubClient。
 type stubGitHub struct {
-	seq         int
+	seq int
+	// updates は UpdateDraftIssue が呼ばれた回数。止めた回に書き換えていない
+	// ことを見る（seq は作成しか数えない）。
+	updates     int
 	failOnTitle string
 	fields      []port.ProjectField
 	// repos と projects は作成先の候補一覧が返すもの。
@@ -102,6 +105,7 @@ func (s *stubGitHub) ListProjectFields(context.Context, string) ([]port.ProjectF
 func (s *stubGitHub) UpdateDraftIssue(
 	_ context.Context, itemID string, item port.DraftIssue,
 ) (port.ProjectItemRef, error) {
+	s.updates++
 	if item.Title == s.failOnTitle {
 		return port.ProjectItemRef{}, errors.New("github: boom")
 	}
@@ -910,7 +914,7 @@ func TestCreateItems_DraftUnreadableIsBadGateway(t *testing.T) {
 	body["baseRunId"] = baseRunID
 	items, _ := body["items"].([]map[string]any)
 	items[0]["previousItemId"] = "PVTI_a"
-	seq := gh.seq
+	seq, updates := gh.seq, gh.updates
 
 	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
 	if rec.Code != http.StatusBadGateway {
@@ -926,6 +930,9 @@ func TestCreateItems_DraftUnreadableIsBadGateway(t *testing.T) {
 	}
 	if gh.seq != seq {
 		t.Errorf("読めなかったのに作っている: %d 件", gh.seq-seq)
+	}
+	if gh.updates != updates {
+		t.Errorf("読めなかったのに書き換えている: %d 件", gh.updates-updates)
 	}
 	runs, err := mappings.ListRunsByAnnotation(t.Context(), id, "annot-1", 10)
 	if err != nil {
@@ -1407,7 +1414,7 @@ func TestCreateItems_StopsWhenTheTargetIsNoLongerADraft(t *testing.T) {
 	items, _ := body["items"].([]map[string]any)
 	items[0]["previousItemId"] = "PVTI_a"
 	items[1]["previousItemId"] = "PVTI_b"
-	seq := gh.seq
+	seq, updates := gh.seq, gh.updates
 
 	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
 	if rec.Code != http.StatusConflict {
@@ -1426,6 +1433,9 @@ func TestCreateItems_StopsWhenTheTargetIsNoLongerADraft(t *testing.T) {
 	}
 	if gh.seq != seq {
 		t.Errorf("止めたのに作っている: %d 件", gh.seq-seq)
+	}
+	if gh.updates != updates {
+		t.Errorf("止めたのに書き換えている: %d 件", gh.updates-updates)
 	}
 	runs, err := mappings.ListRunsByAnnotation(t.Context(), id, "annot-1", 10)
 	if err != nil {

@@ -323,6 +323,7 @@ export function AnnotationFace({
           projectAccess={creation.projectAccess}
           creationUnavailable={creation.unavailable}
           previous={items}
+          previousSyncedAt={a.lastSyncedAt}
           projectLink={projectLink}
           targetLabel={targetLabel}
           stale={stale}

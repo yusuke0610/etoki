@@ -1367,6 +1367,64 @@ describe("AnnotationDetail", () => {
       expect(within(diff).queryByText("前に書いた本文")).toBeNull();
     });
 
+    // 書いた内容として読まないものを書いた run に置き、差分が畳み込みの控え
+    // （前に書いた本文）と比べているかを見る。
+    function renderWithCreated(sent: SyncItem, createdAt: string, lastSyncedAt: string) {
+      const base = updating();
+      const state = base.interpretation.states["frame-1"];
+      const run = state?.runs[0];
+      const annotation = base.annotations[0];
+      if (!state || !run || !annotation) throw new Error("解釈が無い");
+      render(
+        <AnnotationDetail
+          {...base}
+          annotations={[{ ...annotation, lastSyncedAt }]}
+          interpretation={{
+            ...base.interpretation,
+            states: {
+              "frame-1": {
+                ...state,
+                runs: [{ ...run, created: [{ runId: 2, createdAt, items: [sent] }] }],
+              },
+            },
+          }}
+        />,
+      );
+      fireEvent.click(screen.getByLabelText("1 件目を作成する"));
+      const diff = screen
+        .getByText("前回 etoki が書いた内容 → 今回送る内容")
+        .closest("details");
+      if (!(diff instanceof HTMLElement)) throw new Error("差分が無い");
+      diff.setAttribute("open", "");
+      fireEvent(diff, new Event("toggle"));
+      return diff;
+    }
+
+    it("この下書きのあとに別の解釈から書いていたら、畳み込みの控えと比べる", () => {
+      const diff = renderWithCreated(
+        { ...written, body: "この解釈から前に書いた本文", action: "updated" },
+        "2026-01-02T00:00:00Z",
+        "2026-01-03T00:00:00Z",
+      );
+      expect(within(diff).getByText("前に書いた本文")).toBeInTheDocument();
+      expect(within(diff).queryByText("この解釈から前に書いた本文")).toBeNull();
+    });
+
+    it("届いたか分からない書き込みは、書いた内容として比べない", () => {
+      const diff = renderWithCreated(
+        {
+          ...written,
+          body: "届いたか分からない本文",
+          action: "updated",
+          confirmed: false,
+        },
+        "2026-01-02T00:00:00Z",
+        "2026-01-01T00:00:00Z",
+      );
+      expect(within(diff).getByText("前に書いた本文")).toBeInTheDocument();
+      expect(within(diff).queryByText("届いたか分からない本文")).toBeNull();
+    });
+
     it("止まったら GitHub のいまの内容を開いて見せ、上書きを選ぶまで押させない", () => {
       const onCreate = vi.fn();
       const base = updating(stopped);
