@@ -39,6 +39,7 @@ import {
   baseMock,
   board,
   createdRun,
+  editedOnGitHubConflict,
   historyRuns,
   interpretation,
   matchedInterpretationMock,
@@ -46,6 +47,7 @@ import {
   multiFrameMock,
   repositories,
   signedIn,
+  unavailableConflict,
   unselectedBoard,
 } from "./helpers/fixtures";
 
@@ -131,7 +133,7 @@ test.describe("スクリーンショット", () => {
         ],
       },
     };
-    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await detail.getByRole("button", { name: "GitHub で更新する" }).click();
     await detail.getByText("1 件を更新しました。").waitFor();
     await detail.locator(".badge-created", { hasText: "更新した" }).waitFor();
     await shot(page, "04-updated");
@@ -147,6 +149,57 @@ test.describe("スクリーンショット", () => {
     await interpret(card);
     await detail.locator(".left-behind").scrollIntoViewIfNeeded();
     await shot(page, "19-update-and-left-behind");
+  });
+
+  // 書き換える前の差分と、GitHub で直されていた項目（ADR 0125）。前回 etoki が
+  // 書いた内容との差分は畳んで出るので、開いてから撮る。直された項目は送って
+  // 409 で止まったときにだけ出る。
+  test("書き換える前の差分と、GitHub で直された項目を撮る", async ({ page }) => {
+    const mock = matchedInterpretationMock();
+    mock.createItems = { status: 409, body: editedOnGitHubConflict() };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "セッション管理");
+    const detail = annotationDetail(page, "セッション管理");
+    await interpret(card);
+    const updating = detail.locator(".draft-item").filter({
+      has: page.getByLabel("1 件目のタイトル"),
+    });
+    await updating.getByText("前回 etoki が書いた内容 → 今回送る内容").click();
+    await updating.locator("details.update-diff[open] .line-diff").first().waitFor();
+    await updating.scrollIntoViewIfNeeded();
+    await shot(page, "69-update-diff");
+
+    await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
+    await updating.locator(".github-edited").waitFor();
+    await updating.locator(".github-edited").scrollIntoViewIfNeeded();
+    await shot(page, "69-edited-on-github");
+  });
+
+  // 更新先が GitHub で issue に変換されていた（#434）。止まったところと、
+  // 新しく作るに倒して「もう 1 つできる」と言っているところを撮る。
+  test("issue に変換されていた更新先を撮る", async ({ page }) => {
+    const mock = matchedInterpretationMock();
+    mock.createItems = { status: 409, body: unavailableConflict("converted") };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "セッション管理");
+    const detail = annotationDetail(page, "セッション管理");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
+    const updating = detail.locator(".draft-item").filter({
+      has: page.getByLabel("1 件目のタイトル"),
+    });
+    await updating.locator(".github-gone").waitFor();
+    await updating.scrollIntoViewIfNeeded();
+    await shot(page, "70-draft-unavailable");
+
+    await updating.getByLabel("1 件目を更新するか新しく作るか").selectOption("create");
+    await updating
+      .getByText("変換された issue とは別に、draft issue をもう 1 つ作ります。")
+      .waitFor();
+    await updating.scrollIntoViewIfNeeded();
+    await shot(page, "70-create-beside-converted");
   });
 
   // 作る前に選び直せること、選び直した結果がどう見えるかを撮る（ADR 0024）。
@@ -195,6 +248,35 @@ test.describe("スクリーンショット", () => {
     await shot(page, "71-draft-added-and-reparented");
   });
 
+  // 途中で止まったあと、作れた epic の選択を外したまま残りの子を送る下書き
+  // （ADR 0134）。子は「作成済みの epic の子として作られる」と言い、親なしとは言わない。
+  test("作れた epic を書き換えずに子を送る下書きを撮る", async ({ page }) => {
+    const mock = baseMock();
+    mock.createItems = {
+      status: 201,
+      body: {
+        ...createdRun(),
+        items: createdRun().items.slice(0, 1),
+        incomplete: true,
+        error: "github: rate limited",
+      },
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    const notice = detail
+      .getByText(
+        "作成済みの epic「ログイン基盤」の子として作られます。epic は書き換えません。",
+      )
+      .first();
+    await notice.waitFor();
+    await notice.scrollIntoViewIfNeeded();
+    await shot(page, "92-draft-under-created-epic");
+  });
+
   // 作るものは無い、という答え（ADR 0103）。作成の口の代わりに読みを言う。
   test("作るものは無いという答えを撮る", async ({ page }) => {
     const mock = baseMock();
@@ -236,6 +318,28 @@ test.describe("スクリーンショット", () => {
     await detail.getByText("詳細", { exact: true }).click();
     await detail.getByText("ETOKI_LLM_TIMEOUT", { exact: false }).waitFor();
     await shot(page, "91-llm-timed-out");
+  });
+
+  // 上流が待つ長さを名乗った混雑（#443、ADR 0130）。待つ長さを主文で言い、
+  // サーバーの本文は畳んだ詳細のまま。ジョブの失敗で届く経路を通す。
+  test("上流が名乗った待ち時間を撮る", async ({ page }) => {
+    const mock = baseMock();
+    mock.interpretJobError = {
+      code: "llm_overloaded",
+      error:
+        "etoki: llm upstream is busy (attempt 1): etoki: llm upstream is busy or failing: " +
+        "messages api: 529 overloaded_error: Overloaded",
+      retryAfterSeconds: 30,
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail
+      .getByText("30 秒ほど待ってから試してください。", { exact: false })
+      .waitFor();
+    await shot(page, "93-llm-overloaded-wait");
   });
 
   // 複数フレームのとき、パネルの項目とキャンバスのフレームが対応して見える
@@ -1082,6 +1186,19 @@ test.describe("スクリーンショット", () => {
                 localId: "i9",
                 action: "created" as const,
                 confirmed: false,
+                // 指せる行には、見た結果を記録する口が出る（ADR 0126）。
+                recordId: 9,
+              },
+              {
+                // 応答を失った更新。相手は分かっているので URL を訊かない。
+                itemId: "PVTI_reset",
+                kind: "issue" as const,
+                title: "再設定リンクの有効期限",
+                body: "",
+                localId: "i10",
+                action: "updated" as const,
+                confirmed: false,
+                recordId: 10,
               },
             ],
           }
@@ -1099,6 +1216,9 @@ test.describe("スクリーンショット", () => {
       .waitFor();
     const detail = await openAnnotationDetail(page, "パスワード再設定");
     await detail.locator(".unconfirmed-items").waitFor();
+    // 押す前に何が起きるかの文と、URL を貼るまで「あった」を押せない理由が
+    // 並んでいるかを見る。
+    await detail.locator(".unconfirmed-resolve").first().scrollIntoViewIfNeeded();
     await shot(page, "36-unconfirmed-items");
   });
 

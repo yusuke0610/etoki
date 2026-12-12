@@ -15,9 +15,12 @@ import type {
   BoardTargetDisplay,
   CreateBoardRequest,
   CreatedRun,
+  CreationConflict,
   DiagramJob,
+  EditedDraftIssue,
+  UnavailableDraftIssue,
+  UnavailableReason,
   ErrorCode,
-  ErrorResponse,
   GenerateDiagramRequest,
   Interpretation,
   InterpretationJob,
@@ -29,6 +32,7 @@ import type {
   SaveSceneResponse,
   SetPremiseRequest,
   SyncRun,
+  UnconfirmedResolutionRequest,
 } from "./types";
 
 /**
@@ -48,13 +52,84 @@ export class ApiError extends Error {
    * 扱うことになり、対応表から漏れたことに気づけない。
    */
   readonly code: string;
+  /**
+   * GitHub で直されていた項目のいまの内容（ADR 0125）。`edited_on_github` の
+   * 409 でだけ入る。読めない形なら空。
+   */
+  readonly editedItems: EditedDraftIssue[];
+  /**
+   * 作成の 409（`draft_unavailable`）が返した、draft issue でなくなっていた
+   * 書き換え先（#434）。ほかの失敗では空。
+   */
+  readonly unavailableItems: UnavailableDraftIssue[];
+  /**
+   * 上流が名乗った、あと何秒待てば通る見込みか（契約の `retryAfterSeconds`、
+   * ADR 0130）。名乗らなければ無い。
+   *
+   * ここでは数かどうかだけを見る。**言える値か（1 以上の整数か）は、文にする
+   * `retryWait`（`errorMessage.ts`）が見る。** 作成の部分失敗（`CreatedRun`）は
+   * 201 で返り、この型を通らない。3 つの口が全部通るのはそこだけ。
+   */
+  readonly retryAfterSeconds?: number;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    retryAfterSeconds?: unknown,
+    editedItems: EditedDraftIssue[] = [],
+    unavailableItems: UnavailableDraftIssue[] = [],
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    if (typeof retryAfterSeconds === "number") this.retryAfterSeconds = retryAfterSeconds;
+    this.editedItems = editedItems;
+    this.unavailableItems = unavailableItems;
   }
+}
+
+/**
+ * 409 の本文から、GitHub で直されていた項目を読む（ADR 0125）。
+ *
+ * **形を確かめてから読む。** 本文は契約の外から来ることもある（プロキシなど）。
+ * 1 件でも形が違えば全部捨てる。一部だけ拾うと、差分を見せる項目と止まった
+ * 項目が食い違い、選び直しても同じ 409 が返る。
+ */
+function editedItemsOf(raw: unknown): EditedDraftIssue[] {
+  if (!Array.isArray(raw)) return [];
+  const keys = ["itemId", "title", "body", "version"] as const;
+  const isEdited = (it: unknown): it is EditedDraftIssue =>
+    typeof it === "object" &&
+    it !== null &&
+    keys.every((k) => typeof (it as Record<string, unknown>)[k] === "string");
+  return raw.every(isEdited) ? raw : [];
+}
+
+const UNAVAILABLE_REASONS: readonly string[] = [
+  "converted",
+  "deleted",
+] satisfies UnavailableReason[];
+
+/**
+ * 409 の本文から、draft issue でなくなっていた書き換え先を読む（#434）。
+ *
+ * 形の確かめ方は `editedItemsOf` と同じ。**知らない理由が 1 件でもあれば全部
+ * 捨てる。** 理由ごとに出口の案内を変えるので、知らない理由を推測で埋めない。
+ */
+function unavailableItemsOf(raw: unknown): UnavailableDraftIssue[] {
+  if (!Array.isArray(raw)) return [];
+  const isUnavailable = (it: unknown): it is UnavailableDraftIssue => {
+    if (typeof it !== "object" || it === null) return false;
+    const { itemId, reason } = it as Record<string, unknown>;
+    return (
+      typeof itemId === "string" &&
+      typeof reason === "string" &&
+      UNAVAILABLE_REASONS.includes(reason)
+    );
+  };
+  return raw.every(isUnavailable) ? raw : [];
 }
 
 /**
@@ -82,16 +157,33 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // 契約では必須だが、プロキシが返した応答など契約の外から来ることもある。
     // その場合はステータスから既定を決める。画面は本文を畳んだ側に出す。
     let code: string = codeOutsideContract(res.status);
+    let retryAfterSeconds: unknown;
+    let editedItems: EditedDraftIssue[] = [];
+    let unavailableItems: UnavailableDraftIssue[] = [];
     try {
       // JSON でも契約の形とは限らない（`error` がオブジェクトの応答もある）。
       // 文字列のときだけ使う。キーの名前は契約から引く。
-      const parsed = JSON.parse(body) as { [K in keyof ErrorResponse]?: unknown } | null;
+      const parsed = JSON.parse(body) as
+        | {
+            [K in keyof CreationConflict]?: unknown;
+          }
+        | null;
       if (typeof parsed?.error === "string") message = parsed.error;
       if (typeof parsed?.code === "string") code = parsed.code;
+      retryAfterSeconds = parsed?.retryAfterSeconds;
+      editedItems = editedItemsOf(parsed?.editedItems);
+      unavailableItems = unavailableItemsOf(parsed?.unavailableItems);
     } catch {
       // JSON でなければ本文をそのまま使う
     }
-    throw new ApiError(res.status, code, message || res.statusText);
+    throw new ApiError(
+      res.status,
+      code,
+      message || res.statusText,
+      retryAfterSeconds,
+      editedItems,
+      unavailableItems,
+    );
   }
 
   if (res.status === 204) {
@@ -253,6 +345,27 @@ export const boardsApi = {
    */
   runs: (boardId: string, annotationId: string) =>
     request<SyncRun[]>(`/api/boards/${boardId}/annotations/${annotationId}/runs`),
+
+  /**
+   * 届いたか分からない書き込み 1 件に、GitHub を見て確かめた結果を書く
+   * （ADR 0126）。`recordId` は `SyncItem.recordId`。
+   *
+   * **GitHub には何も書かない。** 在った作成のときだけ、貼った URL の item を
+   * サーバーが作成先の Project で引いて確かめる。取り消しの口は無い。
+   */
+  resolveUnconfirmed: (
+    boardId: string,
+    annotationId: string,
+    recordId: number,
+    body: UnconfirmedResolutionRequest,
+  ) =>
+    request<void>(
+      `/api/boards/${boardId}/annotations/${annotationId}/unconfirmed/${recordId}/resolution`,
+      {
+        method: "POST",
+        body: JSON.stringify(body satisfies UnconfirmedResolutionRequest),
+      },
+    ),
 
   /**
    * そのボードで何ができるかを返す。

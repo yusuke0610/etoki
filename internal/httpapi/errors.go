@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -42,11 +43,17 @@ type errorMapping struct {
 // 一緒に code を返す。
 //
 // 先に一致したものを採る。sentinel はふつう互いに入れ子にならない（ユースケース層が
-// port のエラーを自分のものに写し替えて返す）。**例外は作成の 1 件目を GitHub が
-// 断ったとき**（ADR 0056 の追記、#438）で、usecase.ErrCreationIncomplete が
-// port.ErrForbidden / port.ErrNotAuthenticated を包んだまま届く。何も作っていない
-// ので原因どおりに写す。**その 2 つを ErrCreationIncomplete より前に置く。**
-// 並びは TestCreateItems_RejectedFirstWriteCreatesNothing が固定している。
+// port のエラーを自分のものに写し替えて返す）。例外は次の 2 つで、どちらも
+// port.ErrForbidden / port.ErrNotAuthenticated を包んだまま届く。
+//
+//   - 作成の 1 件目を GitHub が断ったとき（ADR 0056 の追記、#438）の
+//     usecase.ErrCreationIncomplete。何も作っていないので原因どおりに写す。
+//     並びは TestCreateItems_RejectedFirstWriteCreatesNothing が固定している。
+//   - usecase.ErrItemLookupFailed。GitHub が断った理由と一緒に届く。並びは
+//     TestResolveUnconfirmedItem_LookupFailures が固定している。
+//
+// **その 2 つ（Forbidden と NotAuthenticated）を、ErrCreationIncomplete と
+// ErrItemLookupFailed より前に置く。**
 var errorMappings = []errorMapping{
 	{usecase.ErrInvalidInput, http.StatusBadRequest, apitypes.ErrorCodeInvalidInput},
 
@@ -54,6 +61,9 @@ var errorMappings = []errorMapping{
 	{usecase.ErrAnnotationNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 	// 別のボードのジョブもここに来る（ADR 0085）。
 	{usecase.ErrJobNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
+	// 確かめ済み・あとの書き込みで解けた・別の注釈のもの（ADR 0126）。画面は
+	// 一覧を取り直せば消えている。
+	{usecase.ErrUnconfirmedItemNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 	{port.ErrNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 
 	// GitHub の拒否。直すのはリポジトリ側の権限か、GitHub の資格情報（ADR 0017）。
@@ -76,6 +86,15 @@ var errorMappings = []errorMapping{
 	{usecase.ErrTargetMismatch, http.StatusConflict, apitypes.ErrorCodeTargetMismatch},
 	{usecase.ErrContentHashMismatch, http.StatusConflict, apitypes.ErrorCodeContentHashMismatch},
 	{usecase.ErrPreviousItemUnknown, http.StatusConflict, apitypes.ErrorCodePreviousItemUnknown},
+	// 指した item をこのボードの記録がすでに指している（ADR 0126）。入力の形は
+	// 正しく、いまの記録と噛み合わない。打ち手は別の item を探すこと。
+	{usecase.ErrItemAlreadyRecorded, http.StatusConflict, apitypes.ErrorCodeItemAlreadyRecorded},
+	// GitHub で直されていた（ADR 0125）。解釈からやり直す話ではなく、差分を見て
+	// 上書きするか選択を外すかを選ぶ話なので、上の 2 つに畳まない。本文には
+	// 直された項目のいまの内容が載る（create.go の failCreate）。
+	{usecase.ErrEditedOnGitHub, http.StatusConflict, apitypes.ErrorCodeEditedOnGithub},
+	{usecase.ErrDraftUnavailable, http.StatusConflict, apitypes.ErrorCodeDraftUnavailable},
+	{usecase.ErrParentUnavailable, http.StatusConflict, apitypes.ErrorCodeParentUnavailable},
 	// 解釈のあとに作成が記録された（ADR 0122）。打ち手は上の 2 つと同じく絵解き
 	// 直しだが、**content_hash_mismatch に畳まない。** ボードは変わっておらず、
 	// 「GitHub にあるものを確かめる」が先に要る。
@@ -108,6 +127,11 @@ var errorMappings = []errorMapping{
 	// 設定不足であって、リクエストの誤りではない。
 	{usecase.ErrTargetNotSelected, http.StatusUnprocessableEntity, apitypes.ErrorCodeTargetNotSelected},
 	{usecase.ErrProjectFieldMissing, http.StatusUnprocessableEntity, apitypes.ErrorCodeProjectFieldMissing},
+	// 指した item を結べない（ADR 0126）。**理由ごとに code を分ける。** URL を
+	// 貼り直すのか、GitHub で中身を確かめるのか、打ち手が違う。
+	{usecase.ErrItemNotInProject, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemNotInProject},
+	{usecase.ErrItemLookupTruncated, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemLookupTruncated},
+	{usecase.ErrItemNotDraftIssue, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemNotDraftIssue},
 
 	// 上流の失敗。500 に丸めると、開発者は自分の設定を疑えない。
 	{usecase.ErrLLMUnavailable, http.StatusBadGateway, apitypes.ErrorCodeLlmUnavailable},
@@ -128,6 +152,12 @@ var errorMappings = []errorMapping{
 	{usecase.ErrInterpretationFailed, http.StatusBadGateway, apitypes.ErrorCodeInterpretationFailed},
 	{usecase.ErrDiagramFailed, http.StatusBadGateway, apitypes.ErrorCodeDiagramFailed},
 	{usecase.ErrCreationIncomplete, http.StatusBadGateway, apitypes.ErrorCodeCreationIncomplete},
+	// item を引けなかった（ADR 0126）。GitHub が断った理由を名乗っていれば、
+	// 上の forbidden_project / login_required が先に当たる。
+	{usecase.ErrItemLookupFailed, http.StatusBadGateway, apitypes.ErrorCodeGithubUnavailable},
+	// 書き換える前に GitHub を読めなかった（ADR 0125）。何も書いていないので
+	// creation_incomplete に畳まない。
+	{usecase.ErrDraftUnreadable, http.StatusBadGateway, apitypes.ErrorCodeGithubUnavailable},
 }
 
 // lookupError は sentinel を表から引く。載っていなければ false。
@@ -148,7 +178,7 @@ func (h *handlers) respondMapped(c *gin.Context, err error) bool {
 		return false
 	}
 
-	errorJSON(c, m.status, m.code, h.hintFor(m, err))
+	upstreamErrorJSON(c, m.status, m.code, h.hintFor(m, err), err)
 	return true
 }
 
@@ -180,7 +210,51 @@ func (h *handlers) hintFor(m errorMapping, err error) string {
 // **code は引数で受ける。** 任意にすると、足し忘れた経路だけが画面の対応表から
 // 漏れて、静かに既定の文言に落ちる。引数なら忘れるとコンパイルエラーになる。
 func errorJSON(c *gin.Context, status int, code apitypes.ErrorCode, hint string) {
-	c.JSON(status, apitypes.ErrorResponse{Code: code, Error: hint})
+	c.JSON(status, errorResponse(code, hint, nil, time.Time{}))
+}
+
+// upstreamErrorJSON は errorJSON に、上流が名乗った待ち時間を添える（#443、
+// ADR 0130）。失敗そのもの（err）を持っている口が使う。表を引いた失敗と、
+// GitHub の一覧の既定（failCatalog）。
+func upstreamErrorJSON(c *gin.Context, status int, code apitypes.ErrorCode, hint string, err error) {
+	c.JSON(status, errorResponse(code, hint, err, time.Now()))
+}
+
+// errorResponse はエラー本文を組み立てる。err に待ち終わりの時刻が添えられて
+// いれば（port.WithRetryAt）、now から数えた秒数を載せる（ADR 0130）。
+//
+// **code では絞らない。** 上流が名乗った長さなら、どの code に写っても打ち手の
+// 材料になる。**etoki 自身の上限（rate_limited / concurrency_limited）にだけは
+// 載せない**（ADR 0044 の「待つ長さは返さない」）。上流の長さとは相手が違う。
+func errorResponse(code apitypes.ErrorCode, hint string, err error, now time.Time) apitypes.ErrorResponse {
+	out := apitypes.ErrorResponse{Code: code, Error: hint}
+	switch code {
+	case apitypes.ErrorCodeRateLimited, apitypes.ErrorCodeConcurrencyLimited:
+	default:
+		out.RetryAfterSeconds = retryAfterSeconds(err, now)
+	}
+	return out
+}
+
+// retryAfterSeconds は err に添えられた待ち終わりの時刻を、now から数えた秒数に
+// する。添えられていないか、過ぎていれば nil。
+//
+// **時刻を応答の時点で秒数に直す。** 解釈はジョブで走り、失敗は画面が見に来た
+// ときに返る（ADR 0085）。端数は切り上げる。切り捨てると、言った秒数で押し
+// 直してもまだ早い。
+func retryAfterSeconds(err error, now time.Time) *apitypes.RetryAfterSeconds {
+	at, ok := port.RetryAt(err)
+	if !ok {
+		return nil
+	}
+	wait := at.Sub(now)
+	if wait <= 0 {
+		return nil
+	}
+	// wait+time.Second-1 で切り上げると、遠い時刻（Retry-After の大きな秒数や
+	// 遠い日付）で桁があふれて負に回る。正だと確かめたあとなので 1 を引いて割る。
+	secs := int((wait-1)/time.Second + 1)
+	return &secs
 }
 
 // 設定不足（503）の応答。**1 つの code に畳まない。** 設定するものが違うので、

@@ -23,7 +23,10 @@ import (
 
 // stubGitHub は draft issue を作ったことにする GitHubClient。
 type stubGitHub struct {
-	seq         int
+	seq int
+	// updates は UpdateDraftIssue が呼ばれた回数。止めた回に書き換えていない
+	// ことを見る（seq は作成しか数えない）。
+	updates     int
 	failOnTitle string
 	fields      []port.ProjectField
 	// repos と projects は作成先の候補一覧が返すもの。
@@ -37,10 +40,62 @@ type stubGitHub struct {
 	canWrite bool
 	// fieldsErr が非 nil なら ListProjectFields が失敗する。
 	fieldsErr error
+	// projectItems は FindProjectItem が引ける item（ADR 0126）。キーは
+	// Project の ID。実物と同じく Project ごとに引くので、作成先を取り違えると
+	// 見つからない。
+	projectItems map[string][]port.ProjectItem
+	// findErr が非 nil なら FindProjectItem が失敗する。
+	findErr error
+	// drafts は GitHub に在る draft issue のいまの内容。作成と更新で書き、
+	// ReadDraftIssue が読む（ADR 0125）。
+	drafts map[string]port.DraftIssue
+	// converted は GitHub で issue に変換された item（#434）。readErr は読みの失敗。
+	converted map[string]bool
+	readErr   error
+	// parents は item ごとに Parent フィールドへ書いた値。
+	parents map[string]string
 	// rejectOnTitle の draft issue は rejectErr で断る。GitHub が受理して
 	// いないと言い切れる失敗（port.ErrNotAccepted、#438）を作るために使う。
 	rejectOnTitle string
 	rejectErr     error
+}
+
+func (s *stubGitHub) FindProjectItem(
+	_ context.Context, projectID string, databaseID int64,
+) (port.ProjectItemLookup, error) {
+	if s.findErr != nil {
+		return port.ProjectItemLookup{}, s.findErr
+	}
+	for _, it := range s.projectItems[projectID] {
+		if it.DatabaseID == databaseID {
+			found := it
+			return port.ProjectItemLookup{Item: &found}, nil
+		}
+	}
+	return port.ProjectItemLookup{}, nil
+}
+
+func (s *stubGitHub) putDraft(itemID string, d port.DraftIssue) {
+	if s.drafts == nil {
+		s.drafts = make(map[string]port.DraftIssue)
+	}
+	s.drafts[itemID] = d
+}
+
+func (s *stubGitHub) ReadDraftIssue(_ context.Context, itemID string) (port.DraftIssue, error) {
+	if s.readErr != nil {
+		return port.DraftIssue{}, s.readErr
+	}
+	if s.converted[itemID] {
+		return port.DraftIssue{}, fmt.Errorf("github: item %s is not a draft issue (Issue): %w",
+			itemID, port.ErrDraftConverted)
+	}
+	d, ok := s.drafts[itemID]
+	if !ok {
+		return port.DraftIssue{}, fmt.Errorf("github: item %s is not a draft issue (not found): %w",
+			itemID, port.ErrDraftGone)
+	}
+	return d, nil
 }
 
 func (s *stubGitHub) CanWriteProject(context.Context, string) (bool, error) {
@@ -73,9 +128,11 @@ func (s *stubGitHub) ListProjectFields(context.Context, string) ([]port.ProjectF
 func (s *stubGitHub) UpdateDraftIssue(
 	_ context.Context, itemID string, item port.DraftIssue,
 ) (port.ProjectItemRef, error) {
+	s.updates++
 	if item.Title == s.failOnTitle {
 		return port.ProjectItemRef{}, errors.New("github: boom")
 	}
+	s.putDraft(itemID, item)
 	return port.ProjectItemRef{ItemID: itemID}, nil
 }
 
@@ -89,13 +146,20 @@ func (s *stubGitHub) CreateDraftIssue(
 		return port.ProjectItemRef{}, s.rejectErr
 	}
 	s.seq++
+	s.putDraft("PVTI_"+string(rune('a'+s.seq-1)), item)
 	return port.ProjectItemRef{
 		ItemID:     "PVTI_" + string(rune('a'+s.seq-1)),
 		DatabaseID: int64(500 + s.seq),
 	}, nil
 }
 
-func (s *stubGitHub) SetItemFieldValue(context.Context, string, string, port.FieldValue) error {
+func (s *stubGitHub) SetItemFieldValue(_ context.Context, _, itemID string, v port.FieldValue) error {
+	if v.FieldID == "F_parent" && v.Text != nil {
+		if s.parents == nil {
+			s.parents = make(map[string]string)
+		}
+		s.parents[itemID] = *v.Text
+	}
 	return nil
 }
 
@@ -779,6 +843,135 @@ func TestCreateItems_RejectsUnknownPreviousItem(t *testing.T) {
 	}
 }
 
+// GitHub で直された draft issue は、確かめずに上書きしない（ADR 0125）。409 の
+// 本文に直された項目のいまの内容が載り、その版を送り返せば上書きできる。
+func TestCreateItems_StopsWhenEditedOnGitHub(t *testing.T) {
+	t.Parallel()
+
+	gh := &stubGitHub{}
+	r, mappings := newCreateRouter(t, gh)
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+	hash := currentHash(t, r, id)
+
+	first := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", first.Code, first.Body)
+	}
+	// 書き換えは 1 回目の run を前提にする（ADR 0122）。
+	baseRunID := decode[map[string]any](t, first)["runId"]
+	// 作った issue（2 件目）を GitHub で直す。
+	gh.putDraft("PVTI_b", port.DraftIssue{Title: "Stripe SDK の更新", Body: "受け入れ条件を足した"})
+
+	update := func(overwriteVersion string) *httptest.ResponseRecorder {
+		t.Helper()
+		body := createBody(hash)
+		body["baseRunId"] = baseRunID
+		items, _ := body["items"].([]map[string]any)
+		items[0]["previousItemId"] = "PVTI_a"
+		items[1]["previousItemId"] = "PVTI_b"
+		items[1]["body"] = "etoki が書き直した本文"
+		if overwriteVersion != "" {
+			items[1]["overwriteVersion"] = overwriteVersion
+		}
+		return do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	}
+
+	rec := update("")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409 (%s)", rec.Code, rec.Body)
+	}
+	conflict := decode[apitypes.CreationConflict](t, rec)
+	if conflict.Code != apitypes.ErrorCodeEditedOnGithub {
+		t.Errorf("code = %q, want %q", conflict.Code, apitypes.ErrorCodeEditedOnGithub)
+	}
+	if len(conflict.EditedItems) != 1 {
+		t.Fatalf("editedItems = %+v, want 直された 1 件", conflict.EditedItems)
+	}
+	edited := conflict.EditedItems[0]
+	if edited.ItemID != "PVTI_b" || edited.Title != "Stripe SDK の更新" || edited.Body != "受け入れ条件を足した" {
+		t.Errorf("editedItems[0] = %+v, want GitHub のいまの内容", edited)
+	}
+	if edited.Version == "" {
+		t.Error("version が空。上書きを選んで送り返す値が無い")
+	}
+	// 止めたら書かない。直された内容が残っている。
+	if got := gh.drafts["PVTI_b"].Body; got != "受け入れ条件を足した" {
+		t.Errorf("GitHub の本文 = %q, want 直された内容のまま", got)
+	}
+	runs, err := mappings.ListRunsByAnnotation(t.Context(), id, "annot-1", 10)
+	if err != nil {
+		t.Fatalf("ListRunsByAnnotation: %v", err)
+	}
+	if len(runs) != 1 {
+		t.Errorf("run の数 = %d, want 1（止めた回は記録しない）", len(runs))
+	}
+
+	// 見せた版を送り返すと上書きする。
+	rec = update(edited.Version)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("上書きを選んだ送り直し: %d %s", rec.Code, rec.Body)
+	}
+	if got := gh.drafts["PVTI_b"].Body; got != "etoki が書き直した本文" {
+		t.Errorf("GitHub の本文 = %q, want 送った内容で上書き", got)
+	}
+}
+
+// 書き換える前に読めなければ、何も書かずに 502 で返す。何も書いていないので
+// creation_incomplete ではない。
+func TestCreateItems_DraftUnreadableIsBadGateway(t *testing.T) {
+	t.Parallel()
+
+	gh := &stubGitHub{}
+	r, mappings := newCreateRouter(t, gh)
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+	hash := currentHash(t, r, id)
+
+	first := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", first.Code, first.Body)
+	}
+	// 書き換えは 1 回目の run を前提にする（ADR 0122）。
+	baseRunID := decode[map[string]any](t, first)["runId"]
+	// GitHub に繋がらず読めない。
+	gh.readErr = errors.New("github: connection reset by peer")
+
+	body := createBody(hash)
+	body["baseRunId"] = baseRunID
+	items, _ := body["items"].([]map[string]any)
+	items[0]["previousItemId"] = "PVTI_a"
+	seq, updates := gh.seq, gh.updates
+
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502 (%s)", rec.Code, rec.Body)
+	}
+	got := decode[apitypes.ErrorResponse](t, rec)
+	if got.Code != apitypes.ErrorCodeGithubUnavailable {
+		t.Errorf("code = %q, want %q", got.Code, apitypes.ErrorCodeGithubUnavailable)
+	}
+	// GitHub の手掛かりは本文に残す（ADR 0034）。
+	if !strings.Contains(got.Error, "connection reset by peer") {
+		t.Errorf("error = %q, want GitHub の手掛かりを含む", got.Error)
+	}
+	if gh.seq != seq {
+		t.Errorf("読めなかったのに作っている: %d 件", gh.seq-seq)
+	}
+	if gh.updates != updates {
+		t.Errorf("読めなかったのに書き換えている: %d 件", gh.updates-updates)
+	}
+	runs, err := mappings.ListRunsByAnnotation(t.Context(), id, "annot-1", 10)
+	if err != nil {
+		t.Fatalf("ListRunsByAnnotation: %v", err)
+	}
+	if len(runs) != 1 {
+		t.Errorf("run の数 = %d, want 1", len(runs))
+	}
+}
+
 func TestCreateItems_RejectsMismatchedContentHash(t *testing.T) {
 	t.Parallel()
 
@@ -1221,5 +1414,173 @@ func TestCheckProjectFields_UnknownWhenGitHubFails(t *testing.T) {
 	got := decode[apitypes.ProjectFieldsCheck](t, rec)
 	if got.Status != apitypes.ProjectFieldsStatusUnknown || len(got.MissingFields) != 0 {
 		t.Errorf("got = %+v, want unknown with no missing fields", got)
+	}
+}
+
+// parentItemId は境界から usecase まで運ばれ、GitHub にある epic のいまの
+// タイトルが子の Parent に入る（ADR 0134）。epic は書き換えない。
+//
+// 切れると: 詰め替えで parentItemId を落とすと、子は親の無い issue として作られる。
+func TestCreateItems_ParentItemIDPointsAtAnEpicOnGitHub(t *testing.T) {
+	t.Parallel()
+
+	gh := &stubGitHub{}
+	r, _ := newCreateRouter(t, gh)
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+	hash := currentHash(t, r, id)
+
+	first := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", first.Code, first.Body)
+	}
+	gh.putDraft("PVTI_a", port.DraftIssue{Title: "決済フローの見直し（GitHub で直した）"})
+
+	body := map[string]any{
+		"summary":     "子を足す",
+		"contentHash": hash,
+		// 子を足すのは 1 回目の run を前提にする（ADR 0122）。
+		"baseRunId": decode[map[string]any](t, first)["runId"],
+		"items": []map[string]any{
+			{"localId": "i9", "kind": "issue", "title": "返金導線の整理", "parentItemId": "PVTI_a"},
+		},
+	}
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201 (%s)", rec.Code, rec.Body)
+	}
+	if got := gh.parents["PVTI_c"]; got != "決済フローの見直し（GitHub で直した）" {
+		t.Errorf("Parent = %q, want GitHub のいまのタイトル", got)
+	}
+	if got := gh.drafts["PVTI_a"].Title; got != "決済フローの見直し（GitHub で直した）" {
+		t.Errorf("epic を書き換えている: %q", got)
+	}
+}
+
+// parentItemId の空文字は省略（親にしない）に畳まず、400 で弾く。
+//
+// 切れると: 空文字を省略に落とすと、親を指したつもりの子が親なしで作られる。
+func TestCreateItems_RejectsEmptyParentItemID(t *testing.T) {
+	t.Parallel()
+
+	gh := &stubGitHub{}
+	r, _ := newCreateRouter(t, gh)
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+	body := createBody(currentHash(t, r, id))
+	items, _ := body["items"].([]map[string]any)
+	items[1]["parentItemId"] = ""
+	delete(items[1], "parentLocalId")
+
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (%s)", rec.Code, rec.Body)
+	}
+	if got := decode[apitypes.ErrorResponse](t, rec); got.Code != apitypes.ErrorCodeInvalidInput {
+		t.Errorf("code = %q, want %q", got.Code, apitypes.ErrorCodeInvalidInput)
+	}
+	if gh.seq != 0 {
+		t.Errorf("弾いたのに作っている: %d 件", gh.seq)
+	}
+}
+
+// 親に指した epic が GitHub で issue に変換されていたら、parent_unavailable の
+// 409 で止める（ADR 0134）。書き換える相手が無くなった draft_unavailable とは
+// 打ち手が違う（選び直すのは親）。
+func TestCreateItems_ParentUnavailable(t *testing.T) {
+	t.Parallel()
+
+	gh := &stubGitHub{}
+	r, _ := newCreateRouter(t, gh)
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+	hash := currentHash(t, r, id)
+
+	first := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", first.Code, first.Body)
+	}
+	gh.converted = map[string]bool{"PVTI_a": true}
+	seq := gh.seq
+
+	body := map[string]any{
+		"summary":     "子を足す",
+		"contentHash": hash,
+		// 子を足すのは 1 回目の run を前提にする（ADR 0122）。
+		"baseRunId": decode[map[string]any](t, first)["runId"],
+		"items": []map[string]any{
+			{"localId": "i9", "kind": "issue", "title": "返金導線の整理", "parentItemId": "PVTI_a"},
+		},
+	}
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409 (%s)", rec.Code, rec.Body)
+	}
+	if got := decode[apitypes.ErrorResponse](t, rec); got.Code != apitypes.ErrorCodeParentUnavailable {
+		t.Errorf("code = %q, want %q", got.Code, apitypes.ErrorCodeParentUnavailable)
+	}
+	if gh.seq != seq {
+		t.Errorf("止めたのに作っている: %d 件", gh.seq-seq)
+	}
+}
+
+// 書き換え先が draft issue でなくなっていたら（#434）、何も書かずに 409 で止め、
+// 項目ごとの理由を返す。同時に直された項目があれば、それも同じ本文に載せる。
+func TestCreateItems_StopsWhenTheTargetIsNoLongerADraft(t *testing.T) {
+	t.Parallel()
+
+	gh := &stubGitHub{}
+	r, mappings := newCreateRouter(t, gh)
+
+	id := createTargetedBoard(t, r, "設計会")
+	saveAnnotatedScene(t, r, id)
+	hash := currentHash(t, r, id)
+
+	first := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), createBody(hash))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("1 回目の作成: %d %s", first.Code, first.Body)
+	}
+	// epic は issue に変換され、issue は直された。
+	gh.converted = map[string]bool{"PVTI_a": true}
+	gh.putDraft("PVTI_b", port.DraftIssue{Title: "Stripe SDK の更新", Body: "受け入れ条件を足した"})
+
+	body := createBody(hash)
+	// 書き換えは 1 回目の run を前提にする（ADR 0122）。
+	body["baseRunId"] = decode[map[string]any](t, first)["runId"]
+	items, _ := body["items"].([]map[string]any)
+	items[0]["previousItemId"] = "PVTI_a"
+	items[1]["previousItemId"] = "PVTI_b"
+	seq, updates := gh.seq, gh.updates
+
+	rec := do(t, r, http.MethodPost, itemsPath(id, "annot-1"), body)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409 (%s)", rec.Code, rec.Body)
+	}
+	conflict := decode[apitypes.CreationConflict](t, rec)
+	if conflict.Code != apitypes.ErrorCodeDraftUnavailable {
+		t.Errorf("code = %q, want %q", conflict.Code, apitypes.ErrorCodeDraftUnavailable)
+	}
+	want := []apitypes.UnavailableDraftIssue{{ItemID: "PVTI_a", Reason: apitypes.UnavailableReasonConverted}}
+	if !slices.Equal(conflict.UnavailableItems, want) {
+		t.Errorf("unavailableItems = %+v, want %+v", conflict.UnavailableItems, want)
+	}
+	if len(conflict.EditedItems) != 1 || conflict.EditedItems[0].ItemID != "PVTI_b" {
+		t.Errorf("editedItems = %+v, want 直された PVTI_b", conflict.EditedItems)
+	}
+	if gh.seq != seq {
+		t.Errorf("止めたのに作っている: %d 件", gh.seq-seq)
+	}
+	if gh.updates != updates {
+		t.Errorf("止めたのに書き換えている: %d 件", gh.updates-updates)
+	}
+	runs, err := mappings.ListRunsByAnnotation(t.Context(), id, "annot-1", 10)
+	if err != nil {
+		t.Fatalf("ListRunsByAnnotation: %v", err)
+	}
+	if len(runs) != 1 {
+		t.Errorf("run の数 = %d, want 1（止めた回は記録しない）", len(runs))
 	}
 }

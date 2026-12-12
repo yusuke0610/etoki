@@ -11,7 +11,7 @@ import { AnnotationNameLabel } from "./AnnotationNameLabel";
 import { DIAGRAM_KIND_LABELS, diagramKinds } from "../diagram/diagramLabels";
 import { InterpretationSection } from "./InterpretationSection";
 import { ItemBody, ItemLink, ProjectLinkLine, UnconfirmedItems } from "./panelParts";
-import type { RunsProps } from "./panelShared";
+import type { ResolutionProps, RunsProps } from "./panelShared";
 import type { ProjectLink } from "../target/projectLink";
 import { RunHistory } from "./RunHistory";
 import { useNameDraft } from "./useNameDraft";
@@ -31,6 +31,7 @@ export function AnnotationFace({
   interpretation,
   creation,
   runs,
+  resolution,
   stale,
   projectLink,
   targetLabel,
@@ -45,6 +46,7 @@ export function AnnotationFace({
   interpretation: InterpretationProps;
   creation: CreationProps;
   runs: RunsProps;
+  resolution: ResolutionProps;
   stale: boolean;
   projectLink: ProjectLink | null;
   targetLabel: string | null;
@@ -101,7 +103,7 @@ export function AnnotationFace({
     onClose();
   };
 
-  // 帯の「解釈する」「GitHub に作成する」は、押すと進行中になって押せなくなる。
+  // 帯の「解釈する」「GitHub に作成する」（書き換えるなら「GitHub で更新する」）は、押すと進行中になって押せなくなる。
   // **押せなくなったボタンからは焦点が外れて body に落ちる。** 落ちたままだと
   // Escape も詳細に届かず、キーボードの利用者は面の中で迷子になる。進行中に
   // 変わったときに焦点が行き場を失っていたら、面へ戻す。
@@ -109,8 +111,7 @@ export function AnnotationFace({
   const busy =
     (interpretation.states[id]?.running ?? false) ||
     creation.states[id]?.status === "running";
-  useEffect(() => {
-    if (!busy || !open) return;
+  const recoverFocus = () => {
     const active = document.activeElement;
     const lost =
       active === null ||
@@ -118,7 +119,28 @@ export function AnnotationFace({
       (element.current?.contains(active) === true &&
         (active as HTMLButtonElement).disabled === true);
     if (lost) element.current?.focus();
+  };
+  useEffect(() => {
+    if (!busy || !open) return;
+    recoverFocus();
   }, [busy, open]);
+
+  // 未確定の書き込みの「あった / 無かった」も同じ（ADR 0126）。記録中は押した
+  // ボタンが押せなくなり、記録できたらその行ごと消える。**どちらでも焦点は
+  // 行き場を失う**ので、行の進み具合が変わるたびに面へ戻す。戻す先は面で、
+  // 行が消えても残る。
+  const resolutionKey = (a.unconfirmedItems ?? [])
+    .map(
+      (it) =>
+        `${it.recordId ?? ""}:${(it.recordId && resolution.states[it.recordId]?.status) || ""}`,
+    )
+    .join(",");
+  const lastResolutionKey = useRef(resolutionKey);
+  useEffect(() => {
+    if (lastResolutionKey.current === resolutionKey) return;
+    lastResolutionKey.current = resolutionKey;
+    if (open) recoverFocus();
+  });
 
   return (
     // 中の入力欄から泡立つ Escape を受けるだけで、面そのものは押させない。
@@ -300,7 +322,12 @@ export function AnnotationFace({
           </p>
         )}
         {/* 開発者が手を打つまで消えない（ADR 0056）。 */}
-        <UnconfirmedItems items={a.unconfirmedItems ?? []} link={projectLink} />
+        <UnconfirmedItems
+          items={a.unconfirmedItems ?? []}
+          link={projectLink}
+          annotationId={id}
+          resolution={resolution}
+        />
         {/*
           前回の実行が途中で失敗したこと（ADR 0043）。**状態（3 状態）は変えない。**
           作れたぶんは記録するので created のままであり、そこに件数以外の手掛かりが
@@ -323,6 +350,7 @@ export function AnnotationFace({
           projectAccess={creation.projectAccess}
           creationUnavailable={creation.unavailable}
           previous={items}
+          previousSyncedAt={a.lastSyncedAt}
           projectLink={projectLink}
           targetLabel={targetLabel}
           stale={stale}

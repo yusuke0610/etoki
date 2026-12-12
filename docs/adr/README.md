@@ -114,8 +114,13 @@
 | [0122](0122-check-base-run-on-creation.md)                       | 作成は、解釈が読んだ前回ぶんの run と照合する                                | 採用                               |
 | [0123](0123-keep-unchanged-interpretations-on-save.md)           | 保存のあと、入力が変わっていない絵の解釈は捨てない                           | 採用                               |
 | [0124](0124-no-board-owners.md)                                  | ボードを所有者で絞らず、利用者ごとに分けていたものを 1 つにする              | 採用                               |
+| [0125](0125-read-github-before-overwriting.md)                   | 書き換える直前に GitHub を読み、etoki が書いたものと違えば止める             | 採用                               |
+| [0126](0126-resolve-unconfirmed-writes-by-hand.md)               | 届いたか分からない書き込みは、開発者が GitHub を見た結果で解く               | 採用                               |
 | [0127](0127-name-llm-timeouts-and-dropped-connections.md)        | LLM の時間切れは自分の code で返し、途中で切れた接続は混雑に寄せる           | 採用                               |
+| [0128](0128-log-format-setting.md)                               | ログの形は設定で選び、既定はテキストのまま、キーは slog の既定にする         | 採用                               |
 | [0129](0129-hash-unwrapped-text-and-arrow-links.md)              | ハッシュは折り返す前の文字で見て、人がつないだ矢印も入れる                   | 採用                               |
+| [0130](0130-carry-upstream-retry-after.md)                       | 上流が名乗った待ち時間を、応答の本文で画面の主文まで運ぶ                     | 採用                               |
 | [0133](0133-require-ci-checks-in-a-separate-ruleset.md)          | CI の job を bypass の無いルールセットで必須にし、main 追従は課さない        | 採用                               |
+| [0134](0134-point-at-an-existing-epic-as-parent.md)              | GitHub にある epic を書き換えずに親として指せるようにする                    | 採用                               |
 | [0135](0135-drop-mcp-authorization-server.md)                    | MCP の認可サーバーを外し、`/mcp` は認証なしの構成でだけ開く                  | 一部置き換え（0136）               |
 | [0136](0136-drop-mcp-entrance.md)                                | MCP の入口（`/mcp`）ごと外す                                                 | 採用                               |

@@ -31,9 +31,12 @@ import {
   baseMock,
   board,
   createdRun,
+  editedOnGitHubConflict,
   historyRuns,
   interpretation,
+  matchedInterpretationMock,
   signedIn,
+  unavailableConflict,
 } from "./helpers/fixtures";
 
 /**
@@ -147,6 +150,47 @@ test.describe("押せない理由が本文として読める", () => {
     await expectBlockedReason(
       detail.getByRole("button", { name: "GitHub に作成する" }),
       "選んだものは GitHub に送り終えました。",
+    );
+  });
+
+  // GitHub で直されていた項目（ADR 0125）。上書きするか選択を外すまで押させない。
+  test("GitHub に作成・更新する：GitHub で直された項目があるとき", async ({ page }) => {
+    const mock = matchedInterpretationMock();
+    mock.createItems = { status: 409, body: editedOnGitHubConflict() };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "セッション管理");
+    const detail = annotationDetail(page, "セッション管理");
+    await interpret(card);
+    const button = detail.getByRole("button", { name: "GitHub に作成・更新する" });
+    await button.click();
+    await detail.locator(".github-edited").waitFor();
+
+    await expectBlockedReason(
+      button,
+      "GitHub で直された項目があります。上書きするか、選択を外してください。",
+    );
+  });
+
+  // 更新先が GitHub で issue に変換されていた（#434）。選択を外すか新しく作るに
+  // 倒すまで押させない。
+  test("GitHub に作成・更新する：更新先が draft issue でなくなっていたとき", async ({
+    page,
+  }) => {
+    const mock = matchedInterpretationMock();
+    mock.createItems = { status: 409, body: unavailableConflict() };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "セッション管理");
+    const detail = annotationDetail(page, "セッション管理");
+    await interpret(card);
+    const button = detail.getByRole("button", { name: "GitHub に作成・更新する" });
+    await button.click();
+    await detail.locator(".github-gone").waitFor();
+
+    await expectBlockedReason(
+      button,
+      "GitHub で issue に変換されたか消された項目があります。選択を外すか、「新しく作る」に切り替えてください。",
     );
   });
 
@@ -569,6 +613,45 @@ test.describe("押せない理由が本文として読める", () => {
     );
   });
 
+  // 届いたか分からない作成を「あった」と記録するには、見つけた item の URL が
+  // 要る（ADR 0126）。**貼るまで押せない理由を出し、貼ったら消す。**
+  test("あった：URL を貼っていないとき", async ({ page }) => {
+    const mock = baseMock();
+    mock.annotations[BOARD_ID] = annotations().map((a) =>
+      a.id === ANNOTATION_IDS.created
+        ? {
+            ...a,
+            unconfirmedItems: [
+              {
+                itemId: "",
+                kind: "issue" as const,
+                title: "確認できていないほう",
+                body: "",
+                localId: "i9",
+                action: "created" as const,
+                confirmed: false,
+                recordId: 9,
+              },
+            ],
+          }
+        : a,
+    );
+    await openBoardWithMock(page, mock);
+
+    const detail = await openAnnotationDetail(page, "パスワード再設定");
+    const present = detail.getByRole("button", {
+      name: "あった （確認できていないほう）",
+    });
+    const reason = "URL を貼るまで「あった」は押せません。";
+    await expectBlockedReason(present, reason);
+
+    await detail
+      .getByLabel("見つけた draft issue の URL（確認できていないほう）")
+      .fill("https://github.com/users/acme/projects/1?itemId=42");
+    await expect(present).toBeEnabled();
+    await expect(detail.getByText(reason)).toBeHidden();
+  });
+
   test("理由の要素が消えたら落ちる", async ({ page }) => {
     await openBoardWithMock(page, baseMock());
     await drawRectangle(page);
@@ -853,6 +936,37 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expectNoAxeViolations(page);
     });
 
+    // 作れた epic を書き換えずに親にする子の説明（ADR 0134）。**作成が途中で
+    // 止まらないと DOM に出ない**ので、上の検査では一度も掛かっていない。
+    test("作れた epic の子を、epic を書き換えずに送る下書き", async ({ page }) => {
+      const mock = baseMock();
+      mock.createItems = {
+        status: 201,
+        body: {
+          ...createdRun(),
+          items: createdRun().items.slice(0, 1),
+          incomplete: true,
+          error: "github: rate limited",
+        },
+      };
+      await installApi(page, mock);
+
+      await page.goto("/");
+      await openBoard(page, BOARD_NAME);
+
+      const card = annotationCard(page, "ログイン");
+      const detail = annotationDetail(page, "ログイン");
+      await interpret(card);
+      await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+      await expect(
+        detail.getByText(
+          "作成済みの epic「ログイン基盤」の子として作られます。epic は書き換えません。",
+        ),
+      ).toHaveCount(2);
+
+      await expectNoAxeViolations(page);
+    });
+
     // 届いたか分からない書き込みの帯（ADR 0056）。**「作れた」とも「失敗した」とも
     // 見えない色**に寄せてあるので、コントラストは描いて測るしかない。
     // **作成がこけないと DOM に出ない**ので、上の検査では一度も掛かっていない。
@@ -871,6 +985,8 @@ for (const colorScheme of ["light", "dark"] as const) {
                   localId: "i9",
                   action: "created" as const,
                   confirmed: false,
+                  // 見た結果を記録する口（ADR 0126）も描かれた状態で掛ける。
+                  recordId: 9,
                 },
               ],
             }
@@ -999,6 +1115,46 @@ for (const colorScheme of ["light", "dark"] as const) {
       await detail.getByRole("button", { name: "項目を足す" }).click();
       await detail.getByRole("button", { name: "4 件目を取り除く" }).waitFor();
 
+      await expectNoAxeViolations(page);
+    });
+
+    // 書き換える前の差分と、GitHub で直されていた項目（ADR 0125）。差分の行の地は
+    // 危険と成功の地の変数で、**開かないと DOM に出ない**（畳んだ差分は開いてから
+    // 見る）。直された項目の帯は作成が 409 で止まらないと出ない。
+    test("GitHub で直されていた項目と差分を開いた状態", async ({ page }) => {
+      const mock = matchedInterpretationMock();
+      mock.createItems = { status: 409, body: editedOnGitHubConflict() };
+      await openBoardWithMock(page, mock);
+
+      const card = annotationCard(page, "セッション管理");
+      const detail = annotationDetail(page, "セッション管理");
+      await interpret(card);
+      await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
+      await detail.locator(".github-edited").waitFor();
+      await detail.getByText("前回 etoki が書いた内容 → 今回送る内容").click();
+      await detail.locator("details.update-diff[open] .line-diff").first().waitFor();
+
+      await expectNoAxeViolations(page);
+    });
+
+    // 更新先が issue に変換されていた項目（#434）。作成が 409 で止まらないと出ず、
+    // 新しく作るに倒すと「もう 1 つできる」の文が出る。両方を見る。
+    test("issue に変換されていた更新先を、新しく作るに倒した状態", async ({ page }) => {
+      const mock = matchedInterpretationMock();
+      mock.createItems = { status: 409, body: unavailableConflict() };
+      await openBoardWithMock(page, mock);
+
+      const card = annotationCard(page, "セッション管理");
+      const detail = annotationDetail(page, "セッション管理");
+      await interpret(card);
+      await detail.getByRole("button", { name: "GitHub に作成・更新する" }).click();
+      await detail.locator(".github-gone").waitFor();
+      await expectNoAxeViolations(page);
+
+      await detail.getByLabel("1 件目を更新するか新しく作るか").selectOption("create");
+      await detail
+        .getByText("変換された issue とは別に、draft issue をもう 1 つ作ります。")
+        .waitFor();
       await expectNoAxeViolations(page);
     });
 

@@ -280,9 +280,56 @@ type fakeGitHub struct {
 	projects []port.Project
 	// truncated は候補を取り切らずに辿るのをやめたこと（ADR 0054）。
 	truncated bool
+	// projectItems は FindProjectItem が Project ごとに引ける item（ADR 0126）。
+	// 引かれた Project ごとに分けておき、ボードの作成先で引いているかを見る。
+	projectItems map[string][]port.ProjectItem
+	// itemsTruncated は FindProjectItem が見つけられずに辿るのをやめたこと。
+	itemsTruncated bool
+	// findErr が非 nil なら FindProjectItem が失敗する。
+	findErr error
+	// lookups は FindProjectItem に渡された (Project, 識別子)。
+	lookups []itemLookup
 	// projectIDs は呼び出しごとに渡された作成先。ボードの Project が
 	// 使われていることを確かめる。
 	projectIDs []string
+	// drafts は GitHub に在る draft issue のいまの内容。作成と更新で書き、
+	// ReadDraftIssue が読む。**GitHub で直された並びは、テストがここを直接
+	// 書き換えて作る**（ADR 0125）。無い item を読むと、実物と同じく失敗する。
+	drafts map[string]port.DraftIssue
+	// reads は ReadDraftIssue に渡された item ID。calls とは分ける。calls は
+	// 書き込みの並びを断言するテストが多く、読むだけの往復を混ぜると崩れる。
+	reads []string
+	// readErr が非 nil なら ReadDraftIssue が失敗する。
+	readErr error
+	// converted は GitHub で issue に変換された item（#434）。実物と同じく、
+	// 読むと port.ErrDraftConverted で失敗する。
+	converted map[string]bool
+}
+
+// putDraft は GitHub に在る draft issue の内容を置く。
+func (f *fakeGitHub) putDraft(itemID string, d port.DraftIssue) {
+	if f.drafts == nil {
+		f.drafts = make(map[string]port.DraftIssue)
+	}
+	f.drafts[itemID] = d
+}
+
+// ReadDraftIssue は GitHub に在る draft issue のいまの内容を返す。
+func (f *fakeGitHub) ReadDraftIssue(_ context.Context, itemID string) (port.DraftIssue, error) {
+	f.reads = append(f.reads, itemID)
+	if f.readErr != nil {
+		return port.DraftIssue{}, f.readErr
+	}
+	if f.converted[itemID] {
+		return port.DraftIssue{}, fmt.Errorf("github: item %s is not a draft issue (Issue): %w",
+			itemID, port.ErrDraftConverted)
+	}
+	d, ok := f.drafts[itemID]
+	if !ok {
+		return port.DraftIssue{}, fmt.Errorf("github: item %s is not a draft issue (not found): %w",
+			itemID, port.ErrDraftGone)
+	}
+	return d, nil
 }
 
 // CanWriteProject は表示用の可否を返す。作成を弾く判定には使われない
@@ -330,6 +377,7 @@ func (f *fakeGitHub) CreateDraftIssue(
 	f.seq++
 	id := "PVTI_" + string(rune('a'+f.seq-1))
 	f.calls = append(f.calls, githubCall{op: "create", title: item.Title, body: item.Body, itemID: id})
+	f.putDraft(id, item)
 	if f.afterCreate != nil {
 		f.afterCreate()
 	}
@@ -368,6 +416,7 @@ func (f *fakeGitHub) UpdateDraftIssue(
 	f.calls = append(f.calls, githubCall{
 		op: "update", itemID: itemID, title: item.Title, body: item.Body,
 	})
+	f.putDraft(itemID, item)
 	return port.ProjectItemRef{ItemID: itemID, DatabaseID: f.updatedDatabaseIDs[itemID]}, nil
 }
 
@@ -390,12 +439,42 @@ func (f *fakeGitHub) SetItemFieldValue(_ context.Context, projectID, itemID stri
 	return nil
 }
 
+// itemLookup は FindProjectItem 1 回ぶんの引数。
+type itemLookup struct {
+	projectID  string
+	databaseID int64
+}
+
+// FindProjectItem は projectItems から引く。**実装と同じく Project で絞る。**
+// 全部から引くフェイクにすると、作成先と違う Project の item を結ぶ不具合を
+// 素通しする。
+func (f *fakeGitHub) FindProjectItem(
+	_ context.Context, projectID string, databaseID int64,
+) (port.ProjectItemLookup, error) {
+	f.lookups = append(f.lookups, itemLookup{projectID, databaseID})
+	if f.findErr != nil {
+		return port.ProjectItemLookup{}, f.findErr
+	}
+	for _, it := range f.projectItems[projectID] {
+		if it.DatabaseID == databaseID {
+			found := it
+			return port.ProjectItemLookup{Item: &found}, nil
+		}
+	}
+	return port.ProjectItemLookup{Truncated: f.itemsTruncated}, nil
+}
+
 // fakeMappings は保存された run を覚えておく MappingRepository。
 type fakeMappings struct {
 	runs    []port.SyncRun
 	saveErr error
 	// itemSeq は item に振った最後の ID。
 	itemSeq int64
+	// absent は「無かった」と確かめた行の ID（ADR 0126）。「在った」行は
+	// 確定に書き換えるので、ここには持たない。
+	absent map[int64]bool
+	// resolvedAt は確かめた時刻を行の ID ごとに持つ。
+	resolvedAt map[int64]time.Time
 	// afterListItemsByBoard は ListItemsByBoard が畳み込みを読んだ直後に呼ぶ。
 	// 読み終えてから別の記録が入る隙間を、テストから作るためにある。
 	afterListItemsByBoard func()
@@ -549,7 +628,7 @@ func (f *fakeMappings) ListUnconfirmedItemsByBoard(
 	for _, run := range f.runs {
 		for _, it := range run.Items {
 			seq++
-			if run.BoardID != boardID || it.Confirmed {
+			if run.BoardID != boardID || it.Confirmed || f.absent[it.ID] {
 				continue
 			}
 			if at, ok := confirmedAt[key{run.AnnotationID, it.ItemID}]; ok && it.ItemID != "" && at > seq {
@@ -560,6 +639,57 @@ func (f *fakeMappings) ListUnconfirmedItemsByBoard(
 	}
 
 	return byAnnotation, nil
+}
+
+// ResolveUnconfirmedItem は確かめた結果を書き足す（ADR 0126）。
+//
+// **実装と同じく、未確定の一覧がその注釈について返す行にしか書かない。** どの行
+// にも書けるフェイクにすると、別の注釈や確定した行を確かめられる不具合を
+// 素通しする。行の種類と食い違う答えも実装と同じく弾く。
+func (f *fakeMappings) ResolveUnconfirmedItem(
+	ctx context.Context, boardID, annotationID string, res port.UnconfirmedResolution,
+) error {
+	open, err := f.ListUnconfirmedItemsByBoard(ctx, boardID)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(open[annotationID], func(it port.SyncItem) bool { return it.ID == res.RecordID }) {
+		return fmt.Errorf("unconfirmed %d: %w", res.RecordID, port.ErrNotFound)
+	}
+
+	for ri := range f.runs {
+		for ii := range f.runs[ri].Items {
+			it := &f.runs[ri].Items[ii]
+			if it.ID != res.RecordID {
+				continue
+			}
+			creation := it.ItemID == ""
+			switch {
+			case res.Present && creation && res.ItemID == "":
+				return errors.New("fake: present creation without item id")
+			case (!res.Present || !creation) && (res.ItemID != "" || res.ItemDatabaseID != 0):
+				return errors.New("fake: item id for this resolution")
+			}
+			if f.resolvedAt == nil {
+				f.resolvedAt = map[int64]time.Time{}
+			}
+			f.resolvedAt[it.ID] = res.ResolvedAt
+			if !res.Present {
+				if f.absent == nil {
+					f.absent = map[int64]bool{}
+				}
+				f.absent[it.ID] = true
+				return nil
+			}
+			it.Confirmed = true
+			if creation {
+				it.ItemID = res.ItemID
+				it.ItemDatabaseID = res.ItemDatabaseID
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("unconfirmed %d: %w", res.RecordID, port.ErrNotFound)
 }
 
 // ListItemsByBoard は畳み込みをボード全体で行い、注釈ごとに束ねて返す。

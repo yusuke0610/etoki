@@ -39,6 +39,11 @@ type InterpretationSectionProps = {
   creationUnavailable: string | null;
   /** この注釈が GitHub に在らしめているもの（ADR 0026）。 */
   previous: SyncItem[];
+  /**
+   * `previous` に畳み込んだ最後の run の時刻（`AnnotationStatus.lastSyncedAt`）。
+   * 未実行なら undefined。
+   */
+  previousSyncedAt?: string;
   /** 作成したものを確かめにいく先。組めなければ null（ADR 0025）。 */
   projectLink: ProjectLink | null;
   /** 作る先の見出し（`acme/web › #1 ロードマップ`）。帯の文に出す。 */
@@ -164,6 +169,7 @@ export function InterpretationSection({
   projectAccess,
   creationUnavailable,
   previous,
+  previousSyncedAt,
   projectLink,
   targetLabel,
   stale,
@@ -290,6 +296,7 @@ export function InterpretationSection({
           projectAccess={projectAccess}
           creationUnavailable={creationUnavailable}
           previous={previous}
+          previousSyncedAt={previousSyncedAt}
           projectLink={projectLink}
           targetLabel={targetLabel}
           interpret={interpret}

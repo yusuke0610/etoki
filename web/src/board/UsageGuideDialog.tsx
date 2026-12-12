@@ -147,7 +147,11 @@ export function UsageGuideBody() {
           <li>
             <strong>確かめて作る。</strong>
             下書きを確かめ、作るものを選んだり直したりしてから「GitHub
-            に作成する」を押します。作った draft issue は etoki からは消せません。
+            に作成する」を押します。前に作ったものを書き換えるだけなら「GitHub
+            で更新する」、新しく作るものと一緒なら「GitHub
+            に作成・更新する」になり、書き換える項目は前回書いた内容との差分を項目ごとに見られます。GitHub
+            で直されていたら、上書きするかを選ぶまで送りません。作った draft issue は
+            etoki からは消せません。
           </li>
         </ol>
       </section>

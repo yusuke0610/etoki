@@ -111,6 +111,16 @@ func TestGitHubAdapterRoundTrip(t *testing.T) {
 	set(issueID, port.FieldValue{FieldID: kind.ID, OptionID: &issueOpt})
 	set(issueID, port.FieldValue{FieldID: parent.ID, Text: &parentTitle})
 
+	// 書き換える前に読む内容は、作ったときに送ったもの（ADR 0125）。偽物が
+	// 空を返すと、通しの確認で更新が毎回「GitHub で直されています」で止まる。
+	read, err := c.ReadDraftIssue(ctx, issueID)
+	if err != nil {
+		t.Fatalf("ReadDraftIssue() = %v", err)
+	}
+	if want := (port.DraftIssue{Title: "issue", Body: "i"}); read != want {
+		t.Errorf("ReadDraftIssue() = %+v, want %+v", read, want)
+	}
+
 	updated, err := c.UpdateDraftIssue(ctx, issueID, port.DraftIssue{Title: "issue v2", Body: "i2"})
 	if err != nil {
 		t.Fatalf("UpdateDraftIssue() = %v", err)
@@ -118,6 +128,18 @@ func TestGitHubAdapterRoundTrip(t *testing.T) {
 	// 更新でも同じ item の識別子が引ける。古い記録を更新で埋める経路（ADR 0057）。
 	if updated != issue {
 		t.Errorf("UpdateDraftIssue() = %+v, want %+v", updated, issue)
+	}
+
+	// 数値の識別子から item を引き直せる（ADR 0126）。作った 2 件のうち後のほうを
+	// 引き、先頭の 1 件を返すだけの偽物では通らないようにする。
+	found, err := c.FindProjectItem(ctx, fakeupstream.ProjectID, issue.DatabaseID)
+	if err != nil {
+		t.Fatalf("FindProjectItem() = %v", err)
+	}
+	if found.Item == nil || *found.Item != (port.ProjectItem{
+		ItemID: issueID, DatabaseID: issue.DatabaseID, DraftIssue: true,
+	}) || found.Truncated {
+		t.Fatalf("FindProjectItem() = %+v / %+v, want %s", found, found.Item, issueID)
 	}
 
 	want := []fakeupstream.Item{
@@ -182,6 +204,9 @@ func TestGitHub_RejectsUnknownProject(t *testing.T) {
 
 	if _, err := c.ListProjectFields(ctx, "PVT_missing"); err == nil {
 		t.Error("ListProjectFields(存在しない project) = nil, want error")
+	}
+	if _, err := c.FindProjectItem(ctx, "PVT_missing", 1001); err == nil {
+		t.Error("FindProjectItem(存在しない project) = nil, want error")
 	}
 
 	// フィールドの更新は item が実在していても、Project が違えば通さない。

@@ -65,6 +65,17 @@ type InterpretedItem struct {
 	// epic は必ず nil。issue は epic を親に取るか、単独で立つ。
 	ParentLocalID *string `json:"parentLocalId"`
 
+	// ParentItemID は親に指す、GitHub にある epic の ProjectV2Item ID（ADR 0134）。
+	// 指さないなら nil。ParentLocalID と同時には持てない。
+	//
+	// **LLM が出す値ではない。** 作成のリクエストでだけ、画面が送ってくる。
+	// 前に作った epic を書き換えずに、その下へ issue を足すための欄。同じ
+	// リクエストで書き換える epic は ParentLocalID で指す。
+	//
+	// **これが指す先がその注釈の epic かは、ここでは分からない。** PreviousItemID と
+	// 同じく、作成時に CreationService が畳み込み集合と突き合わせる。
+	ParentItemID *string `json:"parentItemId,omitempty"`
+
 	// PreviousItemID は書き換える対象の ProjectV2Item ID。新規なら nil。
 	//
 	// **LLM が直接出す値ではない。** LLM には `previousRef`（`p1` のような短い

@@ -28,6 +28,7 @@ function props(): ComponentProps<typeof AnnotationPanel> {
     },
     listed: true,
     runs: { states: {}, onLoad: vi.fn() },
+    resolution: { states: {}, onResolve: vi.fn() },
     stale: false,
     projectLink: null,
     onOpenDetail: vi.fn(),

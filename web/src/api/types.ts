@@ -93,6 +93,10 @@ export type SyncItem = Schemas["SyncItem"];
 /** 1 回ぶんの実行の記録。畳み込み前の履歴（ADR 0007）。 */
 export type SyncRun = Schemas["SyncRun"];
 
+/** 届いたか分からない書き込みを確かめた結果（ADR 0126）。 */
+export type UnconfirmedResolution = Schemas["UnconfirmedResolution"];
+export type UnconfirmedResolutionRequest = Schemas["UnconfirmedResolutionRequest"];
+
 /** 注釈 1 つの状態。 */
 export type AnnotationStatus = Schemas["AnnotationStatus"];
 
@@ -149,6 +153,17 @@ export type DiagramJob = Schemas["DiagramJob"];
 
 /** 作成した run。途中で失敗しても、作れたぶんは items に入る。 */
 export type CreatedRun = Schemas["CreatedRun"];
+
+/**
+ * 作成を書く前に止めた 409 の本文。`ErrorResponse` に、GitHub で直されていた
+ * 項目のいまの内容を足したもの（ADR 0125）。
+ */
+export type CreationConflict = Schemas["CreationConflict"];
+
+/** GitHub で直されていた draft issue の、いまの内容（ADR 0125）。 */
+export type EditedDraftIssue = Schemas["EditedDraftIssue"];
+export type UnavailableDraftIssue = Schemas["UnavailableDraftIssue"];
+export type UnavailableReason = Schemas["UnavailableReason"];
 
 /** 失敗したときのレスポンスボディ。 */
 export type ErrorResponse = Schemas["ErrorResponse"];

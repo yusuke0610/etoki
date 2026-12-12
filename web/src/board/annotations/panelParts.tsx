@@ -1,5 +1,9 @@
+import { useId, useState } from "react";
+
 import type { SyncItem } from "../../api/types";
+import { ErrorNotice } from "../../app/ErrorNotice";
 import { projectItemLink, type ProjectLink } from "../target/projectLink";
+import type { ResolutionProps, ResolutionState } from "./panelShared";
 
 /**
  * 注釈パネルの中で、複数の節から同じ形で使う部品。
@@ -103,15 +107,29 @@ export function ItemBody({ body }: { body: string }) {
  * **押し直しの導線は置かない。** 受理されていた場合、もう一度送ると消せない
  * draft issue が重複する。出口は GitHub を見ること 1 つだけなので、リンクを
  * 添える。
+ *
+ * **見た結果は記録できる**（ADR 0126）。`resolution` を渡したときだけ、指せる行
+ * （`recordId` がある）に「あった / 無かった」を出す。作成の応答（`CreationResult`）
+ * には渡さない。そちらの行は記録の ID を持たず、同じ行が注釈の詳細にも出る。
  */
 export function UnconfirmedItems({
   items,
   link,
+  annotationId,
+  resolution,
 }: {
   items: SyncItem[];
   link: ProjectLink | null;
+  /** 記録する先の注釈。`resolution` と一緒に渡す。 */
+  annotationId?: string;
+  resolution?: ResolutionProps;
 }) {
-  if (items.length === 0) return null;
+  // 記録できた行は、取り直しが終わったら外す。取り直しが失敗しても外す
+  // （`useUnconfirmedResolution`）。
+  const open = items.filter(
+    (it) => !(it.recordId && resolution?.states[it.recordId]?.status === "done"),
+  );
+  if (open.length === 0) return null;
 
   return (
     <div className="unconfirmed-items">
@@ -120,21 +138,137 @@ export function UnconfirmedItems({
         入る（#454、`web/eslint.config.js`）。
       */}
       <p className="hint">
-        {`${items.length} 件は、GitHub に届いたか確認できていません。作られているかもしれません。`}
+        {`${open.length} 件は、GitHub に届いたか確認できていません。作られているかもしれません。`}
         <strong>もう一度作る前に GitHub を見てください。</strong>
       </p>
-      <ul className="plain-list">
-        {items.map((it, i) => (
+      {/*
+        `plain-list` にしない。あれに当たる一覧のボタンの規則（`target.css`）が
+        行の中の「あった / 無かった」まで全幅の項目にする。
+      */}
+      <ul className="unconfirmed-list">
+        {open.map((it, i) => (
           // 未確定の作成は itemId を持たないので、鍵には使えない。並びは
           // サーバーが返した順で、再描画で入れ替わらない。
-          <li key={it.itemId === "" ? `${it.localId}-${i}` : it.itemId}>
+          <li
+            key={
+              it.recordId
+                ? `r${it.recordId}`
+                : it.itemId === ""
+                  ? `${it.localId}-${i}`
+                  : it.itemId
+            }
+          >
             <span className="kind">{it.kind}</span> {it.title}
             <span className="badge badge-unconfirmed">確認できていません</span>
             <ItemBody body={it.body} />
+            {resolution && annotationId !== undefined && it.recordId ? (
+              <ResolveControls
+                item={it}
+                recordId={it.recordId}
+                state={resolution.states[it.recordId]}
+                onResolve={(r, url) =>
+                  resolution.onResolve(annotationId, it.recordId ?? 0, r, url)
+                }
+              />
+            ) : null}
           </li>
         ))}
       </ul>
       <ProjectLinkLine link={link} />
+    </div>
+  );
+}
+
+/**
+ * 1 件ぶんの「あった / 無かった」（ADR 0126）。
+ *
+ * **押す前に、何が起きるかと取り消せないことを本文で言う。** 記録は etoki の中で
+ * 閉じていて GitHub には何も書かないが、戻す口は無い。
+ *
+ * 作成と更新で問いが違う。作成は「draft issue が作られていたか」で、在ったなら
+ * どれなのかを URL で教えてもらう（etoki は作った ID を知らない）。更新は相手が
+ * 分かっているので「書き換わっていたか」だけを訊く。
+ */
+function ResolveControls({
+  item,
+  recordId,
+  state,
+  onResolve,
+}: {
+  item: SyncItem;
+  recordId: number;
+  state?: ResolutionState;
+  onResolve: (resolution: "present" | "absent", itemUrl?: string) => void;
+}) {
+  const [url, setUrl] = useState("");
+  // 詳細は開いた注釈の数だけ描いたまま隠すので、id は行ごとに分ける（ADR 0039）。
+  const base = `unconfirmed-${useId()}-${recordId}`;
+  const pending = state?.status === "pending";
+  const creation = item.itemId === "";
+  // 行ごとに名前を分ける。全行が「あった」だと読み上げで区別できない。
+  // ブラウザは見えなくした要素の前に空白を挟んで名前を組む（「あった （…）」）。
+  // jsdom は挟まない。
+  const which = <span className="visually-hidden">{`（${item.title}）`}</span>;
+
+  return (
+    <div className="unconfirmed-resolve">
+      <p className="hint" id={`${base}-what`}>
+        {creation
+          ? "GitHub で見つけたら、その draft issue の URL を貼って「あった」を押してください。「GitHub にある」に入り、次からは更新の相手になります。見つからなければ「無かった」で、この一覧から外れます。"
+          : "GitHub で書き換わっていたら「届いていた」、前の内容のままなら「届いていなかった」を押してください。どちらでもこの一覧から外れます。"}
+        <strong>
+          etoki の記録を変えるだけで GitHub には何も書きません。取り消せません。
+        </strong>
+      </p>
+      {creation && (
+        <label className="unconfirmed-url">
+          {"見つけた draft issue の URL"}
+          {which}
+          <input
+            type="url"
+            value={url}
+            disabled={pending}
+            onChange={(e) => setUrl(e.target.value)}
+            aria-describedby={`${base}-what`}
+          />
+        </label>
+      )}
+      <div className="unconfirmed-actions">
+        <button
+          type="button"
+
+          disabled={pending || (creation && url === "")}
+          aria-describedby={
+            creation && url === "" ? `${base}-needs-url ${base}-what` : `${base}-what`
+          }
+          onClick={() => onResolve("present", creation ? url : undefined)}
+        >
+          {creation ? "あった" : "届いていた"}
+          {which}
+        </button>
+        <button
+          type="button"
+
+          disabled={pending}
+          aria-describedby={`${base}-what`}
+          onClick={() => onResolve("absent")}
+        >
+          {creation ? "無かった" : "届いていなかった"}
+          {which}
+        </button>
+      </div>
+      {creation && url === "" && (
+        <p className="hint" id={`${base}-needs-url`}>
+          URL を貼るまで「あった」は押せません。
+        </p>
+      )}
+      {/*
+        箱は先に描いておく。中身と一緒に出すと、読み上げが出入りを拾わない。
+      */}
+      <p role="status" className="hint">
+        {pending ? "記録しています…" : ""}
+      </p>
+      {state?.status === "error" && <ErrorNotice failure={state.failure} />}
     </div>
   );
 }

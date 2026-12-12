@@ -103,8 +103,26 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   target_mismatch: "作成先が変わっています。ボードを開き直してください。",
   content_hash_mismatch:
     "絵解きのあとにボードが変わりました。絵解きからやり直してください。",
+  // 親に選んだ GitHub の epic（ADR 0134）も同じ code で返る。
   previous_item_unknown:
-    "更新先がこの絵のものではありません。絵解きからやり直してください。",
+    "更新先か親の epic がこの絵のものではありません。絵解きからやり直してください。",
+  // 確かめた結果で結ぼうとした item（ADR 0126）。**記録は何も変えていない**ことと、
+  // 次にすることまで言う。
+  item_already_recorded:
+    "その item は、このボードの別の記録がすでに指しています。記録は変えていません。別の draft issue の URL を貼ってください。",
+  // 解釈からやり直す話ではない（ADR 0125）。差分は項目ごとに出ているので、
+  // 何をすればよいかだけを言う。
+  edited_on_github:
+    "GitHub で直された項目があります。項目ごとの差分を見て、上書きするか選択を外してから押し直してください。",
+  // 変換後の issue は書き換えない（#434）。上書きでは通らない。出口は項目ごとに
+  // 違う（送り終えた項目に「新しく作る」は無い）ので、ここでは選ばせ方を言わず、
+  // 項目ごとの案内に任せる。
+  draft_unavailable:
+    "GitHub で issue に変換されたか消された項目があります。項目ごとの案内に従って選び直してから押し直してください。",
+  // 選び直すのは親（ADR 0134）。書き換える相手が無くなった draft_unavailable とは
+  // 打ち手が違う。
+  parent_unavailable:
+    "親に選んだ GitHub の epic が、issue に変換されたか消されています。親の epic を選び直してから押し直してください。",
   // 解釈のあとに作成が記録された（ADR 0122）。**ボードは変わっていない**ので
   // content_hash_mismatch の文に畳まない。何が作られたかを先に確かめさせる。
   creation_conflict:
@@ -128,6 +146,13 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   // **フィールドの名前は書かない。** 名前は設定で変わり、知っているのは起動の
   // 配線だけ（環境変数の名前を書かない ADR 0083 と同じ理由）。名前はサーバーの
   // 本文として「詳細」に出る。
+  // 貼った URL の item を結べない（ADR 0126）。理由ごとに打ち手が違うので分ける。
+  item_not_in_project:
+    "作成先の Project にその item が見つかりません。作成先の Project で開いた draft issue の URL か確かめてください。記録は変えていません。",
+  item_lookup_truncated:
+    "作成先の Project の item が多く、途中までしか探せませんでした。その item が無いとは言えません。記録は変えていません。",
+  item_not_draft_issue:
+    "その item は draft issue ではありません。etoki が作るのは draft issue だけなので結べません。記録は変えていません。",
   project_field_missing: `作成先の Project に、${projectFieldsPhrase(ALL_PROJECT_FIELDS)}が要ります。GitHub 側で作ってから押し直せば、ボードはそのままで続けられます。フィールドの名前は詳細にあります。`,
   // LLM の呼び出しの失敗は打ち手で分ける（ADR 0087）。**どれも「絵解き」と
   // 言い切らない。** 図の生成でも同じ code が返る。
@@ -267,10 +292,36 @@ export function describeFailure(
     (ERROR_MESSAGES as Partial<Record<string, string>>)[e.code];
   if (known === undefined) {
     // サーバーのほうが新しい。畳んで隠すと何も言えなくなるので本文を出す。
-    return { message: `${action}: ${e.message}`, detail: "" };
+    // 待ち時間は code で絞らない（ADR 0130）ので、知らない code でも足す。
+    // 本文はサーバーの文で句点で終わるとは限らないので、空白で区切る。
+    const wait = retryWait(e.retryAfterSeconds);
+    return {
+      message: `${action}: ${e.message}${wait === "" ? "" : ` ${wait}`}`,
+      detail: "",
+    };
   }
 
-  return { message: `${action}: ${known}`, detail: e.message };
+  return {
+    message: `${action}: ${known}${retryWait(e.retryAfterSeconds)}`,
+    detail: e.message,
+  };
+}
+
+/**
+ * 上流が名乗った待ち時間を、主文に足す一文にする（#443、ADR 0130）。無ければ空。
+ *
+ * **1 以上の整数のときだけ言う。** 契約はそう決めているが、応答は契約より古いか
+ * 新しいことがあり、ほかの値で「0 秒ほど」「1.5 秒ほど」と言わない。確かめるのは
+ * ここ 1 か所。失敗の応答・ジョブの失敗・作成の部分失敗の 3 つの口が全部ここを通る。
+ *
+ * **60 秒からは分で言い、切り上げる。** 切り捨てると、言った長さで押し直しても
+ * まだ早い。カウントダウンはせず、ボタンも止めない。待つか押し直すかは見た人が
+ * 決める（中核思想 3）。
+ */
+function retryWait(seconds: number | undefined): string {
+  if (seconds === undefined || !Number.isInteger(seconds) || seconds < 1) return "";
+  const length = seconds < 60 ? `${seconds} 秒` : `${Math.ceil(seconds / 60)} 分`;
+  return `${length}ほど待ってから試してください。`;
 }
 
 /**
@@ -468,7 +519,12 @@ export function mermaidPasteFailure(reason: PasteFailure, detail: string): Failu
 export function partialCreationFailure(
   summary: string,
   detail: string | undefined,
+  retryAfterSeconds?: number,
 ): Failure {
+  // 待ち時間は作成の応答（`CreatedRun`）にだけ載る。履歴（`SyncRun`）には
+  // 残さないので、履歴の一覧からは渡らない（ADR 0130）。
+  const wait = retryWait(retryAfterSeconds);
+  const message = `途中で失敗しました（${summary}）`;
   // 契約上は任意。incomplete なら必ず入るが、型に従って畳む。
-  return { message: `途中で失敗しました（${summary}）`, detail: detail ?? "" };
+  return { message: wait === "" ? message : `${message}。${wait}`, detail: detail ?? "" };
 }
