@@ -1225,6 +1225,96 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/boards/{id}/annotations/{annotationId}/unconfirmed/{recordId}/resolution:
+    parameters:
+      - $ref: "#/components/parameters/BoardId"
+      - $ref: "#/components/parameters/AnnotationId"
+      - name: recordId
+        in: path
+        required: true
+        description: 確かめる書き込みの `SyncItem.recordId`
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    post:
+      tags: [annotations]
+      operationId: resolveUnconfirmedItem
+      summary: 届いたか分からない書き込みを、GitHub を見て確かめた結果で解く
+      description: |
+        `unconfirmedItems` に出ている 1 件に、開発者が GitHub を見て確かめた
+        結果を書き足す（ADR 0126）。**確かめるのは開発者で、etoki は GitHub の
+        状態を推し量らない**（中核思想 3）。
+
+        - 在った（`present`）: 記録を確定に変え、「GitHub にある」に入る。
+          作成なら `itemUrl` に GitHub で開いた item の URL を貼る。etoki は
+          `itemId` で作成先の Project を引き、draft issue であることと、この
+          ボードの記録がまだ指していないことを確かめてから結ぶ。更新は相手が
+          分かっているので `itemUrl` を送らない。
+        - 無かった（`absent`）: 結果だけを書き、`unconfirmedItems` から
+          外れる。`itemUrl` は送らない。
+
+        **記録は消さない。** 実行の履歴には残る。**GitHub には何も書かない**
+        （item を引くのは読むだけ）。取り消しの口は無い。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UnconfirmedResolutionRequest"
+      responses:
+        "204":
+          description: 確かめた結果を書いた
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: |
+            ボードが無いか、その注釈に確かめる書き込みが無い（確かめ済み、
+            あとの書き込みで解けた、別の注釈のもの）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/RequestTooLarge"
+        "409":
+          description: |
+            指した item を、このボードの記録がすでに指している
+            （`item_already_recorded`）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: |
+            指した item を結べない。作成先の Project に無い
+            （`item_not_in_project`）、上限まで探して見つからなかった
+            （`item_lookup_truncated`）、draft issue ではない
+            （`item_not_draft_issue`）、ボードに作成先が無い
+            （`target_not_selected`）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          description: GitHub に item を問い合わせられなかった
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: GitHub が設定されていない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   parameters:
     BoardId:
@@ -1555,11 +1645,15 @@ components:
         - target_mismatch
         - content_hash_mismatch
         - previous_item_unknown
+        - item_already_recorded
         - edited_on_github
         - draft_unavailable
         - creation_conflict
         - target_not_selected
         - project_field_missing
+        - item_not_in_project
+        - item_lookup_truncated
+        - item_not_draft_issue
         - llm_unavailable
         - llm_truncated
         - llm_refused
@@ -2301,6 +2395,31 @@ components:
         記録していなかった頃の run はすべて `created`。当時は更新の経路が無かった。
       enum: [created, updated]
 
+    UnconfirmedResolution:
+      type: string
+      description: |
+        開発者が GitHub を見て確かめた結果（ADR 0126）。作成なら draft issue が
+        在ったか、更新なら書き換えが届いていたか。
+
+        **真偽値にしない。** 送り忘れが「無かった」に化けると、在る draft issue の
+        記録が畳み込みから外れたまま戻せない。
+      enum: [present, absent]
+
+    UnconfirmedResolutionRequest:
+      type: object
+      description: 開発者が GitHub を見て確かめた結果（ADR 0126）
+      required: [resolution]
+      properties:
+        resolution:
+          $ref: "#/components/schemas/UnconfirmedResolution"
+        itemUrl:
+          type: string
+          description: |
+            在った作成（`present`）のときだけ送る。GitHub で item を開いたときの
+            URL で、`itemId` に item の数値の識別子が載っているもの。**更新と、
+            無かったときに送ると 400。**
+          x-go-type-skip-optional-pointer: true
+
     SyncItem:
       type: object
       description: |
@@ -2310,6 +2429,18 @@ components:
         届いたかどうかを etoki は知らない（ADR 0056）。
       required: [itemId, kind, title, body, localId, action, confirmed]
       properties:
+        recordId:
+          type: integer
+          format: int64
+          minimum: 0
+          description: |
+            etoki の記録の中でこの 1 件を指す ID。**省略と 0 は「指せない」。**
+
+            届いたか分からない書き込み（`confirmed` が false）を、開発者が
+            確かめた結果で解く口（`resolveUnconfirmedItem`）がこれで指す
+            （ADR 0126）。作成の行は item ID を持たないので、ほかに指す手掛かりが
+            無い
+          x-go-type-skip-optional-pointer: true
         itemId:
           type: string
           description: |

@@ -40,6 +40,12 @@ type stubGitHub struct {
 	canWrite bool
 	// fieldsErr が非 nil なら ListProjectFields が失敗する。
 	fieldsErr error
+	// projectItems は FindProjectItem が引ける item（ADR 0126）。キーは
+	// Project の ID。実物と同じく Project ごとに引くので、作成先を取り違えると
+	// 見つからない。
+	projectItems map[string][]port.ProjectItem
+	// findErr が非 nil なら FindProjectItem が失敗する。
+	findErr error
 	// drafts は GitHub に在る draft issue のいまの内容。作成と更新で書き、
 	// ReadDraftIssue が読む（ADR 0125）。
 	drafts map[string]port.DraftIssue
@@ -50,6 +56,21 @@ type stubGitHub struct {
 	// いないと言い切れる失敗（port.ErrNotAccepted、#438）を作るために使う。
 	rejectOnTitle string
 	rejectErr     error
+}
+
+func (s *stubGitHub) FindProjectItem(
+	_ context.Context, projectID string, databaseID int64,
+) (port.ProjectItemLookup, error) {
+	if s.findErr != nil {
+		return port.ProjectItemLookup{}, s.findErr
+	}
+	for _, it := range s.projectItems[projectID] {
+		if it.DatabaseID == databaseID {
+			found := it
+			return port.ProjectItemLookup{Item: &found}, nil
+		}
+	}
+	return port.ProjectItemLookup{}, nil
 }
 
 func (s *stubGitHub) putDraft(itemID string, d port.DraftIssue) {

@@ -405,30 +405,27 @@ func foldedItemsQuery(where string) string {
 		  ORDER BY folded.annot, folded.first_id`
 }
 
-// ListUnconfirmedItemsByBoard は届いたか分からない書き込みを注釈ごとに返す
-// （ADR 0056）。
+// openUnconfirmed は「まだ解けていない、届いたか分からない書き込み」の条件。
+// sync_items を i、その run を run と呼ぶ問い合わせに WHERE として足す。
 //
-// **畳まない。** 未確定の作成は item_id を持たないので、畳む鍵が無い。1 回ずつが
-// 別々の「届いたかもしれない書き込み」であり、まとめる根拠も無い。
+// **一覧（ListUnconfirmedItemsByBoard）と、確かめた結果を書く口
+// （ResolveUnconfirmedItem）が同じものを使う。** 書ける行と見える行が食い違うと、
+// 画面に出ていない行を確かめたことにできるか、出ている行を確かめられない。
 //
-// `NOT EXISTS` が外すのは、あとで同じ item に確定の記録が付いたもの。未確定の
-// 更新のあとにその item へ書けたなら、いま GitHub に何があるかは分かっている。
-// **比べるのは id の前後。** 順序を見ないと、先に書けていてあとで分からなく
-// なった並びまで解けたことにしてしまう。
+// 外すのは 2 つ。
+//
+// 1 つは開発者が確かめた行（resolution が入っている、ADR 0126）。
+//
+// もう 1 つは、あとで同じ item に確定の記録が付いたもの。未確定の更新のあとに
+// その item へ書けたなら、いま GitHub に何があるかは分かっている。**比べるのは
+// id の前後。** 順序を見ないと、先に書けていてあとで分からなくなった並びまで
+// 解けたことにしてしまう。
 //
 // item_id が空の行（未確定の作成）は `i2.item_id = i.item_id` が空文字どうしで
 // 一致しうるので、`i.item_id <> ”` で先に外す。**解ける不確かさと、解けない
 // 不確かさを取り違えない。**
-func (r *MappingRepository) ListUnconfirmedItemsByBoard(
-	ctx context.Context, boardID string,
-) (map[string][]port.SyncItem, error) {
-	//nolint:gosec // 連結するのは列名の定数とプレースホルダの "?" だけで、値は引数で渡す（G202）
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT `+itemColumns+`, run.annotation_element_id
-		   FROM sync_items i
-		   JOIN sync_runs run ON run.id = i.run_id
-		  WHERE run.board_id = ?
-		    AND i.confirmed = 0
+const openUnconfirmed = `i.confirmed = 0
+		    AND i.resolution IS NULL
 		    AND NOT (
 		      i.item_id <> '' AND EXISTS (
 		        SELECT 1
@@ -440,7 +437,25 @@ func (r *MappingRepository) ListUnconfirmedItemsByBoard(
 		           AND i2.confirmed = 1
 		           AND i2.id > i.id
 		      )
-		    )
+		    )`
+
+// ListUnconfirmedItemsByBoard は届いたか分からない書き込みを注釈ごとに返す
+// （ADR 0056）。
+//
+// **畳まない。** 未確定の作成は item_id を持たないので、畳む鍵が無い。1 回ずつが
+// 別々の「届いたかもしれない書き込み」であり、まとめる根拠も無い。
+//
+// 何を外すかは openUnconfirmed。
+func (r *MappingRepository) ListUnconfirmedItemsByBoard(
+	ctx context.Context, boardID string,
+) (map[string][]port.SyncItem, error) {
+	//nolint:gosec // 連結するのは列名と条件の定数だけで、値は引数で渡す（G202）
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+itemColumns+`, run.annotation_element_id
+		   FROM sync_items i
+		   JOIN sync_runs run ON run.id = i.run_id
+		  WHERE run.board_id = ?
+		    AND `+openUnconfirmed+`
 		  ORDER BY i.id`,
 		boardID,
 	)
@@ -466,6 +481,87 @@ func (r *MappingRepository) ListUnconfirmedItemsByBoard(
 	}
 
 	return byAnnotation, nil
+}
+
+// ResolveUnconfirmedItem は届いたか分からない書き込み 1 件に、開発者が確かめた
+// 結果を書き足す（ADR 0126）。
+//
+// **行は消さない**（ADR 0007）。在ったなら確定に変え、作成なら item ID と識別子を
+// 埋める。畳み込み（foldedItemsQuery）は確定した行を item_id で畳むので、それだけで
+// 「いま GitHub に在るもの」に入る。無かったなら未確定のまま結果だけを書き、
+// openUnconfirmed から外れる。
+//
+// **読んでから書くまでを 1 つのトランザクションに置く。** 行の種類（作成か更新か）を
+// 見てから書くので 2 文になる。SQLite は読んだあとに別の接続が書いた行へ書こうと
+// するとトランザクションごと失敗させるので、読んだ条件のまま書ける。UPDATE に
+// 同じ条件を重ねても届かない守りになる（テストで壊しても落ちない）ので置かない。
+// 同じボードの書き込みはユースケース層でも直列にしてある（BoardLocks）。
+func (r *MappingRepository) ResolveUnconfirmedItem(
+	ctx context.Context, boardID, annotationID string, res port.UnconfirmedResolution,
+) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin resolve unconfirmed: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var itemID string
+	//nolint:gosec // 連結するのは条件の定数だけで、値は引数で渡す（G202）
+	err = tx.QueryRowContext(ctx,
+		`SELECT i.item_id
+		   FROM sync_items i
+		   JOIN sync_runs run ON run.id = i.run_id
+		  WHERE i.id = ?
+		    AND run.board_id = ?
+		    AND run.annotation_element_id = ?
+		    AND `+openUnconfirmed,
+		res.RecordID, boardID, annotationID,
+	).Scan(&itemID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("unconfirmed sync_item %d on %s/%s: %w",
+			res.RecordID, boardID, annotationID, port.ErrNotFound)
+	}
+	if err != nil {
+		return fmt.Errorf("select unconfirmed sync_item %d: %w", res.RecordID, err)
+	}
+
+	// 答えが行の種類と食い違うなら書かない。**作成が在ったなら ID が要る。** 空の
+	// まま確定させると、畳み込みが空文字で 1 つのグループを作る（0013 の CHECK も
+	// 弾く）。**更新と「無かった」は ID を持たない。** 更新に別の ID を書くと、
+	// 記録が指す item が入れ替わる。
+	creation := itemID == ""
+	switch {
+	case res.Present && creation && res.ItemID == "":
+		return fmt.Errorf("unconfirmed creation %d resolved as present without an item id", res.RecordID)
+	case (!res.Present || !creation) && (res.ItemID != "" || res.ItemDatabaseID != 0):
+		return fmt.Errorf("unconfirmed sync_item %d takes no item id for this resolution", res.RecordID)
+	}
+
+	resolution, confirmed := "absent", false
+	if res.Present {
+		resolution, confirmed = "present", true
+	}
+	if creation && res.Present {
+		itemID = res.ItemID
+	}
+
+	// item_database_id は MAX で書く。更新の行が持っていた値を「知らない」（0）で
+	// 上書きしないため。作成の行はもともと 0。
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE sync_items
+		    SET resolution = ?, resolved_at = ?, confirmed = ?,
+		        item_id = ?, item_database_id = MAX(item_database_id, ?)
+		  WHERE id = ?`,
+		resolution, formatTime(res.ResolvedAt), confirmed,
+		itemID, res.ItemDatabaseID, res.RecordID,
+	); err != nil {
+		return fmt.Errorf("update sync_item %d: %w", res.RecordID, err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit resolve unconfirmed: %w", err)
+	}
+	return nil
 }
 
 // listFoldedItems は畳み込みの結果を注釈ごとに束ねて返す。

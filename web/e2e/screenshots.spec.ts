@@ -1169,6 +1169,19 @@ test.describe("スクリーンショット", () => {
                 localId: "i9",
                 action: "created" as const,
                 confirmed: false,
+                // 指せる行には、見た結果を記録する口が出る（ADR 0126）。
+                recordId: 9,
+              },
+              {
+                // 応答を失った更新。相手は分かっているので URL を訊かない。
+                itemId: "PVTI_reset",
+                kind: "issue" as const,
+                title: "再設定リンクの有効期限",
+                body: "",
+                localId: "i10",
+                action: "updated" as const,
+                confirmed: false,
+                recordId: 10,
               },
             ],
           }
@@ -1186,6 +1199,9 @@ test.describe("スクリーンショット", () => {
       .waitFor();
     const detail = await openAnnotationDetail(page, "パスワード再設定");
     await detail.locator(".unconfirmed-items").waitFor();
+    // 押す前に何が起きるかの文と、URL を貼るまで「あった」を押せない理由が
+    // 並んでいるかを見る。
+    await detail.locator(".unconfirmed-resolve").first().scrollIntoViewIfNeeded();
     await shot(page, "36-unconfirmed-items");
   });
 

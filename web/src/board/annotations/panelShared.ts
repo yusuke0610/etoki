@@ -4,6 +4,7 @@ import type {
   EditedDraftIssue,
   SyncRun,
   UnavailableDraftIssue,
+  UnconfirmedResolution,
 } from "../../api/types";
 
 /**
@@ -43,6 +44,27 @@ export type RunHistoryState =
   | { status: "loading" }
   | { status: "done"; runs: SyncRun[] }
   | { status: "error"; failure: Failure };
+
+/**
+ * 届いたか分からない書き込み 1 件を、確かめた結果で解く進み具合（ADR 0126）。
+ *
+ * `done` は記録できた行。取り直した一覧からは消えるが、取り直しが失敗しても
+ * 手元から外すために残す。
+ */
+export type ResolutionState =
+  { status: "pending" } | { status: "done" } | { status: "error"; failure: Failure };
+
+/** 届いたか分からない書き込みを確かめた結果で解く口（ADR 0126）。 */
+export type ResolutionProps = {
+  /** 記録の ID（`SyncItem.recordId`）をキーにした進み具合。 */
+  states: Record<number, ResolutionState>;
+  onResolve: (
+    annotationId: string,
+    recordId: number,
+    resolution: UnconfirmedResolution,
+    itemUrl?: string,
+  ) => void;
+};
 
 /** 実行の履歴（ADR 0007）。 */
 export type RunsProps = {

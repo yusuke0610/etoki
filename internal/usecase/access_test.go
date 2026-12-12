@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/yusuke0610/etoki/internal/usecase"
@@ -68,6 +69,26 @@ func TestBoardGuard(t *testing.T) {
 			_, err := usecase.NewCreationService(boards, &fakeMappings{}, gh,
 				usecase.NewBoardLocks()).
 				Create(ctx, "board-1", "annot-1", currentContentHash(t), nil, interpretation(), nil)
+			return err
+		}},
+		// 未確定の書き込みを確かめる口（ADR 0126）。GitHub を引かない「無かった」で
+		// 通す。判定は GitHub に触る前に済む。
+		{"未確定の確かめ", func(ctx context.Context, boards *fakeBoards) error {
+			mappings := &fakeMappings{}
+			ids := seedUnconfirmed(t, mappings)
+			err := usecase.NewCreationService(boards, mappings, &fakeGitHub{}, usecase.NewBoardLocks()).
+				ResolveUnconfirmed(ctx, "board-1", "annot-1", ids["c1"],
+					usecase.UnconfirmedAnswer{Resolution: usecase.ResolutionAbsent})
+			// 書き込みはボードではなく記録に入るので、boards.writes では見えない。
+			// 弾いたなら記録に書いていないこと、通したなら書いたことをここで見る
+			// （sentinel を包まずに返し、外の判定を落とす）。
+			_, written := mappings.resolvedAt[ids["c1"]]
+			switch {
+			case err != nil && written:
+				return fmt.Errorf("弾いたのに確かめた結果を書いている（%v）", err) //nolint:errorlint // sentinel を包むと外の判定が通ってしまう
+			case err == nil && !written:
+				return errors.New("通したのに確かめた結果を書いていない")
+			}
 			return err
 		}},
 		{"作成先の変更", func(ctx context.Context, boards *fakeBoards) error {

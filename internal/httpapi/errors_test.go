@@ -39,6 +39,8 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrAnnotationNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 	"usecase.ErrJobNotFound": {
 		usecase.ErrJobNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
+	"usecase.ErrUnconfirmedItemNotFound": {
+		usecase.ErrUnconfirmedItemNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 	"port.ErrNotFound": {
 		port.ErrNotFound, http.StatusNotFound, apitypes.ErrorCodeNotFound},
 
@@ -63,6 +65,8 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrContentHashMismatch, http.StatusConflict, apitypes.ErrorCodeContentHashMismatch},
 	"usecase.ErrPreviousItemUnknown": {
 		usecase.ErrPreviousItemUnknown, http.StatusConflict, apitypes.ErrorCodePreviousItemUnknown},
+	"usecase.ErrItemAlreadyRecorded": {
+		usecase.ErrItemAlreadyRecorded, http.StatusConflict, apitypes.ErrorCodeItemAlreadyRecorded},
 	"usecase.ErrEditedOnGitHub": {
 		usecase.ErrEditedOnGitHub, http.StatusConflict, apitypes.ErrorCodeEditedOnGithub},
 	"usecase.ErrDraftUnavailable": {
@@ -96,6 +100,12 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrTargetNotSelected, http.StatusUnprocessableEntity, apitypes.ErrorCodeTargetNotSelected},
 	"usecase.ErrProjectFieldMissing": {
 		usecase.ErrProjectFieldMissing, http.StatusUnprocessableEntity, apitypes.ErrorCodeProjectFieldMissing},
+	"usecase.ErrItemNotInProject": {
+		usecase.ErrItemNotInProject, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemNotInProject},
+	"usecase.ErrItemLookupTruncated": {
+		usecase.ErrItemLookupTruncated, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemLookupTruncated},
+	"usecase.ErrItemNotDraftIssue": {
+		usecase.ErrItemNotDraftIssue, http.StatusUnprocessableEntity, apitypes.ErrorCodeItemNotDraftIssue},
 
 	"usecase.ErrLLMUnavailable": {
 		usecase.ErrLLMUnavailable, http.StatusBadGateway, apitypes.ErrorCodeLlmUnavailable},
@@ -115,6 +125,8 @@ var wantMappings = map[string]wantMapping{
 		usecase.ErrInterpretationFailed, http.StatusBadGateway, apitypes.ErrorCodeInterpretationFailed},
 	"usecase.ErrCreationIncomplete": {
 		usecase.ErrCreationIncomplete, http.StatusBadGateway, apitypes.ErrorCodeCreationIncomplete},
+	"usecase.ErrItemLookupFailed": {
+		usecase.ErrItemLookupFailed, http.StatusBadGateway, apitypes.ErrorCodeGithubUnavailable},
 	"usecase.ErrDraftUnreadable": {
 		usecase.ErrDraftUnreadable, http.StatusBadGateway, apitypes.ErrorCodeGithubUnavailable},
 }

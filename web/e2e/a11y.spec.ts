@@ -587,6 +587,45 @@ test.describe("押せない理由が本文として読める", () => {
     );
   });
 
+  // 届いたか分からない作成を「あった」と記録するには、見つけた item の URL が
+  // 要る（ADR 0126）。**貼るまで押せない理由を出し、貼ったら消す。**
+  test("あった：URL を貼っていないとき", async ({ page }) => {
+    const mock = baseMock();
+    mock.annotations[BOARD_ID] = annotations().map((a) =>
+      a.id === ANNOTATION_IDS.created
+        ? {
+            ...a,
+            unconfirmedItems: [
+              {
+                itemId: "",
+                kind: "issue" as const,
+                title: "確認できていないほう",
+                body: "",
+                localId: "i9",
+                action: "created" as const,
+                confirmed: false,
+                recordId: 9,
+              },
+            ],
+          }
+        : a,
+    );
+    await openBoardWithMock(page, mock);
+
+    const detail = await openAnnotationDetail(page, "パスワード再設定");
+    const present = detail.getByRole("button", {
+      name: "あった （確認できていないほう）",
+    });
+    const reason = "URL を貼るまで「あった」は押せません。";
+    await expectBlockedReason(present, reason);
+
+    await detail
+      .getByLabel("見つけた draft issue の URL（確認できていないほう）")
+      .fill("https://github.com/users/acme/projects/1?itemId=42");
+    await expect(present).toBeEnabled();
+    await expect(detail.getByText(reason)).toBeHidden();
+  });
+
   test("理由の要素が消えたら落ちる", async ({ page }) => {
     await openBoardWithMock(page, baseMock());
     await drawRectangle(page);
@@ -868,6 +907,8 @@ for (const colorScheme of ["light", "dark"] as const) {
                   localId: "i9",
                   action: "created" as const,
                   confirmed: false,
+                  // 見た結果を記録する口（ADR 0126）も描かれた状態で掛ける。
+                  recordId: 9,
                 },
               ],
             }

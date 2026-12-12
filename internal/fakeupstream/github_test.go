@@ -130,6 +130,18 @@ func TestGitHubAdapterRoundTrip(t *testing.T) {
 		t.Errorf("UpdateDraftIssue() = %+v, want %+v", updated, issue)
 	}
 
+	// 数値の識別子から item を引き直せる（ADR 0126）。作った 2 件のうち後のほうを
+	// 引き、先頭の 1 件を返すだけの偽物では通らないようにする。
+	found, err := c.FindProjectItem(ctx, fakeupstream.ProjectID, issue.DatabaseID)
+	if err != nil {
+		t.Fatalf("FindProjectItem() = %v", err)
+	}
+	if found.Item == nil || *found.Item != (port.ProjectItem{
+		ItemID: issueID, DatabaseID: issue.DatabaseID, DraftIssue: true,
+	}) || found.Truncated {
+		t.Fatalf("FindProjectItem() = %+v / %+v, want %s", found, found.Item, issueID)
+	}
+
 	want := []fakeupstream.Item{
 		{ID: epicID, Title: "epic", Body: "e", Kind: "epic"},
 		{ID: issueID, Title: "issue v2", Body: "i2", Kind: "issue", Parent: "epic", Updates: 1},
@@ -192,6 +204,9 @@ func TestGitHub_RejectsUnknownProject(t *testing.T) {
 
 	if _, err := c.ListProjectFields(ctx, "PVT_missing"); err == nil {
 		t.Error("ListProjectFields(存在しない project) = nil, want error")
+	}
+	if _, err := c.FindProjectItem(ctx, "PVT_missing", 1001); err == nil {
+		t.Error("FindProjectItem(存在しない project) = nil, want error")
 	}
 
 	// フィールドの更新は item が実在していても、Project が違えば通さない。

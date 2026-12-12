@@ -65,6 +65,10 @@ const (
 	ErrorCodeInternal                    ErrorCode = "internal"
 	ErrorCodeInterpretationFailed        ErrorCode = "interpretation_failed"
 	ErrorCodeInvalidInput                ErrorCode = "invalid_input"
+	ErrorCodeItemAlreadyRecorded         ErrorCode = "item_already_recorded"
+	ErrorCodeItemLookupTruncated         ErrorCode = "item_lookup_truncated"
+	ErrorCodeItemNotDraftIssue           ErrorCode = "item_not_draft_issue"
+	ErrorCodeItemNotInProject            ErrorCode = "item_not_in_project"
 	ErrorCodeLlmNotConfigured            ErrorCode = "llm_not_configured"
 	ErrorCodeLlmOverloaded               ErrorCode = "llm_overloaded"
 	ErrorCodeLlmRefused                  ErrorCode = "llm_refused"
@@ -117,6 +121,14 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeInterpretationFailed:
 		return true
 	case ErrorCodeInvalidInput:
+		return true
+	case ErrorCodeItemAlreadyRecorded:
+		return true
+	case ErrorCodeItemLookupTruncated:
+		return true
+	case ErrorCodeItemNotDraftIssue:
+		return true
+	case ErrorCodeItemNotInProject:
 		return true
 	case ErrorCodeLlmNotConfigured:
 		return true
@@ -355,6 +367,24 @@ func (e UnavailableReason) Valid() bool {
 	case UnavailableReasonConverted:
 		return true
 	case UnavailableReasonDeleted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UnconfirmedResolution.
+const (
+	UnconfirmedResolutionAbsent  UnconfirmedResolution = "absent"
+	UnconfirmedResolutionPresent UnconfirmedResolution = "present"
+)
+
+// Valid indicates whether the value is a known member of the UnconfirmedResolution enum.
+func (e UnconfirmedResolution) Valid() bool {
+	switch e {
+	case UnconfirmedResolutionAbsent:
+		return true
+	case UnconfirmedResolutionPresent:
 		return true
 	default:
 		return false
@@ -1546,7 +1576,15 @@ type SyncItem struct {
 
 	// ParentLocalID epic に属する issue のとき、その epic の localId
 	ParentLocalID string `json:"parentLocalId,omitempty"`
-	Title         string `json:"title"`
+
+	// RecordID etoki の記録の中でこの 1 件を指す ID。**省略と 0 は「指せない」。**
+	//
+	// 届いたか分からない書き込み（`confirmed` が false）を、開発者が
+	// 確かめた結果で解く口（`resolveUnconfirmedItem`）がこれで指す
+	// （ADR 0126）。作成の行は item ID を持たないので、ほかに指す手掛かりが
+	// 無い
+	RecordID int64  `json:"recordId,omitempty"`
+	Title    string `json:"title"`
 }
 
 // SyncRun 1 つの注釈に対する 1 回ぶんの実行の記録（ADR 0007）。
@@ -1594,6 +1632,28 @@ type UnavailableDraftIssue struct {
 // UnavailableReason `converted` は GitHub で issue に変換された（item は同じ ID で在る）。
 // `deleted` は GitHub で消された
 type UnavailableReason string
+
+// UnconfirmedResolution 開発者が GitHub を見て確かめた結果（ADR 0126）。作成なら draft issue が
+// 在ったか、更新なら書き換えが届いていたか。
+//
+// **真偽値にしない。** 送り忘れが「無かった」に化けると、在る draft issue の
+// 記録が畳み込みから外れたまま戻せない。
+type UnconfirmedResolution string
+
+// UnconfirmedResolutionRequest 開発者が GitHub を見て確かめた結果（ADR 0126）
+type UnconfirmedResolutionRequest struct {
+	// ItemURL 在った作成（`present`）のときだけ送る。GitHub で item を開いたときの
+	// URL で、`itemId` に item の数値の識別子が載っているもの。**更新と、
+	// 無かったときに送ると 400。**
+	ItemURL string `json:"itemUrl,omitempty"`
+
+	// Resolution 開発者が GitHub を見て確かめた結果（ADR 0126）。作成なら draft issue が
+	// 在ったか、更新なら書き換えが届いていたか。
+	//
+	// **真偽値にしない。** 送り忘れが「無かった」に化けると、在る draft issue の
+	// 記録が畳み込みから外れたまま戻せない。
+	Resolution UnconfirmedResolution `json:"resolution"`
+}
 
 // AnnotationID defines model for AnnotationId.
 type AnnotationID = string
@@ -1677,6 +1737,9 @@ type InterpretAnnotationJSONRequestBody = InterpretRequest
 
 // CreateItemsJSONRequestBody defines body for CreateItems for application/json ContentType.
 type CreateItemsJSONRequestBody = Interpretation
+
+// ResolveUnconfirmedItemJSONRequestBody defines body for ResolveUnconfirmedItem for application/json ContentType.
+type ResolveUnconfirmedItemJSONRequestBody = UnconfirmedResolutionRequest
 
 // SetBoardPremiseJSONRequestBody defines body for SetBoardPremise for application/json ContentType.
 type SetBoardPremiseJSONRequestBody = SetPremiseRequest

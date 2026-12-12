@@ -783,6 +783,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/boards/{id}/annotations/{annotationId}/unconfirmed/{recordId}/resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ボードの ID */
+                id: components["parameters"]["BoardId"];
+                /** @description 注釈にした frame の要素 ID */
+                annotationId: components["parameters"]["AnnotationId"];
+                /** @description 確かめる書き込みの `SyncItem.recordId` */
+                recordId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 届いたか分からない書き込みを、GitHub を見て確かめた結果で解く
+         * @description `unconfirmedItems` に出ている 1 件に、開発者が GitHub を見て確かめた
+         *     結果を書き足す（ADR 0126）。**確かめるのは開発者で、etoki は GitHub の
+         *     状態を推し量らない**（中核思想 3）。
+         *
+         *     - 在った（`present`）: 記録を確定に変え、「GitHub にある」に入る。
+         *       作成なら `itemUrl` に GitHub で開いた item の URL を貼る。etoki は
+         *       `itemId` で作成先の Project を引き、draft issue であることと、この
+         *       ボードの記録がまだ指していないことを確かめてから結ぶ。更新は相手が
+         *       分かっているので `itemUrl` を送らない。
+         *     - 無かった（`absent`）: 結果だけを書き、`unconfirmedItems` から
+         *       外れる。`itemUrl` は送らない。
+         *
+         *     **記録は消さない。** 実行の履歴には残る。**GitHub には何も書かない**
+         *     （item を引くのは読むだけ）。取り消しの口は無い。
+         */
+        post: operations["resolveUnconfirmedItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -878,7 +918,7 @@ export interface components {
          *     別の code で返る。
          * @enum {string}
          */
-        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "edited_on_github" | "draft_unavailable" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
+        ErrorCode: "invalid_input" | "request_too_large" | "login_required" | "forbidden_project" | "cross_site_rejected" | "not_found" | "scene_conflict" | "scene_too_large" | "premise_conflict" | "premise_too_large" | "target_locked" | "target_mismatch" | "content_hash_mismatch" | "previous_item_unknown" | "item_already_recorded" | "edited_on_github" | "draft_unavailable" | "creation_conflict" | "target_not_selected" | "project_field_missing" | "item_not_in_project" | "item_lookup_truncated" | "item_not_draft_issue" | "llm_unavailable" | "llm_truncated" | "llm_refused" | "llm_overloaded" | "llm_timed_out" | "interpretation_failed" | "rate_limited" | "concurrency_limited" | "creation_incomplete" | "github_unavailable" | "internal" | "llm_not_configured" | "github_not_configured" | "auth_not_configured" | "mcp_connections_not_configured";
         /** @description 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。 */
         ErrorResponse: {
             code: components["schemas"]["ErrorCode"];
@@ -1434,12 +1474,41 @@ export interface components {
          */
         SyncAction: "created" | "updated";
         /**
+         * @description 開発者が GitHub を見て確かめた結果（ADR 0126）。作成なら draft issue が
+         *     在ったか、更新なら書き換えが届いていたか。
+         *
+         *     **真偽値にしない。** 送り忘れが「無かった」に化けると、在る draft issue の
+         *     記録が畳み込みから外れたまま戻せない。
+         * @enum {string}
+         */
+        UnconfirmedResolution: "present" | "absent";
+        /** @description 開発者が GitHub を見て確かめた結果（ADR 0126） */
+        UnconfirmedResolutionRequest: {
+            resolution: components["schemas"]["UnconfirmedResolution"];
+            /**
+             * @description 在った作成（`present`）のときだけ送る。GitHub で item を開いたときの
+             *     URL で、`itemId` に item の数値の識別子が載っているもの。**更新と、
+             *     無かったときに送ると 400。**
+             */
+            itemUrl?: string;
+        };
+        /**
          * @description 1 回の実行がその draft issue に対して行った書き込み 1 件。
          *
          *     **「作成済みの 1 件」ではない。** `confirmed` が false なら、GitHub に
          *     届いたかどうかを etoki は知らない（ADR 0056）。
          */
         SyncItem: {
+            /**
+             * Format: int64
+             * @description etoki の記録の中でこの 1 件を指す ID。**省略と 0 は「指せない」。**
+             *
+             *     届いたか分からない書き込み（`confirmed` が false）を、開発者が
+             *     確かめた結果で解く口（`resolveUnconfirmedItem`）がこれで指す
+             *     （ADR 0126）。作成の行は item ID を持たないので、ほかに指す手掛かりが
+             *     無い
+             */
+            recordId?: number;
             /**
              * @description GitHub Projects v2 の item ID。
              *
@@ -3132,6 +3201,97 @@ export interface operations {
              *     書き換える draft issue のいまの内容を読めなかった
              *     （`github_unavailable`、ADR 0125）。後者は何も書いていない
              */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description GitHub が設定されていない */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resolveUnconfirmedItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ボードの ID */
+                id: components["parameters"]["BoardId"];
+                /** @description 注釈にした frame の要素 ID */
+                annotationId: components["parameters"]["AnnotationId"];
+                /** @description 確かめる書き込みの `SyncItem.recordId` */
+                recordId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnconfirmedResolutionRequest"];
+            };
+        };
+        responses: {
+            /** @description 確かめた結果を書いた */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description ボードが無いか、その注釈に確かめる書き込みが無い（確かめ済み、
+             *     あとの書き込みで解けた、別の注釈のもの）
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /**
+             * @description 指した item を、このボードの記録がすでに指している
+             *     （`item_already_recorded`）
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            /**
+             * @description 指した item を結べない。作成先の Project に無い
+             *     （`item_not_in_project`）、上限まで探して見つからなかった
+             *     （`item_lookup_truncated`）、draft issue ではない
+             *     （`item_not_draft_issue`）、ボードに作成先が無い
+             *     （`target_not_selected`）
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description GitHub に item を問い合わせられなかった */
             502: {
                 headers: {
                     [name: string]: unknown;
