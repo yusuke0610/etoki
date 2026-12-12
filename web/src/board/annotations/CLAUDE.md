@@ -56,9 +56,16 @@
   薄く残す。送った項目も取り除かない。
 - **足した項目の `localId` と番号は使い回さない**（`Draft.addedCount` と `Draft.lastOrdinal`）。取り除いた
   epic を指したままの子が、同じ ID の新しい項目にぶら下がる。
-- **親の候補に選択の外れた epic も出し、選んでも選び直さない**（ADR 0052）。親なしで
-  作られることは `orphanedLocalIds` の文が言う。送る親を決めるのは
-  `effectiveParentOf` 1 つで、付け替えのために別の規則を持たない。
+- **親の候補に選択の外れた epic も出し、選んでも選び直さない**（ADR 0052）。作って
+  いない epic なら親なしで作られることを `orphanedLocalIds` の文が言う。送る親を決めるのは
+  `sentParentOf` 1 つで、付け替えのために別の規則を持たない。
+- **親の候補には「GitHub にある」epic も並べ、書き換えずに `parentItemId` で送る**
+  （ADR 0134）。この下書きから作った epic は下書きの epic として出ているので重ねない
+  （`githubParentCandidates`）。**選んでいる下書きの epic がその item を書き換える
+  なら `parentLocalId` で送る。** サーバーは itemId で指すのを 400 で弾く。選んだ子は
+  「epic に属さない issue」ではなく、その epic のまとまりに並べる（`draftGroups`）。
+  欄の値は下書きの epic と GitHub の epic を取り違えないよう印を付けて持つ
+  （`DraftEditor` の `parentValue`）。
 - **親や種別を変えると、項目は別の epic の下へ移って描き直される。** 焦点は同じ
   項目の欄へ戻す（`DraftEditor` の `focusOn`）。戻さないと、キーボードで選び直した
   直後に焦点が文書の先頭へ飛ぶ。項目を動かす操作を足したら、ここにも足す。
@@ -116,8 +123,9 @@
   （`markCreated`）。**作ったものは下書きではなく解釈の側に持つ**
   （`InterpretationRun.created`）。下書きは解釈を選び直すと作り直されるので、
   下書きだけに持つと戻ってきたときに全部選ばれた状態に戻る。**作った epic を
-  勝手に選び直さない。** 外れた epic の子は親なしと出るので、つなぐかどうかは
-  開発者が選ぶ。
+  勝手に選び直さない。** 外れた epic の子は、epic を書き換えずに作った epic の子
+  として送り、押す前にそう言う（`createdParentOf`、ADR 0134）。epic を書き換えて
+  つなぐかどうかは開発者が選ぶ。
   - **作成の前提（`baseRunId`）は解釈の結果から受け取り、作ったらその応答の
     `runId` に進める**（`markCreated`、ADR 0122）。保存が応答の版を次の基準に
     するのと同じ。進めないと、同じ下書きから続けて押した作成が自分の作った run と

@@ -766,6 +766,141 @@ describe("AnnotationDetail", () => {
     });
   });
 
+  // 作れた epic の選択を外したまま子を送る（ADR 0134）。epic は書き換えないので、
+  // 子の案内に出す名前は作ったときに書いた名前で、手直し中の下書きの名前ではない。
+  it("作成済みの epic の名前を手直ししても、子の案内は作ったときの名前を出す", () => {
+    const base = props();
+    const result: InterpretationResult = {
+      summary: "ログインまわり",
+      contentHash: "h",
+      items: [
+        { localId: "e1", kind: "epic", title: "ログイン基盤", body: "" },
+        { localId: "i1", kind: "issue", title: "SSO", body: "", parentLocalId: "e1" },
+      ],
+      context: { premise: "", otherItems: [], omittedOtherItems: 0 },
+    };
+    const epic: SyncItem = {
+      itemId: "PVTI_e1",
+      kind: "epic",
+      title: "ログイン基盤",
+      body: "",
+      localId: "e1",
+      action: "created",
+      confirmed: true,
+    };
+    render(
+      <AnnotationDetail
+        {...base}
+        interpretation={{
+          ...base.interpretation,
+          states: {
+            "frame-1": {
+              running: false,
+              runs: [
+                {
+                  id: 1,
+                  at: "2026-01-01T00:00:00Z",
+                  granularity: "",
+                  result,
+                  basis: { input: "input-frame-1" },
+                  created: [
+                    { runId: 1, createdAt: "2026-01-02T00:00:00Z", items: [epic] },
+                  ],
+                },
+              ],
+              selectedId: 1,
+            },
+          },
+        }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("1 件目のタイトル"), {
+      target: { value: "認証基盤" },
+    });
+
+    expect(
+      screen.getByText(
+        "作成済みの epic「ログイン基盤」の子として作られます。epic は書き換えません。",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/作成済みの epic「認証基盤」/)).toBeNull();
+  });
+
+  // 作れた epic の更新が届いたか分からないなら、GitHub の名前は言い切れない。
+  // 手直し中の下書きの名前も、前の控えの名前も出さない。
+  it("作成済みの epic の更新が届いたか分からなければ、子の案内に名前を出さない", () => {
+    const base = props();
+    const result: InterpretationResult = {
+      summary: "ログインまわり",
+      contentHash: "h",
+      items: [
+        {
+          localId: "e1",
+          kind: "epic",
+          title: "ログイン基盤の作り直し",
+          body: "",
+          previousItemId: "PVTI_e1",
+        },
+        { localId: "i1", kind: "issue", title: "SSO", body: "", parentLocalId: "e1" },
+      ],
+      context: { premise: "", otherItems: [], omittedOtherItems: 0 },
+    };
+    const before: SyncItem = {
+      itemId: "PVTI_e1",
+      kind: "epic",
+      title: "ログイン基盤",
+      body: "",
+      localId: "e1",
+      action: "created",
+      confirmed: true,
+    };
+    const lost: SyncItem = {
+      ...before,
+      title: "ログイン基盤の作り直し",
+      action: "updated",
+      confirmed: false,
+    };
+    const annotation = base.annotations[0];
+    if (!annotation) throw new Error("注釈が無い");
+    render(
+      <AnnotationDetail
+        {...base}
+        annotations={[{ ...annotation, state: "created", items: [before] }]}
+        interpretation={{
+          ...base.interpretation,
+          states: {
+            "frame-1": {
+              running: false,
+              runs: [
+                {
+                  id: 1,
+                  at: "2026-01-01T00:00:00Z",
+                  granularity: "",
+                  result,
+                  basis: { input: "input-frame-1" },
+                  created: [
+                    { runId: 2, createdAt: "2026-01-02T00:00:00Z", items: [lost] },
+                  ],
+                },
+              ],
+              selectedId: 1,
+            },
+          },
+        }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("1 件目のタイトル"), {
+      target: { value: "認証基盤" },
+    });
+
+    expect(
+      screen.getByText("作成済みの epic の子として作られます。epic は書き換えません。"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/作成済みの epic「/)).toBeNull();
+  });
+
   // 未確定の書き込みを記録すると、押したボタンが押せなくなり、記録できたら行ごと
   // 消える。どちらでも焦点が行き場を失うので、面へ戻す（ADR 0126）。
   describe("未確定の書き込みを記録したあとの焦点", () => {
@@ -1771,7 +1906,7 @@ describe("AnnotationDetail", () => {
       const detailProps = withDraft();
       render(<AnnotationDetail {...detailProps} />);
       const parent = screen.getByLabelText("2 件目の親の epic");
-      expect(parent).toHaveValue("e1");
+      expect(parent).toHaveValue("draft:e1");
       // 候補は「なし」と epic すべて。
       expect(
         within(parent)
@@ -1781,7 +1916,7 @@ describe("AnnotationDetail", () => {
       // epic には親の欄を出さない。
       expect(screen.queryByLabelText("1 件目の親の epic")).toBeNull();
 
-      fireEvent.change(parent, { target: { value: "e2" } });
+      fireEvent.change(parent, { target: { value: "draft:e2" } });
       fireEvent.click(screen.getByRole("button", { name: "GitHub に作成する" }));
       expect(
         sentItems(detailProps.creation.onCreate).find((it) => it.localId === "i1"),
@@ -1805,14 +1940,63 @@ describe("AnnotationDetail", () => {
       expect(screen.getByLabelText("3 件目を作成する")).not.toBeChecked();
 
       fireEvent.change(screen.getByLabelText("2 件目の親の epic"), {
-        target: { value: "e2" },
+        target: { value: "draft:e2" },
       });
 
-      expect(screen.getByLabelText("2 件目の親の epic")).toHaveValue("e2");
+      expect(screen.getByLabelText("2 件目の親の epic")).toHaveValue("draft:e2");
       expect(screen.getByLabelText("3 件目を作成する")).not.toBeChecked();
       expect(
         screen.getByText("epic に属さない issue として作られます。"),
       ).toBeInTheDocument();
+    });
+
+    // GitHub にある epic も親に選べ、書き換えずに itemId で送る（ADR 0134）。
+    // 選んだ子は「epic に属さない issue」ではなく、その epic のまとまりに並ぶ。
+    it("GitHub にある epic を親に選ぶと、itemId で送り、その epic の下に並べる", () => {
+      const base = withDraft();
+      const detailProps = {
+        ...base,
+        annotations: base.annotations.map((a) => ({
+          ...a,
+          state: "created" as const,
+          items: [
+            {
+              itemId: "PVTI_g",
+              kind: "epic" as const,
+              title: "既存の基盤",
+              body: "",
+              localId: "e0",
+              action: "created" as const,
+              confirmed: true,
+            },
+          ],
+        })),
+      };
+      render(<AnnotationDetail {...detailProps} />);
+      const parent = screen.getByLabelText("2 件目の親の epic");
+      expect(
+        within(parent)
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toEqual([
+        "なし",
+        "ログイン基盤（1 件目）",
+        "決済（3 件目）",
+        "既存の基盤（GitHub にある）",
+      ]);
+
+      fireEvent.change(parent, { target: { value: "github:PVTI_g" } });
+      expect(screen.getByLabelText("2 件目の親の epic")).toHaveValue("github:PVTI_g");
+      expect(
+        screen.getByText("GitHub にある epic「既存の基盤」（書き換えません）"),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "GitHub に作成する" }));
+      const sent = sentItems(detailProps.creation.onCreate).find(
+        (it) => it.localId === "i1",
+      );
+      expect(sent).toMatchObject({ parentItemId: "PVTI_g" });
+      expect(sent).not.toHaveProperty("parentLocalId");
     });
 
     it("epic が 1 件も無ければ親の欄を出さない", () => {

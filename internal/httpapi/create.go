@@ -154,6 +154,13 @@ func toInterpretation(req apitypes.Interpretation) domain.Interpretation {
 			parent := it.ParentLocalID
 			item.ParentLocalID = &parent
 		}
+		// 省略は「GitHub にある epic を親にしない」。**空文字は省略に畳まない。**
+		// ドメインの検証で 400 にする。ユースケース層がその注釈の epic かを
+		// 確かめる（ADR 0134）。
+		if it.ParentItemID != nil {
+			parent := *it.ParentItemID
+			item.ParentItemID = &parent
+		}
 		// 空文字は「新規」。ユースケース層がその注釈のものかを確かめる。
 		if it.PreviousItemID != "" {
 			previous := it.PreviousItemID
