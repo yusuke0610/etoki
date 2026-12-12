@@ -101,7 +101,7 @@ const settle = () =>
       }),
   );
 
-function setup(initial: { signedIn?: boolean; consenting?: boolean } = {}) {
+function setup(initial: { signedIn?: boolean } = {}) {
   const showFailure = vi.fn();
   const reload = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   const remove = vi.fn<(id: string) => void>();
@@ -115,10 +115,9 @@ function setup(initial: { signedIn?: boolean; consenting?: boolean } = {}) {
   const replaceSession = vi.fn<(session: SessionStatus) => void>();
 
   const hook = renderHook(
-    ({ signedIn, consenting }: { signedIn: boolean; consenting: boolean }) =>
+    ({ signedIn }: { signedIn: boolean }) =>
       useBoardNavigation({
         signedIn,
-        consenting,
         showFailure,
         boardList: { reload, remove, clear },
         newBoard: { start, leave, create, createWithoutTarget },
@@ -127,7 +126,6 @@ function setup(initial: { signedIn?: boolean; consenting?: boolean } = {}) {
     {
       initialProps: {
         signedIn: initial.signedIn ?? true,
-        consenting: initial.consenting ?? false,
       },
     },
   );
@@ -474,16 +472,6 @@ describe("useBoardNavigation", () => {
       },
     );
 
-    it("同意の画面では開かず、URL も書き換えない", async () => {
-      window.history.replaceState(null, "", "/?authorize=abc&board=b1");
-
-      setup({ consenting: true });
-      await settle();
-
-      expect(boardsApi.get).not.toHaveBeenCalled();
-      expect(url()).toBe("/?authorize=abc&board=b1");
-    });
-
     it("ログインが済んでから 1 度だけ開く", async () => {
       window.history.replaceState(null, "", "/?board=b1");
       vi.mocked(boardsApi.get).mockResolvedValue(board("b1"));
@@ -492,11 +480,11 @@ describe("useBoardNavigation", () => {
       await settle();
       expect(boardsApi.get).not.toHaveBeenCalled();
 
-      hook.rerender({ signedIn: true, consenting: false });
+      hook.rerender({ signedIn: true });
       await waitFor(() => expect(hook.result.current.current?.id).toBe("b1"));
       // 読み直しで引き戻されないよう、2 度目は読まない。
-      hook.rerender({ signedIn: false, consenting: false });
-      hook.rerender({ signedIn: true, consenting: false });
+      hook.rerender({ signedIn: false });
+      hook.rerender({ signedIn: true });
       await settle();
 
       expect(boardsApi.get).toHaveBeenCalledTimes(1);

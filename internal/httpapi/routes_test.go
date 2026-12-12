@@ -18,8 +18,8 @@ func (r route) String() string { return r.method + " " + r.path }
 
 // outsideContract は契約に載せない口のメソッドと、載せない理由。
 //
-// **メソッドまで書く。** パスだけで外すと、同じパスに別の用途の口（たとえば
-// `POST /oauth/authorize`）を足したとき、それも黙って照合から外れる。
+// **メソッドまで書く。** パスだけで外すと、同じパスに別の用途の口を足したとき、
+// それも黙って照合から外れる。
 type outsideContract struct {
 	methods []string
 	reason  string
@@ -39,13 +39,6 @@ var anyMethods = []string{
 // 足すときは理由を書く。理由が書けない口は、契約に載せる側の口。
 var routesOutsideContract = map[string]outsideContract{
 	mcpPath: {anyMethods, "MCP の入口（ADR 0071）。SDK が JSON-RPC で返し、画面の契約ではない"},
-	wellKnownResourcePath: {[]string{http.MethodGet}, "RFC 9728 の形で返す" +
-		"（internal/httpapi/CLAUDE.md の「OAuth の口は RFC の形で返す」）"},
-	wellKnownResourcePath + mcpPath: {[]string{http.MethodGet}, "同上（`/mcp` に向けた resource metadata）"},
-	wellKnownAuthorization:          {[]string{http.MethodGet}, "RFC 8414 の形で返す（同上）"},
-	oauthAuthorizePath:              {[]string{http.MethodGet}, "RFC 6749 の形で返す（同上）。同意の画面へ転送するだけ"},
-	oauthTokenPath:                  {[]string{http.MethodPost}, "RFC 6749 の形で返す（同上）"},
-	oauthRegisterPath:               {[]string{http.MethodPost}, "RFC 7591 の形で返す（同上）"},
 }
 
 // ルーターの口と契約のパス・メソッドが一致していること（#273 の H1、#354）。

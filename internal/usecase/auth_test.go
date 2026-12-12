@@ -83,37 +83,6 @@ func (f *fakeSessions) FindUser(_ context.Context, id string) (*port.User, error
 	return &u, nil
 }
 
-func (f *fakeSessions) FindUserByLogin(
-	_ context.Context, provider, login string,
-) (*port.User, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	for _, u := range f.users {
-		// 実装と同じく大文字小文字を区別せず、外した login（空文字）では引かない。
-		if u.Provider == provider && login != "" && strings.EqualFold(u.Login, login) {
-			return &u, nil
-		}
-	}
-	return nil, nil
-}
-
-// FindUsers は見つかった ID だけを返す。欠けを誤りにしない実装と同じ形にする。
-func (f *fakeSessions) FindUsers(_ context.Context, ids []string) ([]port.User, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	var out []port.User
-	for _, id := range ids {
-		for _, u := range f.users {
-			if u.ID == id {
-				out = append(out, u)
-			}
-		}
-	}
-	return out, nil
-}
-
 func (f *fakeSessions) CreateSession(_ context.Context, s port.Session) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -167,7 +136,7 @@ const allowedSubject = "42"
 
 func newAuthService(t *testing.T, p *fakeProvider, s *fakeSessions) *usecase.AuthService {
 	t.Helper()
-	return usecase.NewAuthService(p, s, []string{allowedSubject},
+	return usecase.NewAuthService(p, s, allowedSubject,
 		usecase.WithAuthClock(func() time.Time { return authNow }))
 }
 
@@ -221,10 +190,9 @@ func TestStartAndComplete(t *testing.T) {
 
 // ログインの開始には回数の上限がある（issue #147）。
 //
-// **ログインしていなくても書き込みが起きる口の 1 つ**（もう 1 つは MCP の
-// クライアントの登録、ADR 0076）。1 回ごとに state が
-// 1 つ保存され、掃除は期限切れしか消さないので、上限が無いと窓のあいだ叩かれた
-// 回数だけ表が育つ。
+// **ログインしていなくても書き込みが起きる口。** 1 回ごとに state が 1 つ保存
+// され、掃除は期限切れしか消さないので、上限が無いと窓のあいだ叩かれた回数だけ
+// 表が育つ。
 //
 // **断ったぶんを保存していないことまで見る。** 上限を state の保存より後ろで
 // 見る実装は、エラーの検査だけでは素通りする。守ろうとしている当のものが
@@ -234,7 +202,7 @@ func TestStart_LimitsLoginStarts(t *testing.T) {
 
 	sessions := newFakeSessions()
 	now := authNow
-	svc := usecase.NewAuthService(defaultProvider(), sessions, []string{allowedSubject},
+	svc := usecase.NewAuthService(defaultProvider(), sessions, allowedSubject,
 		usecase.WithAuthClock(func() time.Time { return now }))
 
 	for i := range usecase.MaxLoginStarts {
@@ -420,13 +388,13 @@ func TestComplete_RejectsEveryoneWithoutAllowedSubject(t *testing.T) {
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
-		allowed []string
+		allowed string
 		subject string
 	}{
-		"一覧が空": {allowed: nil, subject: allowedSubject},
+		"通す相手が空": {allowed: "", subject: allowedSubject},
 		// 空の ID は「通す相手」ではない。認証基盤が空の Subject を返したときに、
-		// 空を書いた一覧と一致して通らないようにする。
-		"空の ID": {allowed: []string{""}, subject: ""},
+		// 空の設定と一致して通らないようにする。
+		"空の ID": {allowed: "", subject: ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -465,7 +433,7 @@ func TestResolve_IgnoresSessionOfUserNoLongerAllowed(t *testing.T) {
 		t.Fatalf("変える前の Resolve() = (%+v, %v), want 利用者", user, err)
 	}
 
-	after := usecase.NewAuthService(provider, sessions, []string{"99"},
+	after := usecase.NewAuthService(provider, sessions, "99",
 		usecase.WithAuthClock(func() time.Time { return authNow }))
 	user, err := after.Resolve(t.Context(), result.Token)
 	if err != nil || user != nil {
@@ -473,33 +441,24 @@ func TestResolve_IgnoresSessionOfUserNoLongerAllowed(t *testing.T) {
 	}
 }
 
-// MCP のトークンの持ち主もセッションと同じ相手で照らす（ADR 0076）。
-func TestFindAllowedUser(t *testing.T) {
+// セッションはあるのに利用者が消えていたら、未ログインとして扱う。
+func TestResolve_IgnoresSessionOfMissingUser(t *testing.T) {
 	t.Parallel()
 
-	sessions := newFakeSessions()
-	allowed, err := sessions.UpsertUser(t.Context(), port.User{
-		Provider: "fake", Subject: allowedSubject, Login: "octocat",
-	})
-	if err != nil {
-		t.Fatalf("UpsertUser: %v", err)
-	}
-	other, err := sessions.UpsertUser(t.Context(), port.User{
-		Provider: "fake", Subject: "99", Login: "hubot",
-	})
-	if err != nil {
-		t.Fatalf("UpsertUser: %v", err)
-	}
-	svc := newAuthService(t, defaultProvider(), sessions)
+	provider, sessions := defaultProvider(), newFakeSessions()
+	svc := newAuthService(t, provider, sessions)
 
-	got, err := svc.FindAllowedUser(t.Context(), allowed.ID)
-	if err != nil || got == nil || got.ID != allowed.ID {
-		t.Errorf("通す相手 = (%+v, %v), want %s", got, err, allowed.ID)
+	result, err := svc.Complete(t.Context(), "code-1", startedState(t, svc, sessions), "")
+	if err != nil {
+		t.Fatalf("Complete() = %v", err)
 	}
-	for name, id := range map[string]string{"通さない相手": other.ID, "居ない利用者": "user-missing"} {
-		if got, err := svc.FindAllowedUser(t.Context(), id); err != nil || got != nil {
-			t.Errorf("%s = (%+v, %v), want (nil, nil)", name, got, err)
-		}
+	sessions.mu.Lock()
+	delete(sessions.users, result.User.ID)
+	sessions.mu.Unlock()
+
+	user, err := svc.Resolve(t.Context(), result.Token)
+	if err != nil || user != nil {
+		t.Fatalf("Resolve() = (%+v, %v), want (nil, nil)", user, err)
 	}
 }
 

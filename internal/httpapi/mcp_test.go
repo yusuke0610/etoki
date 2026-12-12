@@ -300,15 +300,22 @@ func TestMCP_MissingArguments_AreRejected(t *testing.T) {
 	}
 }
 
-// 認証ありの構成で認可サーバー（ADR 0076）を組み立てていなければ開かない
-// （ADR 0071）。利用者を決められないまま開くと、ログインせずに全ボードが読める。
+// 認証ありの構成では開かない（ADR 0071 / 0135）。利用者を決められないまま
+// 開くと、ログインせずに全ボードが読める。**画面の cookie でも開かない。**
+// MCP のクライアントは cookie を持たないので、cookie で通す形は使い手のいない
+// 入口を 1 つ増やすだけになる。
 func TestMCP_UnavailableWhenAuthIsConfigured(t *testing.T) {
 	t.Parallel()
 
 	r, _ := newAuthRouter(t, &stubProvider{})
+	cookie := signIn(t, r)
 
 	rec := request(t, r, http.MethodPost, "/mcp", loopbackHost,
-		map[string]string{"Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+		map[string]string{
+			"Content-Type": "application/json",
+			"Accept":       "application/json, text/event-stream",
+			"Cookie":       cookie.Name + "=" + cookie.Value,
+		},
 		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 
 	if rec.Code != http.StatusServiceUnavailable {

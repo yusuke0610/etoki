@@ -1,7 +1,6 @@
 # web/src/app/ の規約
 
-アプリの殻（ロゴ・URL）を触るときの約束。同意の画面の URL
-（`parseConsentRequest`）は `web/src/connections/CLAUDE.md` にある。
+アプリの殻（ロゴ・URL）を触るときの約束。
 
 ## ロゴ（ADR 0084）
 

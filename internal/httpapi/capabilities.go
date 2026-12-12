@@ -27,8 +27,5 @@ func (h *handlers) getCapabilities(c *gin.Context) {
 		// 作成先の候補（catalog）も同じ GitHub の設定で決まる。片方だけ nil に
 		// なる配線は cmd/etoki には無いので、1 つにまとめて返す。
 		Creation: h.creations != nil && h.catalog != nil,
-		// 材料は `/api/oauth/*` が 503 になるものそのもの（h.oauth）。認証なしの
-		// 構成では NewRouter が nil にしている。
-		McpConnections: h.oauth != nil,
 	})
 }

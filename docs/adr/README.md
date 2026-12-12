@@ -56,7 +56,7 @@
 | [0050](0050-walk-through-against-fake-upstream.md)               | 通しの確認は偽の上流で手元から行い、偽物はアダプタとの往復で守る             | 採用                               |
 | [0051](0051-stop-creation-on-disconnect-and-record.md)           | 接続が切れたら作成を止め、作れたぶんは切れない文脈で記録する                 | 採用                               |
 | [0052](0052-do-not-recreate-from-the-same-draft.md)              | 作った項目は同じ下書きから新規に作らせない                                   | 採用                               |
-| [0053](0053-confirm-login-before-granting.md)                    | login は最後にログインした 1 人に絞り、渡す前に相手を見せる                  | 一部置き換え（0107）               |
+| [0053](0053-confirm-login-before-granting.md)                    | login は最後にログインした 1 人に絞り、渡す前に相手を見せる                  | 一部置き換え（0107・0135）         |
 | [0054](0054-report-repository-list-truncation.md)                | 作成先の候補は打ち切りを添えて返し、絞り込みは手元で行う                     | 採用                               |
 | [0055](0055-theme-follows-os-and-canvas.md)                      | 配色は OS に従い、キャンバスと 1 つの値を共有し、シーンには載せない          | 採用                               |
 | [0056](0056-record-writes-with-unknown-delivery.md)              | 届いたか分からない書き込みも記録し、停止の猶予をその後始末から導く           | 採用（追記で改めた）               |
@@ -79,7 +79,7 @@
 | [0073](0073-css-by-feature-ordered-by-imports.md)                | CSS は機能のディレクトリに置き、読む順は入口の @import で決める              | 採用                               |
 | [0074](0074-keep-pasted-images-apart-from-the-scene.md)          | 貼った画像はシーンとは別に持ち、保存ではまだ無い画像だけを書く               | 採用                               |
 | [0075](0075-board-layout-follows-excalidraw-breakpoint.md)       | ボードの置き方は Excalidraw のモバイル判定の式に揃える                       | 採用                               |
-| [0076](0076-mcp-oauth-authorization-server.md)                   | 認証ありの構成では、etoki が認可サーバーになって `/mcp` を OAuth で開く      | 採用                               |
+| [0076](0076-mcp-oauth-authorization-server.md)                   | 認証ありの構成では、etoki が認可サーバーになって `/mcp` を OAuth で開く      | 置き換え済み（0135）               |
 | [0077](0077-ekidoki-saves-before-interpreting.md)                | 「絵解き」は保存を挟み、未保存のときだけ保存してから進む                     | 採用                               |
 | [0078](0078-share-dialog-and-panel-names.md)                     | メンバーは「共有」のダイアログで開き、パネルの名前を使う人の言葉に寄せる     | 一部置き換え（0107）               |
 | [0079](0079-name-annotations-on-the-frame.md)                    | 囲みの名前は絵解きの面で付け、frame の name にそのまま書く                   | 採用                               |
@@ -122,3 +122,4 @@
 | [0130](0130-carry-upstream-retry-after.md)                       | 上流が名乗った待ち時間を、応答の本文で画面の主文まで運ぶ                     | 採用                               |
 | [0133](0133-require-ci-checks-in-a-separate-ruleset.md)          | CI の job を bypass の無いルールセットで必須にし、main 追従は課さない        | 採用                               |
 | [0134](0134-point-at-an-existing-epic-as-parent.md)              | GitHub にある epic を書き換えずに親として指せるようにする                    | 採用                               |
+| [0135](0135-drop-mcp-authorization-server.md)                    | MCP の認可サーバーを外し、`/mcp` は認証なしの構成でだけ開く                  | 採用                               |

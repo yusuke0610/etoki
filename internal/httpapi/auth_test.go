@@ -51,6 +51,10 @@ func (s *stubProvider) Exchange(_ context.Context, _, redirectURI string) (port.
 	}, nil
 }
 
+// testAllowedSubject はテストのルーターがログインを通す 1 人（#492）。
+// stubProvider の既定の利用者と同じ。**通さない相手のテストは別の番号を使う。**
+const testAllowedSubject = "42"
+
 // newAuthRouter は認証つきのルーターを返す。
 // provider が nil なら認証を設定しない構成になる。
 func newAuthRouter(
@@ -62,16 +66,8 @@ func newAuthRouter(
 	return httpapi.NewRouter(deps), sessions
 }
 
-// testAllowedSubjects はテストのルーターがログインを通す相手。
-//
-// 本番の組み立て口は 1 人しか通さない（#492）。ここで複数を通すのは、2 人目の
-// ログインを要るテストがあるため（usecase.NewAuthService の doc）。
-// stubProvider の既定の利用者（42）と、signInAs で入る利用者（1・2）。
-// **通さない相手のテストはこれ以外の番号を使う。**
-var testAllowedSubjects = []string{"42", "1", "2"}
-
-// newAuthDeps は newAuthRouter の組み立てを返す。認可サーバー（ADR 0076）を
-// 足したルーターを作るのに、同じ組み立てから始める。
+// newAuthDeps は newAuthRouter の組み立てと、その下の DB を返す。DB の障害を
+// 起こすテスト（#515）が使う。
 func newAuthDeps(
 	t *testing.T, provider port.IdentityProvider,
 ) (httpapi.Deps, port.SessionRepository, *sql.DB) {
@@ -81,19 +77,6 @@ func newAuthDeps(
 	if err := sqlite.Migrate(t.Context(), db); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-
-	deps, sessions := authDepsOn(t, db, provider, testAllowedSubjects)
-	return deps, sessions, db
-}
-
-// authDepsOn は db の上に組み立てる。provider が nil なら認証を設定しない構成。
-//
-// 同じ DB に、通す相手だけを変えた別の組み立てを作るのに使う（設定を変えて
-// 再起動したのと同じ）。
-func authDepsOn(
-	t *testing.T, db *sql.DB, provider port.IdentityProvider, allowed []string,
-) (httpapi.Deps, port.SessionRepository) {
-	t.Helper()
 
 	boards := sqlite.NewBoardRepository(db)
 	mappings := sqlite.NewMappingRepository(db)
@@ -109,10 +92,10 @@ func authDepsOn(
 	var sessions port.SessionRepository
 	if provider != nil {
 		sessions = sqlite.NewSessionRepository(db)
-		deps.Auth = usecase.NewAuthService(provider, sessions, allowed)
+		deps.Auth = usecase.NewAuthService(provider, sessions, testAllowedSubject)
 	}
 
-	return deps, sessions
+	return deps, sessions, db
 }
 
 // login は実際にログインを通し、セッション cookie を返す。
@@ -143,67 +126,6 @@ func signIn(t *testing.T, r *gin.Engine) *http.Cookie {
 	}
 	t.Fatal("セッション cookie が返っていない")
 	return nil
-}
-
-// signInAs は identity を差し替えてログインし、cookie を返す。
-//
-// 2 人目のログインを要るテスト（MCP の許可が利用者ごとに分かれること）が使う。通す相手は testAllowedSubjects に入れておく。
-func signInAs(
-	t *testing.T, r *gin.Engine, p *stubProvider, subject, login string,
-) *http.Cookie {
-	t.Helper()
-
-	p.identity = &port.Identity{
-		Provider: "github", Subject: subject, Login: login, DisplayName: login,
-	}
-	return signIn(t, r)
-}
-
-// createBoardAs はログイン済みの利用者としてボードを 1 枚作り、ID を返す。
-//
-// cookie を取らない createBoard（router_test.go）とは別に持つ。誰が作ったのかが
-// 要るテストが使う。
-func createBoardAs(t *testing.T, r *gin.Engine, cookie *http.Cookie, name string) string {
-	t.Helper()
-
-	rec := doJSON(t, r, http.MethodPost, "/api/boards", cookie, newBoardBody(name))
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("createBoard: %d %s", rec.Code, rec.Body)
-	}
-
-	id, _ := decode[map[string]any](t, rec)["id"].(string)
-	if id == "" {
-		t.Fatalf("id が返っていない: %s", rec.Body)
-	}
-	return id
-}
-
-// doJSON は cookie と JSON ボディを付けてリクエストする。
-//
-// 既存の do はボディを取るが cookie を取らず、withCookie は逆。両方要るテストが
-// 使う。
-func doJSON(
-	t *testing.T, r *gin.Engine, method, path string, cookie *http.Cookie, body any,
-) *httptest.ResponseRecorder {
-	t.Helper()
-
-	raw, err := json.Marshal(body)
-	if err != nil {
-		t.Fatalf("marshal body: %v", err)
-	}
-
-	req := httptest.NewRequestWithContext(t.Context(), method, path, bytes.NewReader(raw))
-	req.Header.Set("Content-Type", "application/json")
-	// httptest の既定の Host は example.com。指定を忘れると origin.go が 403 で
-	// 弾く。
-	req.Host = loopbackHost
-	if cookie != nil {
-		req.AddCookie(cookie)
-	}
-
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-	return rec
 }
 
 // withCookie は cookie を付けてリクエストする。
@@ -499,7 +421,7 @@ func TestCallback_RedirectsWhenAuthorizationReturnsError(t *testing.T) {
 func TestCallback_RedirectsWithReasonWhenUserNotAllowed(t *testing.T) {
 	t.Parallel()
 
-	// 7 は testAllowedSubjects に無い。
+	// 7 は testAllowedSubject ではない。
 	provider := &stubProvider{identity: &port.Identity{
 		Provider: "github", Subject: "7", Login: "mallory", DisplayName: "Mallory",
 	}}
@@ -651,7 +573,7 @@ func TestExpiredSessionIsRejected(t *testing.T) {
 
 	// 有効期間を跨いだ時刻から見ると解決できない。
 	future := time.Now().Add(usecase.SessionTTL + time.Hour)
-	expired := usecase.NewAuthService(&stubProvider{}, sessions, testAllowedSubjects,
+	expired := usecase.NewAuthService(&stubProvider{}, sessions, testAllowedSubject,
 		usecase.WithAuthClock(func() time.Time { return future }))
 
 	user, err := expired.Resolve(t.Context(), cookie.Value)
@@ -696,7 +618,7 @@ func TestBoards_LoginSeesBoardsCreatedWithoutLogin(t *testing.T) {
 	r := httpapi.NewRouter(httpapi.Deps{
 		Boards:      usecase.NewBoardService(boards, mappings, usecase.NewBoardLocks()),
 		Annotations: usecase.NewAnnotationService(boards, mappings),
-		Auth:        usecase.NewAuthService(&stubProvider{}, sessions, testAllowedSubjects),
+		Auth:        usecase.NewAuthService(&stubProvider{}, sessions, testAllowedSubject),
 	})
 	cookie := signIn(t, r)
 
