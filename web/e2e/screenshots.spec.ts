@@ -322,6 +322,28 @@ test.describe("スクリーンショット", () => {
     await shot(page, "91-llm-timed-out");
   });
 
+  // 上流が待つ長さを名乗った混雑（#443、ADR 0130）。待つ長さを主文で言い、
+  // サーバーの本文は畳んだ詳細のまま。ジョブの失敗で届く経路を通す。
+  test("上流が名乗った待ち時間を撮る", async ({ page }) => {
+    const mock = baseMock();
+    mock.interpretJobError = {
+      code: "llm_overloaded",
+      error:
+        "etoki: llm upstream is busy (attempt 1): etoki: llm upstream is busy or failing: " +
+        "messages api: 529 overloaded_error: Overloaded",
+      retryAfterSeconds: 30,
+    };
+    await openBoardWithMock(page, mock);
+
+    const card = annotationCard(page, "ログイン");
+    const detail = annotationDetail(page, "ログイン");
+    await interpret(card);
+    await detail
+      .getByText("30 秒ほど待ってから試してください。", { exact: false })
+      .waitFor();
+    await shot(page, "93-llm-overloaded-wait");
+  });
+
   // 複数フレームのとき、パネルの項目とキャンバスのフレームが対応して見える
   // ことを撮る（ADR 0022）。
   test("カードとフレームの対応を撮る", async ({ page }) => {

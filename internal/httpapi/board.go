@@ -15,25 +15,25 @@ import (
 // 手書きすると、フロントの型との一致を人が保つことになる（ADR 0011）。
 
 // toSummary はボードの共通部分を詰め替える。
-func toSummary(a port.BoardAccess) apitypes.BoardSummary {
+func toSummary(b port.Board) apitypes.BoardSummary {
 	return apitypes.BoardSummary{
-		ID:              a.Board.ID,
-		Name:            a.Board.Name,
-		CreatedAt:       a.Board.CreatedAt,
-		UpdatedAt:       a.Board.UpdatedAt,
-		RepositoryOwner: a.Board.Target.RepositoryOwner,
-		RepositoryName:  a.Board.Target.RepositoryName,
-		ProjectID:       a.Board.Target.ProjectID,
-		ProjectNumber:   a.Board.Target.ProjectNumber,
-		ProjectTitle:    a.Board.Target.ProjectTitle,
-		ProjectURL:      a.Board.Target.ProjectURL,
+		ID:              b.ID,
+		Name:            b.Name,
+		CreatedAt:       b.CreatedAt,
+		UpdatedAt:       b.UpdatedAt,
+		RepositoryOwner: b.Target.RepositoryOwner,
+		RepositoryName:  b.Target.RepositoryName,
+		ProjectID:       b.Target.ProjectID,
+		ProjectNumber:   b.Target.ProjectNumber,
+		ProjectTitle:    b.Target.ProjectTitle,
+		ProjectURL:      b.Target.ProjectURL,
 	}
 }
 
 // toDetail は共通部分を toSummary から受け取り、詳細だけを足す。
 //
 // allOf は生成後に平坦な struct になり Go の埋め込みにはならないので、
-// **型としては共有できない。** それでも port.BoardAccess から DTO への
+// **型としては共有できない。** それでも port.Board から DTO への
 // 詰め替えを 2 度書くのはやめる。契約にフィールドが 1 つ増えたとき、
 // 詰め替えが 2 箇所にあると片方だけ足し忘れることができ、しかも生成型なので
 // コンパイルは通る。落ちるのは実行時に BoardDetail だけがゼロ値を返す形。
@@ -44,8 +44,8 @@ func toSummary(a port.BoardAccess) apitypes.BoardSummary {
 //
 // targetLocked は board だけでは決まらない。run の有無で決まるので引数で受ける。
 // overLimit も同じで、貼った画像の大きさはシーンの外にある（ADR 0074）。
-func toDetail(a port.BoardAccess, targetLocked, overLimit bool) apitypes.BoardDetail {
-	s := toSummary(a)
+func toDetail(b port.Board, targetLocked, overLimit bool) apitypes.BoardDetail {
+	s := toSummary(b)
 
 	return apitypes.BoardDetail{
 		ID:              s.ID,
@@ -60,8 +60,8 @@ func toDetail(a port.BoardAccess, targetLocked, overLimit bool) apitypes.BoardDe
 		ProjectURL:      s.ProjectURL,
 
 		// ここから下が BoardSummary に無いぶん。
-		Scene:          a.Board.Scene,
-		Premise:        a.Board.Premise,
+		Scene:          b.Scene,
+		Premise:        b.Premise,
 		TargetLocked:   targetLocked,
 		SceneOverLimit: overLimit,
 	}
@@ -108,7 +108,7 @@ func toBoardWithFiles(d apitypes.BoardDetail, files []port.BoardFile) apitypes.B
 // **件数が nil なら null のまま返す。** 0 件に丸めると、シーンを読めなかった
 // ボードが「注釈なし」に見える。
 func toListEntry(e usecase.BoardListEntry) apitypes.BoardListEntry {
-	s := toSummary(e.BoardAccess)
+	s := toSummary(e.Board)
 
 	out := apitypes.BoardListEntry{
 		ID:              s.ID,
@@ -197,7 +197,7 @@ func (h *handlers) createBoard(c *gin.Context) {
 	// 作ったばかりのボードに run はありえないので、照会せず false でよい。
 	// 上限も同じで、シーンは上限内であることを確かめてから作り、画像はまだ
 	// 1 枚も無い。
-	c.JSON(http.StatusCreated, toDetail(port.BoardAccess{Board: b}, false, false))
+	c.JSON(http.StatusCreated, toDetail(b, false, false))
 }
 
 func (h *handlers) listBoards(c *gin.Context) {
@@ -238,14 +238,14 @@ func (h *handlers) getBoard(c *gin.Context) {
 		return
 	}
 
-	locked, err := h.boards.TargetLocked(c.Request.Context(), opened.Board.ID)
+	locked, err := h.boards.TargetLocked(c.Request.Context(), opened.ID)
 	if err != nil {
 		h.fail(c, err)
 		return
 	}
 
 	c.JSON(http.StatusOK, toBoardWithFiles(
-		toDetail(opened.BoardAccess, locked, opened.OverLimit), opened.Files))
+		toDetail(opened.Board, locked, opened.OverLimit), opened.Files))
 }
 
 // renameBoard はボードの名前を変える。
@@ -342,8 +342,7 @@ func (h *handlers) deleteBoard(c *gin.Context) {
 		return
 	}
 
-	// 消したものを本文に載せない。メンバーを外す口（removeBoardMember）と
-	// 揃える。
+	// 消したものを本文に載せない。
 	c.Status(http.StatusNoContent)
 }
 
@@ -353,8 +352,8 @@ func (h *handlers) deleteBoard(c *gin.Context) {
 // ステータスを引数で受けない。**この形で返すのは既存のボードだけ**で、
 // 作成（201）は run を照会せずに返せるので通らない（createBoard）。受けられる
 // ようにすると、呼び分ける理由が無いのに呼び分けられる口が残る。
-func (h *handlers) respondBoard(c *gin.Context, a port.BoardAccess) {
-	locked, err := h.boards.TargetLocked(c.Request.Context(), a.Board.ID)
+func (h *handlers) respondBoard(c *gin.Context, a port.Board) {
+	locked, err := h.boards.TargetLocked(c.Request.Context(), a.ID)
 	if err != nil {
 		h.fail(c, err)
 		return

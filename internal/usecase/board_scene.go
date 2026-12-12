@@ -93,7 +93,7 @@ func (s *BoardService) SaveScene(
 		now = base.Add(time.Nanosecond)
 	}
 
-	held, err := s.boards.UpdateScene(ctx, actorOf(ctx), id, port.SceneWrite{
+	held, err := s.boards.UpdateScene(ctx, id, port.SceneWrite{
 		Scene:      scene,
 		Added:      added,
 		Referenced: referenced,

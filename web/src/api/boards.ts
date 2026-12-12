@@ -65,11 +65,21 @@ export class ApiError extends Error {
    * 書き換え先（#434）。ほかの失敗では空。
    */
   readonly unavailableItems: UnavailableDraftIssue[];
+  /**
+   * 上流が名乗った、あと何秒待てば通る見込みか（契約の `retryAfterSeconds`、
+   * ADR 0130）。名乗らなければ無い。
+   *
+   * ここでは数かどうかだけを見る。**言える値か（1 以上の整数か）は、文にする
+   * `retryWait`（`errorMessage.ts`）が見る。** 作成の部分失敗（`CreatedRun`）は
+   * 201 で返り、この型を通らない。3 つの口が全部通るのはそこだけ。
+   */
+  readonly retryAfterSeconds?: number;
 
   constructor(
     status: number,
     code: string,
     message: string,
+    retryAfterSeconds?: unknown,
     editedItems: EditedDraftIssue[] = [],
     unavailableItems: UnavailableDraftIssue[] = [],
   ) {
@@ -77,6 +87,7 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    if (typeof retryAfterSeconds === "number") this.retryAfterSeconds = retryAfterSeconds;
     this.editedItems = editedItems;
     this.unavailableItems = unavailableItems;
   }
@@ -149,6 +160,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // 契約では必須だが、プロキシが返した応答など契約の外から来ることもある。
     // その場合はステータスから既定を決める。画面は本文を畳んだ側に出す。
     let code: string = codeOutsideContract(res.status);
+    let retryAfterSeconds: unknown;
     let editedItems: EditedDraftIssue[] = [];
     let unavailableItems: UnavailableDraftIssue[] = [];
     try {
@@ -161,6 +173,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         | null;
       if (typeof parsed?.error === "string") message = parsed.error;
       if (typeof parsed?.code === "string") code = parsed.code;
+      retryAfterSeconds = parsed?.retryAfterSeconds;
       editedItems = editedItemsOf(parsed?.editedItems);
       unavailableItems = unavailableItemsOf(parsed?.unavailableItems);
     } catch {
@@ -170,6 +183,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       res.status,
       code,
       message || res.statusText,
+      retryAfterSeconds,
       editedItems,
       unavailableItems,
     );
@@ -229,7 +243,7 @@ export const boardsApi = {
    * ボードの名前を変える。
    *
    * **版（`updatedAt`）は動かない。** あれはシーンの版で、保存の照合基準
-   * （ADR 0020）。名前を直しただけで進むと、開いている別のメンバーの次の
+   * （ADR 0020）。名前を直しただけで進むと、別のタブで開いているぶんの次の
    * 保存が理由なく 409 になる。応答のボードで手元を差し替えてよい。
    */
   rename: (id: string, name: string) =>

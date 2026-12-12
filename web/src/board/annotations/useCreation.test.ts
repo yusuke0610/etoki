@@ -333,7 +333,7 @@ describe("useCreation", () => {
       const editedItems = [{ itemId: "I_1", title: "t", body: "b", version: "v1" }];
       const unavailableItems = [{ itemId: "I_2", reason: "converted" as const }];
       vi.spyOn(boardsApi, "createItems").mockRejectedValue(
-        new ApiError(409, code, "stopped", editedItems, unavailableItems),
+        new ApiError(409, code, "stopped", undefined, editedItems, unavailableItems),
       );
       const { hook } = setup();
 
@@ -349,7 +349,14 @@ describe("useCreation", () => {
   // ほかの失敗の本文に載っていても読まない（契約ではその 2 つの code にしか載らない）。
   it("ほかの code の失敗では、止まった項目を渡さない", async () => {
     vi.spyOn(boardsApi, "createItems").mockRejectedValue(
-      new ApiError(409, "conflict", "x", [], [{ itemId: "I_2", reason: "deleted" }]),
+      new ApiError(
+        409,
+        "conflict",
+        "x",
+        undefined,
+        [],
+        [{ itemId: "I_2", reason: "deleted" }],
+      ),
     );
     const { hook } = setup();
 
