@@ -20,7 +20,7 @@ func premisePath(boardID string) string {
 }
 
 // 背景だけを書き、正規化した背景を返す。**版（updatedAt）は動かさない**
-// （ADR 0092）。動かすと、そのボードを開いている別のメンバーの次の保存が
+// （ADR 0092）。動かすと、そのボードを別のタブで開いているぶんの次の保存が
 // 409 で断られる。
 func TestSetBoardPremise(t *testing.T) {
 	t.Parallel()

@@ -92,13 +92,14 @@ const cancelRequestsAfter = 5 * time.Second
 //
 // **止まるのが遅いことは受け入れる。** ここまで待つのは作成の最中に止めたときだけで、
 // 何も作っていなければ Shutdown はハンドラが返り次第すぐ戻る。作成中に待たされる
-// のが困るときは、もう一度 Ctrl-C を押せば即座に終われる。**そのとき記録が
-// 失われることは、待っていると知らせたうえで人に選ばせる**（中核思想 3）。
+// のが困るときは、もう一度止める合図（Ctrl-C や SIGTERM）を送れば即座に終われる。
+// **そのとき記録が失われることは、待っていると知らせたうえで人に選ばせる**
+// （中核思想 3）。
 //
 // **2 回目が効くのは、最初のシグナルで `signal.NotifyContext` の stop を呼んで
 // いるから**（`cmd/etoki` の `run`）。`defer stop()` だけでは `run` が返るまで
-// 捕まえ続けるので、下の「press Ctrl-C again」の案内が嘘になる。**この案内を
-// 動かすなら、あちらも一緒に見る。**
+// 捕まえ続けるので、下の「send the stop signal again」の案内が嘘になる。
+// **この案内を動かすなら、あちらも一緒に見る。**
 const shutdownTimeout = cancelRequestsAfter + usecase.MaxCreationDrain
 
 // readTimeout はリクエストのヘッダと本文を読み終えるまでの上限（#64）。
@@ -206,7 +207,7 @@ type Options struct {
 
 	// LLMLimits は LLM を叩く実行の上限（ADR 0044）。任意。
 	//
-	// 解釈と図のドラフト生成で 1 つの枠を共有し、利用者ごとに数える。
+	// 解釈と図のドラフト生成で 1 つの枠を共有し、プロセス全体で数える（ADR 0124）。
 	// MaxConcurrent の 0 は既定（DefaultLLMMaxConcurrent）、RateLimit の 0 は
 	// 無制限。**矛盾した設定はここで落とす。** 負の値と、上限を伴わない窓が
 	// 該当する。黙って受けると、設定したつもりの上限が外れる。
@@ -420,8 +421,8 @@ func New(opts Options) (*Server, error) {
 // **知らせるのではなく止める。** 以前は警告だけで起動していた（issue #148）。
 // 広げるのは利用者が明示的に選んだ設定なので、拒むとその選択を覆す、という判断
 // だった（ADR 0016）。自分用に Cloud Run で動かす形になり、秘密の値を 1 つ渡し
-// 忘れただけでこの組み合わせになる。そのとき全ボードは「空文字の所有者」1 人の
-// もので（ADR 0016）、届く範囲の誰もがログインなしで読み書きでき、PAT と LLM の
+// 忘れただけでこの組み合わせになる。そのとき届く範囲の誰もがログインなしで
+// 全ボードを読み書きでき、PAT と LLM の
 // 鍵もそのまま使える。動き続けてから気づくのでは遅い。
 //
 // **判定は httpapi.IsLoopbackHost に預ける。** Origin 検証と同じ問いに 2 つの
@@ -560,6 +561,11 @@ func (s *Server) Run(ctx context.Context) error {
 		return fmt.Errorf("serve on %s: %w", s.addr, err)
 
 	case <-ctx.Done():
+		// **止まり始めたことを、その時点で残す**（#501）。基盤は停止を合図して
+		// から猶予のあとに強制で落とすので、合図がいつ届き、どこまで進んで
+		// 落とされたかは、ここが無いと読めない。
+		s.log().Info("shutting down", "timeout", s.shutdownTimeout)
+
 		// ctx はすでにキャンセル済みなので、そのまま渡すと Shutdown が
 		// 即座に打ち切られる。猶予を持たせるためキャンセルを切り離す。
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.shutdownTimeout)
@@ -572,10 +578,12 @@ func (s *Server) Run(ctx context.Context) error {
 		// 返るので、ここまで来るのは取り消せない書き込みの最中に止めたときだけ。
 		// 黙って数十秒固まると、人は 2 回目の Ctrl-C を「効かないから」押す。
 		// 何を待っているかと、押せば終われることを先に出す（ADR 0056）。
+		// **Ctrl-C に限らない言い方にする**（#501）。コンテナでは押す人がおらず、
+		// 止める合図は基盤が送る。
 		notify := time.AfterFunc(s.cancelRequestsAfter, func() {
 			s.log().Info("waiting for an in-flight draft issue creation to be recorded",
 				"timeout", s.shutdownTimeout,
-				"hint", "press Ctrl-C again to stop now (the run may go unrecorded)")
+				"hint", "send the stop signal again (Ctrl-C or SIGTERM) to stop now (the run may go unrecorded)")
 		})
 		defer notify.Stop()
 

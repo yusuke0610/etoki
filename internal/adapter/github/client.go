@@ -13,11 +13,13 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yusuke0610/etoki/internal/baseurl"
 	"github.com/yusuke0610/etoki/internal/loopback"
+	"github.com/yusuke0610/etoki/internal/retryafter"
 	"github.com/yusuke0610/etoki/port"
 )
 
@@ -127,7 +129,9 @@ func nextCursor(what string, hasNext bool, endCursor string, after *string) (*st
 }
 
 // do は GraphQL を 1 回叩き、data を out に詰める。
-func (c *Client) do(ctx context.Context, query string, vars map[string]any, out any) error {
+//
+// **戻り値に名前を付けているのは、下の defer で待ち時間を添えるため**（#443）。
+func (c *Client) do(ctx context.Context, query string, vars map[string]any, out any) (err error) {
 	body, err := json.Marshal(graphQLRequest{Query: query, Variables: vars})
 	if err != nil {
 		return fmt.Errorf("marshal request: %w", err)
@@ -147,6 +151,10 @@ func (c *Client) do(ctx context.Context, query string, vars map[string]any, out 
 		return fmt.Errorf("call github graphql: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	// 応答のヘッダが待つ長さを名乗っていれば、ここから返る失敗に添える（ADR 0130）。
+	// **返す口ごとに書かない。** レート制限は 403 / 429 でも、200 の GraphQL の
+	// errors でも来る。口ごとに書くと、足した口だけが待ち時間を落とす。
+	defer func() { err = withRateLimitWait(resp.Header, err, time.Now()) }()
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
@@ -248,6 +256,39 @@ func statusError(resp *http.Response, raw []byte) error {
 	}
 
 	return fmt.Errorf("github api: %d: %s", resp.StatusCode, detail)
+}
+
+// withRateLimitWait は、GitHub が待つ長さを名乗った応答の失敗に、待ち終わる時刻を
+// 添える（#443、ADR 0130）。err が nil なら何もしない。
+//
+// 読むのは statusError がレート制限と見なすのと同じ 2 つ。retry-after（二次
+// レート制限）を先に見て、無ければ残数が 0 のときの x-ratelimit-reset（一次、
+// 解ける時刻の epoch 秒）を見る。**残数が残っているときの reset は読まない。**
+// いつでも付くヘッダなので、レート制限でない失敗に待ち時間を添えることになる。
+//
+// **ログインし直しが要る失敗（401）には添えない。** statusError もレート制限より
+// 先に 401 を見る。待っても直らない失敗で待ちにいかせない。
+//
+// GitHub の文書は、どちらも無い二次レート制限に「少なくとも 1 分」待てと言う。
+// それは名乗った長さではないので添えない（port.WithRetryAt の doc コメント）。
+func withRateLimitWait(h http.Header, err error, now time.Time) error {
+	if err == nil || errors.Is(err, port.ErrNotAuthenticated) {
+		return err
+	}
+	if at, ok := retryafter.Parse(h.Get("retry-after"), now); ok {
+		return port.WithRetryAt(err, at)
+	}
+	if h.Get("x-ratelimit-remaining") != "0" {
+		return err
+	}
+	reset, perr := strconv.ParseInt(strings.TrimSpace(h.Get("x-ratelimit-reset")), 10, 64)
+	if perr != nil {
+		return err
+	}
+	if at := time.Unix(reset, 0); at.After(now) {
+		return port.WithRetryAt(err, at)
+	}
+	return err
 }
 
 // hasForbidden は GraphQL のエラーに権限不足が含まれるかを返す。

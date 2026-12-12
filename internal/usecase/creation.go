@@ -164,13 +164,13 @@ func (s *CreationService) Create(
 	}
 	defer release()
 
-	// 作れるかどうかを最終的に決めるのは GitHub。ここで見るのは etoki 側の
-	// メンバーシップだけで、リポジトリの権限は複製しない（ADR 0017）。
+	// 作れるかどうかを最終的に決めるのは GitHub。ここで見るのはボードが在るか
+	// だけで、リポジトリの権限は複製しない（ADR 0017）。
 	acc, err := s.access(ctx, boardID)
 	if err != nil {
 		return nil, err
 	}
-	board := acc.Board
+	board := *acc
 
 	// 作成先はボードが持つ。未選択なら止める。ここを通すと、置き場所の無い
 	// draft issue を GitHub 側のエラーとして受け取ることになり、原因が

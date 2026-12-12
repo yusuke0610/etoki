@@ -132,11 +132,11 @@ func (s *CreationService) ResolveUnconfirmed(
 	if err != nil {
 		return err
 	}
-	if !acc.Board.Target.Selected() {
+	if !acc.Target.Selected() {
 		return fmt.Errorf("%w: %s", ErrTargetNotSelected, boardID)
 	}
 
-	lookup, err := s.github.FindProjectItem(ctx, acc.Board.Target.ProjectID, databaseID)
+	lookup, err := s.github.FindProjectItem(ctx, acc.Target.ProjectID, databaseID)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrItemLookupFailed, err)
 	}

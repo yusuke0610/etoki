@@ -350,8 +350,8 @@ func TestSetTarget_RejectsUnknownBoard(t *testing.T) {
 
 	svc := usecase.NewBoardService(&fakeBoards{}, &fakeMappings{}, usecase.NewBoardLocks())
 
-	// 存在しないボードと、メンバーでないボードは同じ扱いにする。区別すると
-	// ID を総当たりして他人のボードの存在を確かめられる（ADR 0016 / 0017）。
+	// 存在しないボードは ErrBoardNotFound で返す（所有者で絞らないので、
+	// 引けないのは無いときだけ。ADR 0124）。
 	if err := svc.SetTarget(t.Context(), "missing", newTarget()); !errors.Is(err, usecase.ErrBoardNotFound) {
 		t.Fatalf("SetTarget() = %v, want ErrBoardNotFound", err)
 	}
@@ -543,7 +543,7 @@ func sceneOfSize(t *testing.T, size int) string {
 }
 
 // 改名は名前だけを書く。**版は進めない**（ADR 0020）。進めると、そのボードを
-// 開いている別のメンバーの次の保存が、誰もシーンを触っていないのに 409 になる。
+// 別のタブで開いているぶんの次の保存が、誰もシーンを触っていないのに 409 になる。
 func TestRename(t *testing.T) {
 	t.Parallel()
 

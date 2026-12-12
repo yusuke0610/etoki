@@ -53,12 +53,27 @@ export class ApiError extends Error {
    * 扱うことになり、対応表から漏れたことに気づけない。
    */
   readonly code: string;
+  /**
+   * 上流が名乗った、あと何秒待てば通る見込みか（契約の `retryAfterSeconds`、
+   * ADR 0130）。名乗らなければ無い。
+   *
+   * ここでは数かどうかだけを見る。**言える値か（1 以上の整数か）は、文にする
+   * `retryWait`（`errorMessage.ts`）が見る。** 作成の部分失敗（`CreatedRun`）は
+   * 201 で返り、この型を通らない。3 つの口が全部通るのはそこだけ。
+   */
+  readonly retryAfterSeconds?: number;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    retryAfterSeconds?: unknown,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    if (typeof retryAfterSeconds === "number") this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -87,16 +102,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // 契約では必須だが、プロキシが返した応答など契約の外から来ることもある。
     // その場合はステータスから既定を決める。画面は本文を畳んだ側に出す。
     let code: string = codeOutsideContract(res.status);
+    let retryAfterSeconds: unknown;
     try {
       // JSON でも契約の形とは限らない（`error` がオブジェクトの応答もある）。
       // 文字列のときだけ使う。キーの名前は契約から引く。
       const parsed = JSON.parse(body) as { [K in keyof ErrorResponse]?: unknown } | null;
       if (typeof parsed?.error === "string") message = parsed.error;
       if (typeof parsed?.code === "string") code = parsed.code;
+      retryAfterSeconds = parsed?.retryAfterSeconds;
     } catch {
       // JSON でなければ本文をそのまま使う
     }
-    throw new ApiError(res.status, code, message || res.statusText);
+    throw new ApiError(res.status, code, message || res.statusText, retryAfterSeconds);
   }
 
   if (res.status === 204) {
@@ -153,7 +170,7 @@ export const boardsApi = {
    * ボードの名前を変える。
    *
    * **版（`updatedAt`）は動かない。** あれはシーンの版で、保存の照合基準
-   * （ADR 0020）。名前を直しただけで進むと、開いている別のメンバーの次の
+   * （ADR 0020）。名前を直しただけで進むと、別のタブで開いているぶんの次の
    * 保存が理由なく 409 になる。応答のボードで手元を差し替えてよい。
    */
   rename: (id: string, name: string) =>
