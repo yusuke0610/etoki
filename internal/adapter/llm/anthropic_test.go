@@ -863,6 +863,56 @@ func TestComplete_CarriesRetryAfter(t *testing.T) {
 	}
 }
 
+// 本文の途中で切れても、届いたヘッダの Retry-After は落とさない。切れた失敗も
+// port.ErrLLMOverloaded を名乗る（#444）ので、画面は同じく「N 秒ほど待ってから」と
+// 言える。401 には、切れても添えない。
+func TestComplete_CarriesRetryAfterWhenBodyIsCut(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		status string
+		want   bool
+	}{
+		{name: "429", status: "429 Too Many Requests", want: true},
+		{name: "401 には添えない", status: "401 Unauthorized"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				conn, buf, err := http.NewResponseController(w).Hijack()
+				if err != nil {
+					t.Errorf("Hijack() = %v", err)
+					return
+				}
+				_, _ = buf.WriteString("HTTP/1.1 " + tt.status + "\r\nRetry-After: 30\r\n" +
+					"Content-Length: 1000\r\n\r\n{\"type\":\"error\"")
+				_ = buf.Flush()
+				_ = conn.Close()
+			})
+
+			before := time.Now()
+			_, err := c.Complete(t.Context(), port.VisionRequest{Text: "x"})
+			after := time.Now()
+			if err == nil {
+				t.Fatal("Complete() = nil, want error")
+			}
+
+			at, ok := port.RetryAt(err)
+			if ok != tt.want {
+				t.Fatalf("RetryAt(%v) ok = %v, want %v", err, ok, tt.want)
+			}
+			if ok && (at.Before(before.Add(30*time.Second)) || at.After(after.Add(30*time.Second))) {
+				t.Errorf("RetryAt() = %v, want between %v and %v",
+					at, before.Add(30*time.Second), after.Add(30*time.Second))
+			}
+		})
+	}
+}
+
 // 繋がったあとで向こうが接続を切ったら、混雑と同じ port.ErrLLMOverloaded を
 // 名乗る（#444）。打ち手（時間をおいて試し、続くなら接続先の状態を確かめる）が
 // 同じなので、port の sentinel は増やさない（ADR 0087）。名乗らないと、一時的な

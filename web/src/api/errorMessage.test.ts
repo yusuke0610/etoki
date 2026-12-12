@@ -50,6 +50,16 @@ describe("describeFailure", () => {
     });
   });
 
+  // 待ち時間は code で絞らない（ADR 0130）。知らない code でも、本文のあとに足す。
+  it("知らない code でも、待ち時間があれば本文のあとに足す", () => {
+    const e = new ApiError(503, "brand_new_code", "upstream is busy", 30);
+
+    expect(describeFailure("できませんでした", e)).toEqual({
+      message: "できませんでした: upstream is busy 30 秒ほど待ってから試してください。",
+      detail: "",
+    });
+  });
+
   // 場面ごとの上書き（ADR 0034、#293）。作成先の選択で Project を引いて拒まれた
   // ときは、リポジトリの権限だけを案内すると直らない場合がある。
   it("場面の上書きに載っている code は、表より上書きの文を出す", () => {

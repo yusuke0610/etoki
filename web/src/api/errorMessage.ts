@@ -269,7 +269,13 @@ export function describeFailure(
     (ERROR_MESSAGES as Partial<Record<string, string>>)[e.code];
   if (known === undefined) {
     // サーバーのほうが新しい。畳んで隠すと何も言えなくなるので本文を出す。
-    return { message: `${action}: ${e.message}`, detail: "" };
+    // 待ち時間は code で絞らない（ADR 0130）ので、知らない code でも足す。
+    // 本文はサーバーの文で句点で終わるとは限らないので、空白で区切る。
+    const wait = retryWait(e.retryAfterSeconds);
+    return {
+      message: `${action}: ${e.message}${wait === "" ? "" : ` ${wait}`}`,
+      detail: "",
+    };
   }
 
   return {

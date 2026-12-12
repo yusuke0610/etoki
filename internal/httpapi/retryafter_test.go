@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -35,6 +36,9 @@ func TestRetryAfterSeconds(t *testing.T) {
 		{name: "ちょうどの秒数", err: port.WithRetryAt(busy, now.Add(30*time.Second)), want: 30},
 		{name: "端数は切り上げる", err: port.WithRetryAt(busy, now.Add(29*time.Second+time.Millisecond)), want: 30},
 		{name: "1 秒に満たない", err: port.WithRetryAt(busy, now.Add(time.Millisecond)), want: 1},
+		// 遠い時刻では差が time.Duration の上限で止まる。切り上げで桁があふれて
+		// 負に回らないこと。
+		{name: "遠い時刻", err: port.WithRetryAt(busy, now.Add(math.MaxInt64)), want: int(math.MaxInt64/int64(time.Second)) + 1},
 		{name: "ちょうど今", err: port.WithRetryAt(busy, now)},
 		{name: "過ぎている", err: port.WithRetryAt(busy, now.Add(-time.Second))},
 		{name: "添えていない", err: busy},
@@ -75,8 +79,8 @@ func TestErrorResponse_OmitsWaitForOwnLimits(t *testing.T) {
 
 	// ほかの code では載る。上で載らないのが、組み立てが載せないせいでないことを確かめる。
 	err := port.WithRetryAt(errors.New("busy"), at)
-	if got := errorResponse(apitypes.ErrorCodeLlmOverloaded, "x", err, now); got.RetryAfterSeconds == nil {
-		t.Error("llm_overloaded: retryAfterSeconds = nil, want 30")
+	if got := errorResponse(apitypes.ErrorCodeLlmOverloaded, "x", err, now); got.RetryAfterSeconds == nil || *got.RetryAfterSeconds != 30 {
+		t.Errorf("llm_overloaded: retryAfterSeconds = %v, want 30", got.RetryAfterSeconds)
 	}
 }
 

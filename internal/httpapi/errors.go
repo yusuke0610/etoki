@@ -222,7 +222,9 @@ func retryAfterSeconds(err error, now time.Time) *apitypes.RetryAfterSeconds {
 	if wait <= 0 {
 		return nil
 	}
-	secs := int((wait + time.Second - 1) / time.Second)
+	// wait+time.Second-1 で切り上げると、遠い時刻（Retry-After の大きな秒数や
+	// 遠い日付）で桁があふれて負に回る。正だと確かめたあとなので 1 を引いて割る。
+	secs := int((wait-1)/time.Second + 1)
 	return &secs
 }
 
