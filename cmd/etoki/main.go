@@ -35,9 +35,6 @@ var usage = `usage:
   etoki                 サーバーを起動する
   etoki migrate         マイグレーションを適用する
   etoki version         動いている版を表示する
-  etoki claim [--yes] <login>
-                        所有者の無いボードを引き受ける。引き当てた相手を
-                        見せて確かめる（--yes で省く）
   etoki grants [--login <login>]
                         MCP のクライアントに許した接続を一覧する
   etoki revoke [--yes] <grant-id>
@@ -147,7 +144,7 @@ func run() error {
 	}()
 
 	// サブコマンドとその引数は手で読む。flag パッケージは位置引数より後ろの
-	// フラグを読まない（`claim <login> --yes` が通らない）うえ、空の `--login` を
+	// フラグを読まない（`revoke <grant-id> --yes` が通らない）うえ、空の `--login` を
 	// 断る判定（parseGrantsArgs）は結局ここで書くことになる。サブコマンドが
 	// 4 つに増えた時点で見直し、この判断のままにした。
 	args := os.Args[1:]
@@ -160,13 +157,6 @@ func run() error {
 		// DB も環境変数も見ない。起動できない構成でも版を確かめられるようにする。
 		fmt.Println("etoki " + version.String())
 		return nil
-	case args[0] == "claim":
-		login, yes, err := parseClaimArgs(args[1:])
-		if err != nil {
-			fmt.Fprint(os.Stderr, usage)
-			return err
-		}
-		return claim(ctx, login, yes)
 	case args[0] == "grants":
 		login, err := parseGrantsArgs(args[1:])
 		if err != nil {
@@ -269,21 +259,6 @@ func serve(ctx context.Context) error {
 		// 404 しか返らないので、起動時に読めるようにしておく。
 		slog.Bool("web", webDir != ""),
 	)
-
-	// 認証を有効にすると、それ以前のボードは所有者が無いので画面から消える
-	// （ADR 0016）。黙って消さず、引き受け方を添えて知らせる。
-	if auth != nil {
-		n, err := boards.CountUnowned(ctx)
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			logger.WarnContext(ctx, "boards without an owner are hidden",
-				slog.Int("count", n),
-				slog.String("hint", "run `etoki claim <login>` to take them over"),
-			)
-		}
-	}
 
 	return srv.Run(ctx)
 }

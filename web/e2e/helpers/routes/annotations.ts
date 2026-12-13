@@ -6,6 +6,7 @@ import type {
   InterpretationResult,
   InterpretationJob,
   InterpretRequest,
+  UnconfirmedResolutionRequest,
 } from "../../../src/api/types";
 
 import type { ApiMock } from "../api";
@@ -39,6 +40,49 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
       const annotationId = new URL(route.request().url()).pathname.split("/")[5] ?? "";
       const reply = mock.runs?.[annotationId] ?? { status: 200, body: [] };
       await json(route, reply.status, reply.body);
+    },
+  );
+
+  // 届いたか分からない書き込みを確かめた結果（ADR 0126）。**GitHub は引かない**
+  // ので、在った作成の item はモックが名乗る。行が無い・もう解けた行は 404
+  // （実物と同じ）。
+  await page.route(
+    (url) =>
+      /^\/api\/boards\/[^/]+\/annotations\/[^/]+\/unconfirmed\/[^/]+\/resolution$/.test(
+        url.pathname,
+      ),
+    async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fallback();
+        return;
+      }
+      const segments = new URL(route.request().url()).pathname.split("/");
+      const boardId = segments[3] ?? "";
+      const annotationId = segments[5] ?? "";
+      const recordId = Number(segments[7]);
+      const body = (route.request().postDataJSON() ?? {}) as UnconfirmedResolutionRequest;
+      (mock.resolutionRequests ??= []).push({ annotationId, recordId, body });
+
+      if (mock.resolveUnconfirmedError) {
+        await json(
+          route,
+          mock.resolveUnconfirmedError.status,
+          mock.resolveUnconfirmedError.body,
+        );
+        return;
+      }
+      const outcome = resolveIn(mock, boardId, annotationId, recordId, body);
+      if (outcome !== "ok") {
+        await json(
+          route,
+          outcome === "missing" ? 404 : 400,
+          outcome === "missing"
+            ? { code: "not_found", error: "not found" }
+            : { code: "invalid_input", error: "invalid resolution" },
+        );
+        return;
+      }
+      await route.fulfill({ status: 204 });
     },
   );
 
@@ -206,4 +250,73 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
       await json(route, mock.createItems.status, mock.createItems.body);
     },
   );
+}
+
+/**
+ * 確かめた結果を注釈の状態に写す（ADR 0126）。
+ *
+ * 在った作成は `items` に入り、在った更新は同じ `itemId` の中身を書いた内容に
+ * 置き換える（実物は最新の確定した行で畳み込む）。無かったものは
+ * `unconfirmedItems` から外れるだけ。在った作成の item ID はモックが名乗る
+ * （実物は貼った URL から GitHub で引く）。
+ *
+ * **キャンバスに無い注釈は、どちらの一覧も空になったら返さない。** 実物は
+ * 何も持たない注釈を一覧に載せない。
+ *
+ * **入力の弾き方はサーバーと同じにする**（`CreationService.ResolveUnconfirmed`）。
+ * URL を添えてよいのは在った作成だけで、在った作成には URL が要る。緩くすると、
+ * 画面が更新の行に URL を送っても緑になる。
+ */
+function resolveIn(
+  mock: ApiMock,
+  boardId: string,
+  annotationId: string,
+  recordId: number,
+  body: UnconfirmedResolutionRequest,
+): "ok" | "missing" | "invalid" {
+  if (body.resolution !== "present" && body.resolution !== "absent") return "invalid";
+  const lists = [mock.annotations[boardId] ?? [], mock.detached[boardId] ?? []];
+  for (const list of lists) {
+    const a = list.find((x) => x.id === annotationId);
+    const row = a?.unconfirmedItems?.find((it) => it.recordId === recordId);
+    if (!a || !row) continue;
+
+    const takesUrl = body.resolution === "present" && row.itemId === "";
+    if (takesUrl !== (body.itemUrl !== undefined && body.itemUrl !== ""))
+      return "invalid";
+
+    a.unconfirmedItems = a.unconfirmedItems?.filter((it) => it !== row);
+    if (body.resolution === "present" && row.itemId === "") {
+      a.items = [
+        ...(a.items ?? []),
+        {
+          ...row,
+          itemId: `PVTI_resolved_${recordId}`,
+          itemDatabaseId: 4200 + recordId,
+          confirmed: true,
+        },
+      ];
+    } else if (body.resolution === "present") {
+      // 更新が届いていた。同じ item の中身を書いた内容にする。
+      const written = { ...row, confirmed: true };
+      const items = a.items ?? [];
+      a.items = items.some((it) => it.itemId === row.itemId)
+        ? items.map((it) =>
+            it.itemId === row.itemId
+              ? { ...written, itemDatabaseId: it.itemDatabaseId }
+              : it,
+          )
+        : [...items, written];
+    }
+    const detached = mock.detached[boardId] ?? [];
+    if (
+      detached.some((x) => x === a) &&
+      (a.items ?? []).length === 0 &&
+      (a.unconfirmedItems ?? []).length === 0
+    ) {
+      mock.detached[boardId] = detached.filter((x) => x !== a);
+    }
+    return "ok";
+  }
+  return "missing";
 }

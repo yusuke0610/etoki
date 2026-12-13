@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -320,9 +321,9 @@ func TestMCP_RequiresBearer(t *testing.T) {
 	}
 }
 
-// 15. トークンが通れば、見えるのは自分がメンバーのボードだけ。他人のボードは
-// not_found。
-func TestMCP_BearerSeesOnlyOwnBoards(t *testing.T) {
+// 15. トークンが通れば、全部のボードが見える。誰のログインで作ったかでは
+// 絞らない（ADR 0124）。
+func TestMCP_BearerSeesAllBoards(t *testing.T) {
 	t.Parallel()
 
 	// 実際の HTTP サーバーは別のポートで待つ。トークンは発行したときの
@@ -338,11 +339,16 @@ func TestMCP_BearerSeesOnlyOwnBoards(t *testing.T) {
 
 	out := callTool(t, session, "list_boards", map[string]any{})
 	boards, _ := out["boards"].([]any)
-	if len(boards) != 1 {
-		t.Fatalf("boards = %v, want alice の 1 枚だけ", boards)
+	var ids []string
+	for _, b := range boards {
+		id, _ := b.(map[string]any)["id"].(string)
+		ids = append(ids, id)
 	}
-	if id, _ := boards[0].(map[string]any)["id"].(string); id != mine {
-		t.Errorf("board id = %q, want %q", id, mine)
+	slices.Sort(ids)
+	want := []string{mine, theirs}
+	slices.Sort(want)
+	if !slices.Equal(ids, want) {
+		t.Fatalf("boards = %v, want %v", ids, want)
 	}
 
 	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{
@@ -351,8 +357,8 @@ func TestMCP_BearerSeesOnlyOwnBoards(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CallTool: %v", err)
 	}
-	if !res.IsError || !strings.HasPrefix(toolText(res), "not_found") {
-		t.Errorf("他人のボード = isError %v, %q; want not_found", res.IsError, toolText(res))
+	if res.IsError {
+		t.Errorf("別のログインで作ったボード = isError, %q; want 通る", toolText(res))
 	}
 }
 

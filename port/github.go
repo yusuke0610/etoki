@@ -5,6 +5,18 @@ import (
 	"errors"
 )
 
+// 書き換える item が draft issue でなくなっていたことを表す（#434）。
+// `GitHubClient.ReadDraftIssue` と `UpdateDraftIssue` が、何であったかの文言に
+// 包んで返す。ユースケース層は項目ごとに止める理由を分けるのに使う。
+var (
+	// ErrDraftConverted は、Project の item の中身が draft issue でなくなって
+	// いる（GitHub で issue に変換された）ことを表す。item は同じ ID のまま在る。
+	ErrDraftConverted = errors.New("etoki: project item is no longer a draft issue")
+
+	// ErrDraftGone は、Project に item が無い（GitHub で消された）ことを表す。
+	ErrDraftGone = errors.New("etoki: project item is gone")
+)
+
 // ProjectFieldOption は単一選択フィールドの選択肢。
 type ProjectFieldOption struct {
 	// ID は GraphQL のオプション ID。
@@ -48,6 +60,30 @@ type ProjectItemRef struct {
 	// GitHub は BigInt を文字列で返すが、**境界の内側では整数で持つ。** 文字列の
 	// まま運ぶと、URL に差し込む値の検査がもう 1 つ要る。
 	DatabaseID int64
+}
+
+// ProjectItem は Project に並ぶ item 1 件のうち、届いたか分からない作成を
+// 確かめるのに要るもの（ADR 0126）。
+type ProjectItem struct {
+	// ItemID は ProjectV2Item の node ID。
+	ItemID string
+	// DatabaseID は ProjectV2Item の数値の識別子（ADR 0057）。
+	DatabaseID int64
+	// DraftIssue は中身が draft issue かどうか。本物の issue や PR を紐づけた
+	// item、中身を読めない item では false。
+	DraftIssue bool
+}
+
+// ProjectItemLookup は FindProjectItem の答え。
+type ProjectItemLookup struct {
+	// Item は見つかった item。見つからなければ nil。
+	Item *ProjectItem
+	// Truncated は上限に当たって辿るのをやめたことを表す（RepositoryList と
+	// 同じ、ADR 0054）。**「無い」と「そこまで見ていない」を分ける。** 分けないと、
+	// item の多い Project で、在るものを「無い」と答えることになる。
+	//
+	// Item が nil のときだけ立つ。
+	Truncated bool
 }
 
 // FieldValue は 1 つのカスタムフィールドに設定する値。
@@ -165,6 +201,27 @@ type GitHubClient interface {
 	// 作った item の手掛かりを、更新した時点で埋めるため**（ADR 0057）。
 	UpdateDraftIssue(ctx context.Context, itemID string, item DraftIssue) (ProjectItemRef, error)
 
+	// ReadDraftIssue は draft issue のいまの title と body を読む（ADR 0125）。
+	//
+	// itemID は UpdateDraftIssue と同じ ProjectV2Item の ID。**読むのは書き換える
+	// 直前だけ。** GitHub で直された内容を、確かめずに上書きしないため。
+	//
+	// item が draft issue でなくなっていたら、UpdateDraftIssue と同じくエラーを
+	// 返す。issue に変換されていれば ErrDraftConverted、消されていれば
+	// ErrDraftGone を包む。
+	ReadDraftIssue(ctx context.Context, itemID string) (DraftIssue, error)
+
 	// SetItemFieldValue はアイテムのカスタムフィールドに値を設定する。
 	SetItemFieldValue(ctx context.Context, projectID, itemID string, v FieldValue) error
+
+	// FindProjectItem は Project の item を数値の識別子（URL の `itemId`）で引く
+	// （ADR 0126）。**読むだけで、何も書かない。**
+	//
+	// 届いたか分からない作成を、開発者が GitHub で見つけた item と結ぶときに使う。
+	// 開発者が貼れるのは URL で、そこにあるのは数値の識別子だけなので、node ID に
+	// 引き直す。**Project の外の item は見つからない。** 作成先の Project を引く
+	// こと自体が「その Project の item か」の確かめになる。
+	//
+	// Project を読めない（消えた、見えない）ときも見つからない扱いでよい。
+	FindProjectItem(ctx context.Context, projectID string, databaseID int64) (ProjectItemLookup, error)
 }

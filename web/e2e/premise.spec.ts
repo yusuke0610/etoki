@@ -56,7 +56,7 @@ test.describe("ボードの背景", () => {
   });
 
   // **背景の応答で、保存の基準を進めない**（ADR 0092 / 0020）。開いたあとに別の
-  // メンバーが保存していると、背景の応答はその版を載せて返る。それで基準を差し
+  // タブで保存していると、背景の応答はその版を載せて返る。それで基準を差し
   // 替えると、読み込んでいない相手の保存を、こちらの次の保存が黙って上書きする。
   // 先に書き換えられていたときに取り直したボードでも同じことが起きるので、両方を通す。
   for (const [name, conflicted] of [
@@ -126,7 +126,7 @@ test.describe("ボードの背景", () => {
 
     const dialog = await openPremiseDialog(page);
     await input(dialog).fill("自分の背景");
-    // 開いたあとに、ほかのメンバーが背景を書き換えた。
+    // 開いたあとに、別のタブで背景を書き換えた。
     mock.details[BOARD_ID] = { ...board(), premise: "ほかの人の背景" };
     await saveIn(dialog).click();
 

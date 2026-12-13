@@ -23,9 +23,11 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/yusuke0610/etoki/internal/baseurl"
 	"github.com/yusuke0610/etoki/internal/loopback"
+	"github.com/yusuke0610/etoki/internal/retryafter"
 	"github.com/yusuke0610/etoki/port"
 )
 
@@ -311,11 +313,14 @@ func (c *Client) Complete(ctx context.Context, req port.VisionRequest) (port.Vis
 	// 十分な余裕があり、正常な応答で当たることはない。
 	raw, err := io.ReadAll(io.LimitReader(httpResp.Body, maxResponseBytes))
 	if err != nil {
-		return port.VisionResponse{}, transportError(ctx, "read response", err)
+		// 本文の途中で切れても、ヘッダはもう届いている。429・5xx が待つ長さを
+		// 名乗っていたなら、切れたことで落とさない。
+		return port.VisionResponse{}, withRetryAfter(httpResp.StatusCode, httpResp.Header,
+			transportError(ctx, "read response", err))
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
-		return port.VisionResponse{}, statusError(httpResp.StatusCode, raw)
+		return port.VisionResponse{}, statusError(httpResp.StatusCode, httpResp.Header, raw)
 	}
 
 	var resp apiResponse
@@ -442,7 +447,11 @@ func truncatedError(outputTokens, maxTokens int) error {
 // 名乗る。時間をおけば通る見込みのある失敗で、設定を見直しても直らない
 // （ADR 0087）。それ以外の 4xx（401 / 403 / 400 など）は名乗らない。鍵・
 // 権限・リクエストの形の話で、打ち手は設定の側にある。
-func statusError(status int, raw []byte) error {
+//
+// 名乗ったうえで向こうが Retry-After を付けていれば、待ち終わる時刻を添える
+// （#443、ADR 0130）。**名乗らない失敗には添えない。** 鍵の誤りに待ち時間を
+// 添えると、待っても直らない失敗で待ちにいく。
+func statusError(status int, header http.Header, raw []byte) error {
 	var detail string
 	var resp apiError
 	if err := json.Unmarshal(raw, &resp); err == nil && resp.Error.Message != "" {
@@ -451,10 +460,31 @@ func statusError(status int, raw []byte) error {
 		detail = fmt.Sprintf("messages api: %d: %s", status, truncate(string(raw), 200))
 	}
 
-	if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
-		return fmt.Errorf("%w: %s", port.ErrLLMOverloaded, detail)
+	if overloadedStatus(status) {
+		return withRetryAfter(status, header, fmt.Errorf("%w: %s", port.ErrLLMOverloaded, detail))
 	}
 	return errors.New(detail)
+}
+
+// overloadedStatus は、待てば通る見込みの状態コード（429・5xx）かを返す。
+func overloadedStatus(status int) bool {
+	return status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+}
+
+// withRetryAfter は、429・5xx の応答が Retry-After で待つ長さを名乗っていれば、
+// 待ち終わる時刻を err に添える（#443、ADR 0130）。
+//
+// **port.ErrLLMOverloaded を名乗る失敗にだけ添える。** 本文の読み取りでこちらが
+// 切った（ctx の取り消しや期限）ときは時間切れで、待てば通る失敗ではない。
+// 401 などそれ以外の状態コードにも添えない。
+func withRetryAfter(status int, header http.Header, err error) error {
+	if !overloadedStatus(status) || !errors.Is(err, port.ErrLLMOverloaded) {
+		return err
+	}
+	if at, ok := retryafter.Parse(header.Get("retry-after"), time.Now()); ok {
+		return port.WithRetryAt(err, at)
+	}
+	return err
 }
 
 // transportError は送り受けの途中の失敗を包む。

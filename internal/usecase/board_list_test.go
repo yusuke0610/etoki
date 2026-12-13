@@ -44,25 +44,22 @@ type fakeBoardShelf struct {
 	stored map[string]port.Board
 }
 
-func (f *fakeBoardShelf) List(_ context.Context, actor string) ([]port.BoardAccess, error) {
-	if actor != f.owner {
-		return nil, nil
-	}
-	out := make([]port.BoardAccess, 0, len(f.listed))
+func (f *fakeBoardShelf) List(context.Context) ([]port.Board, error) {
+	out := make([]port.Board, 0, len(f.listed))
 	for _, b := range f.listed {
 		b.Scene = ""
-		out = append(out, port.BoardAccess{Board: b})
+		out = append(out, b)
 	}
 	return out, nil
 }
 
-// Find は実装と同じく操作者も突き合わせる。
-func (f *fakeBoardShelf) Find(_ context.Context, actor, id string) (*port.BoardAccess, error) {
+// Find は stored から ID で引く。
+func (f *fakeBoardShelf) Find(_ context.Context, id string) (*port.Board, error) {
 	b, ok := f.stored[id]
-	if !ok || actor != f.owner {
+	if !ok {
 		return nil, nil
 	}
-	return &port.BoardAccess{Board: b}, nil
+	return &b, nil
 }
 
 // shelf は listed の全部を Find でも引けるようにして並べる。
@@ -160,11 +157,11 @@ func TestList_CountsAnnotationStatesPerBoard(t *testing.T) {
 	}
 	for _, e := range got {
 		if e.Counts == nil {
-			t.Errorf("%s: Counts = nil, want %+v", e.Board.ID, want[e.Board.ID])
+			t.Errorf("%s: Counts = nil, want %+v", e.ID, want[e.ID])
 			continue
 		}
-		if *e.Counts != want[e.Board.ID] {
-			t.Errorf("%s: Counts = %+v, want %+v", e.Board.ID, *e.Counts, want[e.Board.ID])
+		if *e.Counts != want[e.ID] {
+			t.Errorf("%s: Counts = %+v, want %+v", e.ID, *e.Counts, want[e.ID])
 		}
 	}
 }
@@ -184,7 +181,7 @@ func TestList_KeepsListOrder(t *testing.T) {
 
 	var ids []string
 	for _, e := range got {
-		ids = append(ids, e.Board.ID)
+		ids = append(ids, e.ID)
 	}
 	if len(ids) != 3 || ids[0] != "board-b" || ids[1] != "board-a" || ids[2] != "board-c" {
 		t.Errorf("並び = %v, want [board-b board-a board-c]", ids)
@@ -213,7 +210,7 @@ func TestList_LeavesCountsNilWhenSceneIsUnreadable(t *testing.T) {
 	if got[0].Counts != nil {
 		t.Errorf("board-broken: Counts = %+v, want nil", *got[0].Counts)
 	}
-	if got[0].Board.Name == "" {
+	if got[0].Name == "" {
 		t.Error("board-broken: 名前が落ちている。一覧の中身は残す")
 	}
 	if got[1].Counts == nil || got[1].Counts.Uncreated != 6 {
@@ -221,7 +218,7 @@ func TestList_LeavesCountsNilWhenSceneIsUnreadable(t *testing.T) {
 	}
 }
 
-// 一覧を引いてから数えるまでのあいだに消えた（か、メンバーから外れた）ボードは
+// 一覧を引いてから数えるまでのあいだに消えたボードは
 // 一覧から落とす。**開けないボードを「読めなかった」として並べない。** 押しても
 // not_found が返るだけになる。
 func TestList_DropsBoardsGoneBeforeCounting(t *testing.T) {
@@ -232,7 +229,7 @@ func TestList_DropsBoardsGoneBeforeCounting(t *testing.T) {
 
 	got := listBoards(t, boards, &fakeMappings{})
 
-	if len(got) != 1 || got[0].Board.ID != "board-1" {
+	if len(got) != 1 || got[0].ID != "board-1" {
 		t.Errorf("一覧 = %+v, want board-1 だけ", got)
 	}
 }
@@ -339,7 +336,7 @@ func TestList_CountsUnconfirmedWritesPerBoard(t *testing.T) {
 	want := map[string]int{"board-1": 2, "board-2": 1}
 	svc := usecase.NewBoardService(boards, mappings, usecase.NewBoardLocks())
 	for _, e := range got {
-		id := e.Board.ID
+		id := e.ID
 		if e.UnconfirmedWriteCount != want[id] {
 			t.Errorf("%s: UnconfirmedWriteCount = %d, want %d", id, e.UnconfirmedWriteCount, want[id])
 		}
@@ -442,11 +439,11 @@ func TestList_CountsIncompleteRuns(t *testing.T) {
 	}
 	for _, e := range got {
 		if e.Counts == nil {
-			t.Errorf("%s: Counts = nil, want %+v", e.Board.ID, want[e.Board.ID])
+			t.Errorf("%s: Counts = nil, want %+v", e.ID, want[e.ID])
 			continue
 		}
-		if *e.Counts != want[e.Board.ID] {
-			t.Errorf("%s: Counts = %+v, want %+v", e.Board.ID, *e.Counts, want[e.Board.ID])
+		if *e.Counts != want[e.ID] {
+			t.Errorf("%s: Counts = %+v, want %+v", e.ID, *e.Counts, want[e.ID])
 		}
 	}
 }

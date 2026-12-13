@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -329,6 +330,126 @@ func TestGraphQLErrorsNotAccepted(t *testing.T) {
 			if got := errors.Is(err, port.ErrForbidden); got != tt.forbidden {
 				t.Errorf("errors.Is(err, ErrForbidden) = %v, want %v: %v",
 					got, tt.forbidden, err)
+			}
+		})
+	}
+}
+
+// GitHub が待つ長さを名乗ったら、待ち終わる時刻を添える（#443、ADR 0130）。
+// 画面はそれで「N 秒ほど待ってから」と言う。読むのは retry-after（二次レート
+// 制限）と、残数 0 のときの x-ratelimit-reset（一次、解ける時刻）。
+//
+// **GraphQL が 200 で返したレート制限にも添える。** 一次のレート制限は本文の
+// errors で来ることがあり、ステータスだけを見ていると落ちる。
+func TestRateLimitCarriesRetryAt(t *testing.T) {
+	t.Parallel()
+
+	reset := time.Now().Add(2 * time.Minute).Truncate(time.Second)
+	epoch := func(at time.Time) string { return strconv.FormatInt(at.Unix(), 10) }
+
+	tests := []struct {
+		name    string
+		status  int
+		headers map[string]string
+		body    string
+		after   time.Duration // retry-after から読むなら、その長さ
+		reset   time.Time     // x-ratelimit-reset から読むなら、その時刻
+	}{
+		{
+			name:    "403 二次レート制限",
+			status:  http.StatusForbidden,
+			headers: map[string]string{"x-ratelimit-remaining": "4999", "retry-after": "60"},
+			body:    `{"message":"You have exceeded a secondary rate limit"}`,
+			after:   time.Minute,
+		},
+		{
+			name:    "429 二次レート制限",
+			status:  http.StatusTooManyRequests,
+			headers: map[string]string{"retry-after": "30"},
+			body:    `{"message":"You have exceeded a secondary rate limit"}`,
+			after:   30 * time.Second,
+		},
+		{
+			name:    "403 一次レート制限",
+			status:  http.StatusForbidden,
+			headers: map[string]string{"x-ratelimit-remaining": "0", "x-ratelimit-reset": epoch(reset)},
+			body:    `{"message":"API rate limit exceeded"}`,
+			reset:   reset,
+		},
+		{
+			name:    "200 の GraphQL のレート制限",
+			status:  http.StatusOK,
+			headers: map[string]string{"x-ratelimit-remaining": "0", "x-ratelimit-reset": epoch(reset)},
+			body:    `{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}`,
+			reset:   reset,
+		},
+		{
+			// 解ける時刻を過ぎていれば、待たなくてよい。
+			name:   "解ける時刻を過ぎている",
+			status: http.StatusForbidden,
+			headers: map[string]string{
+				"x-ratelimit-remaining": "0", "x-ratelimit-reset": epoch(time.Now().Add(-time.Minute)),
+			},
+			body: `{"message":"API rate limit exceeded"}`,
+		},
+		{
+			// 残数が残っているのに解ける時刻だけを読むと、レート制限でない失敗に
+			// 待ち時間を添える。
+			name:    "残数が残っている",
+			status:  http.StatusBadGateway,
+			headers: map[string]string{"x-ratelimit-remaining": "4999", "x-ratelimit-reset": epoch(reset)},
+			body:    `<html>502 Bad Gateway</html>`,
+		},
+		{
+			name:   "403 権限不足",
+			status: http.StatusForbidden,
+			body:   `{"message":"Resource not accessible by integration"}`,
+		},
+		{
+			// ログインし直しが要る失敗は、待っても直らない。
+			name:    "401 に retry-after が付いている",
+			status:  http.StatusUnauthorized,
+			headers: map[string]string{"retry-after": "60"},
+			body:    `{"message":"Bad credentials"}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				for k, v := range tt.headers {
+					w.Header().Set(k, v)
+				}
+				w.WriteHeader(tt.status)
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := github.New(github.Config{BaseURL: srv.URL, Token: testToken})
+			if err != nil {
+				t.Fatalf("New() = %v", err)
+			}
+
+			before := time.Now()
+			_, err = c.ListProjectFields(t.Context(), "PVT_1")
+			after := time.Now()
+			if err == nil {
+				t.Fatal("ListProjectFields() = nil, want error")
+			}
+
+			at, ok := port.RetryAt(err)
+			want := tt.after != 0 || !tt.reset.IsZero()
+			if ok != want {
+				t.Fatalf("RetryAt(%v) ok = %v, want %v", err, ok, want)
+			}
+			switch {
+			case !tt.reset.IsZero() && !at.Equal(tt.reset):
+				t.Errorf("RetryAt() = %v, want %v", at, tt.reset)
+			case tt.after != 0 && (at.Before(before.Add(tt.after)) || at.After(after.Add(tt.after))):
+				t.Errorf("RetryAt() = %v, want between %v and %v",
+					at, before.Add(tt.after), after.Add(tt.after))
 			}
 		})
 	}

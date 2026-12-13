@@ -66,9 +66,9 @@ func newAuthRouter(
 //
 // 本番の組み立て口は 1 人しか通さない（#492）。ここで複数を通すのは、2 人目の
 // ログインを要るテストがあるため（usecase.NewAuthService の doc）。
-// stubProvider の既定の利用者（42）、signInAs で入る利用者（1・2）、
-// otherUserProvider（99）。**通さない相手のテストはこれ以外の番号を使う。**
-var testAllowedSubjects = []string{"42", "1", "2", "99"}
+// stubProvider の既定の利用者（42）と、signInAs で入る利用者（1・2）。
+// **通さない相手のテストはこれ以外の番号を使う。**
+var testAllowedSubjects = []string{"42", "1", "2"}
 
 // newAuthDeps は newAuthRouter の組み立てを返す。認可サーバー（ADR 0076）を
 // 足したルーターを作るのに、同じ組み立てから始める。
@@ -147,8 +147,7 @@ func signIn(t *testing.T, r *gin.Engine) *http.Cookie {
 
 // signInAs は identity を差し替えてログインし、cookie を返す。
 //
-// 2 人目のログインを要るテスト（MCP の許可が利用者ごとに分かれること、ボードを
-// 所有者で絞ること）が使う。通す相手は testAllowedSubjects に入れておく。
+// 2 人目のログインを要るテスト（MCP の許可が利用者ごとに分かれること）が使う。通す相手は testAllowedSubjects に入れておく。
 func signInAs(
 	t *testing.T, r *gin.Engine, p *stubProvider, subject, login string,
 ) *http.Cookie {
@@ -665,22 +664,16 @@ func TestExpiredSessionIsRejected(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 所有者による分離（ADR 0016）
+// 所有者で絞らない（ADR 0124）
 // ---------------------------------------------------------------------------
 
-// もう 1 人分のセッションを作る。stubProvider は毎回同じ利用者を返すので、
-// 別の subject を返すものを差し替えて使う。
-type otherUserProvider struct{ stubProvider }
-
-func (p *otherUserProvider) Exchange(context.Context, string, string) (port.Identity, error) {
-	return port.Identity{
-		Provider: "github", Subject: "99", Login: "hubot", DisplayName: "Hubot",
-	}, nil
-}
-
-// ログインした A が、B のボード ID を知っていても触れないこと。
-// 認証だけ入れて認可を入れないのは、鍵をかけずに受付を置いたのと同じ。
-func TestBoards_AreIsolatedBetweenUsers(t *testing.T) {
+// ログインを有効にする前に作ったボードも、ログインした人にそのまま見えて
+// 触れる。所有者で絞っていたころは、このボードが画面から消え、`etoki claim` で
+// 引き受けるまで戻らなかった（ADR 0016）。
+//
+// 一覧・開く・保存・作成先・注釈の 5 つの口を通す。保存は Find を通らない
+// 経路なので、引き当てを別に持っている。
+func TestBoards_LoginSeesBoardsCreatedWithoutLogin(t *testing.T) {
 	t.Parallel()
 
 	db := openTempDB(t)
@@ -692,63 +685,49 @@ func TestBoards_AreIsolatedBetweenUsers(t *testing.T) {
 	mappings := sqlite.NewMappingRepository(db)
 	sessions := sqlite.NewSessionRepository(db)
 
-	// 同じ DB に向いた 2 つのルーター。利用者だけが違う。
-	newFor := func(provider port.IdentityProvider) *gin.Engine {
-		return httpapi.NewRouter(httpapi.Deps{
-			Boards:      usecase.NewBoardService(boards, mappings, usecase.NewBoardLocks()),
-			Annotations: usecase.NewAnnotationService(boards, mappings),
-			Auth:        usecase.NewAuthService(provider, sessions, testAllowedSubjects),
-		})
+	// 認証なしの構成で作ったボード。誰のものでもない。
+	if err := boards.Create(t.Context(), port.Board{
+		ID: "legacy", Name: "ログイン前のボード", Scene: `{"type":"excalidraw","elements":[],"appState":{}}`,
+		CreatedAt: fixedTime, UpdatedAt: fixedTime,
+	}); err != nil {
+		t.Fatalf("seed: %v", err)
 	}
 
-	alice, bob := newFor(&stubProvider{}), newFor(&otherUserProvider{})
-	aliceCookie, bobCookie := signIn(t, alice), signIn(t, bob)
+	r := httpapi.NewRouter(httpapi.Deps{
+		Boards:      usecase.NewBoardService(boards, mappings, usecase.NewBoardLocks()),
+		Annotations: usecase.NewAnnotationService(boards, mappings),
+		Auth:        usecase.NewAuthService(&stubProvider{}, sessions, testAllowedSubjects),
+	})
+	cookie := signIn(t, r)
 
-	rec := doWithCookie(t, alice, http.MethodPost, "/api/boards",
-		newBoardBody("アリスのボード"), aliceCookie)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create: %d %s", rec.Code, rec.Body)
+	rec := withCookie(t, r, http.MethodGet, "/api/boards", cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/boards = %d (%s)", rec.Code, rec.Body)
 	}
-	boardID, _ := decode[map[string]any](t, rec)["id"].(string)
-
-	// 一覧に出ない。
-	list := decode[[]map[string]any](t,
-		withCookie(t, bob, http.MethodGet, "/api/boards", bobCookie))
-	if len(list) != 0 {
-		t.Errorf("他人のボードが一覧に出ている: %+v", list)
-	}
-
-	// ID を知っていても 404。403 にしないのは、ID の総当たりで存在を
-	// 確かめられるようにしないため。
-	if rec = withCookie(t, bob, http.MethodGet, "/api/boards/"+boardID, bobCookie); rec.Code != http.StatusNotFound {
-		t.Errorf("GET /api/boards/{id} = %d, want 404", rec.Code)
+	list := decode[[]map[string]any](t, rec)
+	if len(list) != 1 || list[0]["id"] != "legacy" {
+		t.Errorf("一覧 = %+v, want legacy の 1 枚", list)
 	}
 
-	// 書き換えもできない。ここは Find を通らない経路。
-	// 版は正しい形で送る。基準の欠落で 400 になると、メンバーシップの判定を
-	// 通っていないまま緑になる。
-	rec = doWithCookie(t, bob, http.MethodPut, "/api/boards/"+boardID+"/scene",
-		saveSceneBody(`{"type":"excalidraw","elements":[],"appState":{}}`, fixedTime), bobCookie)
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("PUT scene = %d, want 404 (%s)", rec.Code, rec.Body)
+	if rec = withCookie(t, r, http.MethodGet, "/api/boards/legacy", cookie); rec.Code != http.StatusOK {
+		t.Errorf("GET /api/boards/{id} = %d, want 200 (%s)", rec.Code, rec.Body)
 	}
 
-	// 作成先も設定できない。
-	rec = doWithCookie(t, bob, http.MethodPut, "/api/boards/"+boardID+"/target",
-		map[string]string{"repositoryOwner": "evil", "repositoryName": "r", "projectId": "PVT_x"},
-		bobCookie)
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("PUT target = %d, want 404 (%s)", rec.Code, rec.Body)
+	rec = doWithCookie(t, r, http.MethodPut, "/api/boards/legacy/scene",
+		saveSceneBody(`{"type":"excalidraw","elements":[],"appState":{}}`, fixedTime), cookie)
+	if rec.Code != http.StatusOK {
+		t.Errorf("PUT scene = %d, want 200 (%s)", rec.Code, rec.Body)
 	}
 
-	// 注釈の状態も見えない。
-	if rec = withCookie(t, bob, http.MethodGet, "/api/boards/"+boardID+"/annotations", bobCookie); rec.Code != http.StatusNotFound {
-		t.Errorf("GET annotations = %d, want 404", rec.Code)
+	rec = doWithCookie(t, r, http.MethodPut, "/api/boards/legacy/target",
+		map[string]string{"repositoryOwner": "acme", "repositoryName": "web", "projectId": "PVT_1"},
+		cookie)
+	if rec.Code != http.StatusOK {
+		t.Errorf("PUT target = %d, want 200 (%s)", rec.Code, rec.Body)
 	}
 
-	// 本人には見える。分離できていることと、壊れていることを区別する。
-	if rec = withCookie(t, alice, http.MethodGet, "/api/boards/"+boardID, aliceCookie); rec.Code != http.StatusOK {
-		t.Errorf("所有者本人が見られない: %d (%s)", rec.Code, rec.Body)
+	if rec = withCookie(t, r, http.MethodGet, "/api/boards/legacy/annotations", cookie); rec.Code != http.StatusOK {
+		t.Errorf("GET annotations = %d, want 200 (%s)", rec.Code, rec.Body)
 	}
 }
 

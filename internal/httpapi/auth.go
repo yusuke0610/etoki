@@ -338,12 +338,9 @@ func resolveSession(auth *usecase.AuthService, logger *slog.Logger) gin.HandlerF
 			return
 		}
 
+		// 載せるのは gin の context だけ。読むのは requireAuth とリクエストの
+		// ログで、下流のユースケースは利用者で絞らない（ADR 0124）。
 		c.Set(userContextKey, *user)
-
-		// 下流（ボードの認可、usecase.boardGuard）は context から利用者を引く。
-		// gin.Context ではなく Request の context に載せる必要がある。
-		ctx := port.ContextWithUserID(c.Request.Context(), user.ID)
-		c.Request = c.Request.WithContext(ctx)
 
 		c.Next()
 	}

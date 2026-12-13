@@ -207,7 +207,7 @@ func (s *InterpretationService) prepare(
 		return preparedInterpretation{}, err
 	}
 
-	scene, err := domain.ParseScene([]byte(acc.Board.Scene))
+	scene, err := domain.ParseScene([]byte(acc.Scene))
 	if err != nil {
 		return preparedInterpretation{}, err
 	}
@@ -264,7 +264,7 @@ func (s *InterpretationService) prepare(
 		previous:   toPreviousItems(byAnnotation[annotationID]),
 		baseRunID:  baseRunID,
 		context: InterpretationContext{
-			Premise:           acc.Board.Premise,
+			Premise:           acc.Premise,
 			OtherItems:        others,
 			OmittedOtherItems: omitted,
 		},

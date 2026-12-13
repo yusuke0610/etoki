@@ -25,7 +25,7 @@ type AnnotationCounts struct {
 
 // BoardListEntry は一覧に載せるボード 1 枚。
 type BoardListEntry struct {
-	port.BoardAccess
+	port.Board
 	// Counts は注釈の 3 状態ごとの件数。**シーンを読めなかったら nil。**
 	// 注釈が 1 つも無いボード（0 件）と区別する。
 	Counts *AnnotationCounts
@@ -38,7 +38,7 @@ type BoardListEntry struct {
 	UnconfirmedWriteCount int
 }
 
-// List は操作者がメンバーであるボードを、注釈の件数つきで更新時刻の降順に
+// List はボードを、注釈の件数つきで更新時刻の降順に
 // 返す（#200）。開く前に、どのボードに手を打つものがあるかを見せるため
 // （中核思想 3）。
 //
@@ -56,19 +56,18 @@ type BoardListEntry struct {
 // 見せるだけで、GitHub に照合しにいかない（中核思想 3）。問い合わせはボードごとに
 // 1 本増える。
 func (s *BoardService) List(ctx context.Context) ([]BoardListEntry, error) {
-	actor := actorOf(ctx)
-	listed, err := s.boards.List(ctx, actor)
+	listed, err := s.boards.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	out := make([]BoardListEntry, 0, len(listed))
 	for _, a := range listed {
-		full, err := s.boards.Find(ctx, actor, a.Board.ID)
+		full, err := s.boards.Find(ctx, a.ID)
 		if err != nil {
 			return nil, err
 		}
-		// 一覧を引いてから数えるまでに消えた（かメンバーから外れた）。押しても
+		// 一覧を引いてから数えるまでに消えた。押しても
 		// not_found が返るだけなので並べない。
 		if full == nil {
 			continue
@@ -76,13 +75,13 @@ func (s *BoardService) List(ctx context.Context) ([]BoardListEntry, error) {
 
 		// シーンを読む前に数える。読めなくても数えられるものを、読めなかった
 		// ことに巻き込まない。
-		unconfirmed, err := s.countUnconfirmedWrites(ctx, a.Board.ID)
+		unconfirmed, err := s.countUnconfirmedWrites(ctx, a.ID)
 		if err != nil {
 			return nil, err
 		}
-		entry := BoardListEntry{BoardAccess: a, UnconfirmedWriteCount: unconfirmed}
+		entry := BoardListEntry{Board: a, UnconfirmedWriteCount: unconfirmed}
 
-		scene, err := domain.ParseScene([]byte(full.Board.Scene))
+		scene, err := domain.ParseScene([]byte(full.Scene))
 		if err != nil {
 			// 保存時に検証しているので、ふつうは来ない。来たら件数だけを諦める。
 			// 開けば、読めなかったことはボードの画面に出る。
@@ -90,7 +89,7 @@ func (s *BoardService) List(ctx context.Context) ([]BoardListEntry, error) {
 			continue
 		}
 
-		counts, err := s.countAnnotations(ctx, a.Board.ID, scene)
+		counts, err := s.countAnnotations(ctx, a.ID, scene)
 		if err != nil {
 			return nil, err
 		}

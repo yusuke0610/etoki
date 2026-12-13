@@ -43,7 +43,7 @@ func (s *BoardService) SetPremise(ctx context.Context, id, base, premise string)
 		return err
 	}
 
-	if err := s.boards.UpdatePremise(ctx, actorOf(ctx), id, base, premise); err != nil {
+	if err := s.boards.UpdatePremise(ctx, id, base, premise); err != nil {
 		if errors.Is(err, port.ErrConflict) {
 			return fmt.Errorf("%w: %s", ErrPremiseConflict, id)
 		}

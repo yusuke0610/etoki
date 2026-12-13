@@ -146,6 +146,32 @@ type SyncRun struct {
 	Items []SyncItem
 }
 
+// UnconfirmedResolution は届いたか分からない書き込み 1 件を、開発者が GitHub を
+// 見て確かめた結果（ADR 0126）。
+//
+// **確かめるのは開発者で、etoki ではない**（中核思想 3）。ここに来るのは押された
+// 答えだけで、etoki が自分で照合した結果は来ない。
+type UnconfirmedResolution struct {
+	// RecordID は確かめた行（SyncItem.ID）。
+	RecordID int64
+	// Present は GitHub に在ったか。作成なら draft issue が在った、更新なら
+	// 書き換えが届いていた。
+	//
+	// 在ったなら行は確定に変わり、畳み込み（ADR 0026）に入る。無かったなら
+	// 未確定のまま、畳み込みにも未確定の一覧にも出なくなる。
+	Present bool
+	// ItemID は在った作成のときだけ入れる。開発者が指した item の node ID。
+	//
+	// **更新と、無かったときは空。** 更新は相手の ID をすでに持っており、
+	// 別の ID で上書きすると記録が指す item が入れ替わる。
+	ItemID string
+	// ItemDatabaseID は ItemID と同じ item の数値の識別子（ADR 0057）。0 は
+	// 「知らない」。ItemID と同じく在った作成のときだけ入れる。
+	ItemDatabaseID int64
+	// ResolvedAt は確かめた時刻。
+	ResolvedAt time.Time
+}
+
 // MappingRepository は注釈と draft issue の対応を永続化する。
 type MappingRepository interface {
 	// SaveRun は run とその Items を 1 トランザクションで保存し、発番された
@@ -207,6 +233,20 @@ type MappingRepository interface {
 	// 未確定の作成は、後から確定させる手段が無いので残り続ける。
 	//
 	// **自動では消さない**（中核思想 3）。GitHub を見て確かめるのは開発者。
+	// 確かめた結果を書き込んだもの（ResolveUnconfirmedItem）は返さない。
 	// 並びは記録された順。
 	ListUnconfirmedItemsByBoard(ctx context.Context, boardID string) (map[string][]SyncItem, error)
+
+	// ResolveUnconfirmedItem は届いたか分からない書き込み 1 件に、開発者が確かめた
+	// 結果を書き足す（ADR 0126）。
+	//
+	// **行は消さない。** 書き足すのは結果と時刻で、在ったなら確定に変え、作成なら
+	// item ID も埋める。
+	//
+	// 書けるのは ListUnconfirmedItemsByBoard がその注釈について返す行だけ。
+	// 別の注釈の行、確定している行、もう確かめた行、あとの確定で解けている行は
+	// ErrNotFound を返し、何も書かない。
+	ResolveUnconfirmedItem(
+		ctx context.Context, boardID, annotationID string, r UnconfirmedResolution,
+	) error
 }

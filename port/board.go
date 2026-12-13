@@ -67,8 +67,7 @@ func (t BoardTarget) Selected() bool {
 // スナップショットとバージョニングは行わないため、Scene は常に最新状態のみを
 // 保持する。過去の状態が必要な場合、利用者がボードを複製する運用に委ねる。
 //
-// 所有者は持たない。誰が開けるかはボードの属性ではなくメンバーシップで、
-// 永続化の側（board_members）が持つ（ADR 0017）。
+// 所有者は持たない。ログインを通った 1 人が全部のボードを見る（ADR 0124）。
 type Board struct {
 	// ID はサーバーが発番する UUID。
 	ID string
@@ -118,37 +117,19 @@ type SceneWrite struct {
 	Referenced []string
 }
 
-// BoardAccess は操作者から見たボード 1 枚。操作者がメンバーのボードだけが、
-// この形で引ける。
-//
-// ロールを持っていたころの名残で、ボードを包んでいる。ロールは外した
-// （ADR 0107）。操作者で絞ること（ADR 0016）と一緒に畳む（#496）。
-type BoardAccess struct {
-	// Board はボード本体。
-	Board Board
-}
-
 // BoardRepository はボードを永続化する。
 //
 // 時刻は呼び出し側が与える。実装が time.Now を握ると挙動が時計に依存し、
 // テストが書きづらくなるため。
 //
-// **操作者は引数で受け取る。** ctx から実装が勝手に読む形にすると、絞り忘れても
-// 動いてしまう。引数なら渡し忘れがコンパイルエラーになる（ADR 0016）。
-// メンバーでないボードは「存在しない」ものとして扱う。
-//
-// **ここで見るのは「メンバーかどうか」まで。** メンバーなら、どの操作も通す
-// （ADR 0107）。
+// **操作者では絞らない**（ADR 0124）。etoki は 1 人で使い（ADR 0108）、ログインを
+// 通った 1 人が全部のボードを見る。
 type BoardRepository interface {
-	// Create は新しいボードを保存し、owner をそのボードのメンバーにする。
-	// ID が既存なら誤りとして扱う。
-	//
-	// ボードとメンバーは 1 トランザクションで入れる。片方だけ残ると、誰も
-	// 開けないボードか、指す先の無いメンバーができる。
+	// Create は新しいボードを保存する。ID が既存なら誤りとして扱う。
 	//
 	// **Premise は書かない。** 作った時点の背景は空で、書くのは UpdatePremise
 	// だけ（ADR 0093）。作成の入口は背景を受け取らない。
-	Create(ctx context.Context, b Board, owner string) error
+	Create(ctx context.Context, b Board) error
 	// UpdateScene はシーンと画像と更新時刻を更新し、書いたあとにボードが
 	// 持っている画像の ID を返す。CreatedAt は変えない。
 	//
@@ -160,25 +141,25 @@ type BoardRepository interface {
 	// 画像も足さず消さない。途中まで進んだ状態が残ると、シーンが指す画像が
 	// 欠けるか、どのシーンからも指されない画像が残る。
 	UpdateScene(
-		ctx context.Context, actor, id string, w SceneWrite, base, updatedAt time.Time,
+		ctx context.Context, id string, w SceneWrite, base, updatedAt time.Time,
 	) ([]string, error)
 	// UpdateName は名前だけを更新する。
 	//
 	// **更新時刻は進めない。** `UpdatedAt` はシーンの版であり、保存の照合基準
 	// として使われている（ADR 0020）。名前を直しただけで進めると、そのボードを
-	// 開いている別のメンバーの次の保存が「他の人が保存した」で断られる。誰も
+	// 開いている別のタブの次の保存が「他の人が保存した」で断られる。誰も
 	// シーンを触っていないのに衝突として読まれることになるので、基準を取らない
-	// 書き込みで版を前に出さない（ClaimUnowned と同じ考え方）。
-	UpdateName(ctx context.Context, actor, id, name string) error
+	// 書き込みで版を前に出さない。
+	UpdateName(ctx context.Context, id, name string) error
 	// UpdateTarget は作成先だけを更新する。Scene は変えない。
 	//
 	// **更新時刻は進めない**（UpdateName と同じ、ADR 0092）。版を動かすのは
 	// シーンの保存だけ。作成先を設定しただけで進めると、そのボードを開いている
-	// 別のメンバーの次の保存が、誰もシーンを触っていないのに断られる。
+	// 別のタブの次の保存が、誰もシーンを触っていないのに断られる。
 	//
 	// 固定済みかどうかはここでは見ない。判断に sync_runs が要るため、
 	// ユースケース層が担う（ADR 0014）。
-	UpdateTarget(ctx context.Context, actor, id string, t BoardTarget) error
+	UpdateTarget(ctx context.Context, id string, t BoardTarget) error
 	// UpdateTargetDisplay は作成先の表示用スナップショットだけを更新する。
 	// **作成先そのものも、更新時刻も変えない**（ADR 0037 / 0092）。
 	//
@@ -187,7 +168,7 @@ type BoardRepository interface {
 	//
 	// 送られた ID が保存されている作成先と同じかどうかはここでは見ない。
 	// 引き当ててから比べる必要があるので、ユースケース層が担う。
-	UpdateTargetDisplay(ctx context.Context, actor, id string, d BoardTargetDisplay) error
+	UpdateTargetDisplay(ctx context.Context, id string, d BoardTargetDisplay) error
 	// UpdatePremise はボードの背景だけを更新する（ADR 0093）。
 	//
 	// いまの背景が base と一致するときだけ書く。一致しなければ何も書かず
@@ -196,51 +177,34 @@ type BoardRepository interface {
 	// 置く（ADR 0020 と同じ理由）。
 	//
 	// **更新時刻は進めない**（UpdateName と同じ、ADR 0092）。背景はシーンでは
-	// ないので、版を進めると別のメンバーの次の保存が理由なく断られる。
+	// ないので、版を進めると別のタブの次の保存が理由なく断られる。
 	//
-	// 存在しない、または操作者がメンバーでなければ ErrNotFound。
-	UpdatePremise(ctx context.Context, actor, id, base, premise string) error
-	// Delete はボードを消す。存在しない、または操作者がメンバーでなければ
-	// ErrNotFound。
+	// 存在しなければ ErrNotFound。
+	UpdatePremise(ctx context.Context, id, base, premise string) error
+	// Delete はボードを消す。存在しなければ ErrNotFound。
 	//
-	// board_members / sync_runs / sync_items は一緒に消える。GitHub に作った
+	// sync_runs / sync_items / board_files は一緒に消える。GitHub に作った
 	// draft issue は消さない（消せない）ので、**残った draft issue の出どころは
 	// 辿れなくなる**（ADR 0007 / 0042）。押す前に何が残るかを見せるのは
 	// 呼び出し側の責務。
-	Delete(ctx context.Context, actor, id string) error
-	// Find は ID でボードを、操作者がメンバーなら引く。
-	//
-	// 存在しない、または操作者がメンバーでなければ (nil, nil)。
-	Find(ctx context.Context, actor, id string) (*BoardAccess, error)
+	Delete(ctx context.Context, id string) error
+	// Find は ID でボードを引く。存在しなければ (nil, nil)。
+	Find(ctx context.Context, id string) (*Board, error)
 	// FindWithFiles は Find に加えて、そのボードの画像をすべて返す。
 	//
 	// **シーンと画像は同じ読み取りで揃える。** 別々に読むと、間に入った保存で
 	// シーンが指す画像が欠ける（ADR 0074）。画像まで要るのはボードを開くとき
 	// だけなので、Find には混ぜない。
-	FindWithFiles(ctx context.Context, actor, id string) (*BoardAccess, []BoardFile, error)
+	FindWithFiles(ctx context.Context, id string) (*Board, []BoardFile, error)
 	// FileSizes はボードが持っている画像の ID ごとのバイト数（Data の長さ）を
 	// 返す。画像の中身は読まない。
 	//
-	// **操作者では絞らない。呼ぶ前に Find で確かめること。** 画像は board_id で
-	// しか引けず、その board を取れるのはメンバーだけなので、二重に絞ると、
-	// 絞り忘れたときにどちらが効いているのか分からなくなる（sync_runs と同じ
-	// 理由、ADR 0016）。
+	// **ボードが在るかは見ない。呼ぶ前に Find で確かめること。**
 	FileSizes(ctx context.Context, boardID string) (map[string]int64, error)
-	// List は操作者がメンバーであるボードを UpdatedAt の降順で返す。
+	// List はボードを UpdatedAt の降順で返す。
 	//
 	// **Board.Scene は空文字で返る。** 一覧はシーンを返さないので読まない。
 	// 捨てるために全ボードぶんをメモリへ載せることになる。中身が要るなら
 	// Find で 1 枚ずつ引く。
-	List(ctx context.Context, actor string) ([]BoardAccess, error)
-
-	// CountUnowned は所有者の無いボードの数を返す。
-	//
-	// 認証を有効にした直後に、見えなくなったボードがあることを起動時に
-	// 知らせるために使う。黙って消さない（ADR 0016）。
-	CountUnowned(ctx context.Context) (int, error)
-	// ClaimUnowned は所有者の無いボードをすべて owner のものにし、件数を返す。
-	//
-	// 更新時刻は変えない。引き受けはボードの中身を変えていないので、一覧の
-	// 並びが入れ替わる理由が無い。
-	ClaimUnowned(ctx context.Context, owner string) (int64, error)
+	List(ctx context.Context) ([]Board, error)
 }

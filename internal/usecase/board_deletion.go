@@ -104,5 +104,5 @@ func (s *BoardService) Delete(ctx context.Context, id string) error {
 		return err
 	}
 
-	return s.boards.Delete(ctx, actorOf(ctx), id)
+	return s.boards.Delete(ctx, id)
 }

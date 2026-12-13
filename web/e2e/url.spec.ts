@@ -74,10 +74,9 @@ test.describe("ボードの URL", () => {
     await expect(page.getByRole("heading", { name: BOARD_NAME, level: 1 })).toBeVisible();
   });
 
-  // 非メンバーにも消えたボードにも同じ not_found が返る（ADR 0016 / 0017）。
-  // **URL から開いたときも見せ方を変えない。** 変えると、画面の違いから
-  // ボードの存在を確かめられる。
-  test("権限の無いボード ID は一覧に落ち、URL も戻る", async ({ page }) => {
+  // 消えたボードには not_found が返り、一覧から開いたときと同じものなので、
+  // **URL から開いたときも見せ方を変えない。**
+  test("開けないボード ID は一覧に落ち、URL も戻る", async ({ page }) => {
     await installApi(page, baseMock());
     await page.goto("/?board=someone-elses-board");
 

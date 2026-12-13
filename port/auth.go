@@ -129,9 +129,8 @@ type SessionRepository interface {
 	FindUserByLogin(ctx context.Context, provider, login string) (*User, error)
 	// FindUsers は ID をまとめて引く。見つからなかった ID は結果に現れない。
 	//
-	// メンバー一覧に表示名を添えるのに要る。1 人ずつ引くと、メンバーの数だけ
-	// 問い合わせが増える。**欠けを誤りにしない。** 利用者を消してもボードは
-	// 残る（ADR 0016）ので、指し先の無いメンバーは普通に起こる。
+	// 一覧に表示名を添えるのに要る。1 人ずつ引くと、人数ぶん問い合わせが
+	// 増える。**欠けを誤りにしない。** 指し先の無い ID は普通に起こる。
 	FindUsers(ctx context.Context, ids []string) ([]User, error)
 
 	// CreateSession はセッションを保存する。
@@ -152,33 +151,4 @@ type SessionRepository interface {
 	ConsumeState(ctx context.Context, state string, now time.Time) (*OAuthState, error)
 	// SaveState は発行した state を保存する。
 	SaveState(ctx context.Context, s OAuthState) error
-}
-
-// userIDKey は etoki 側の利用者 ID を context に載せるための鍵。
-//
-// 独自型にして衝突を避ける。文字列の鍵は他のパッケージと衝突しうる。
-//
-// 運ぶのは利用者 ID だけ。Identity ごと載せる案もあったが、読む側が
-// 現れないまま出入口が増える。**どこからも読まれない出入口は、実装しても
-// 何も起きない。** 必要になってから足す（HeaderIdentityProvider を落とした
-// のと同じ理由）。表示名が要る HTTP 層は gin の context で持ち回っている。
-type userIDKey struct{}
-
-// ContextWithUserID は etoki 側の利用者 ID を載せた context を返す。
-//
-// port に置いたのは、外部リポジトリが GitHubTokenSource を自前実装するときに
-// 読むためだった。その口は外したので（ADR 0106）、いまの読み手は internal/ の
-// 中（ボードの認可と LLM の上限）だけ。それでも置き場所は動かさない。これだけを
-// internal/ に移すと、port/ を一部だけ移す形になる（ADR 0001 の追記）。
-//
-// Identity.Subject は認証基盤の ID であって etoki の users.id ではない。
-// ボードの持ち主やメンバーが指すのは後者なので、載せるのはこちら。
-func ContextWithUserID(ctx context.Context, id string) context.Context {
-	return context.WithValue(ctx, userIDKey{}, id)
-}
-
-// UserIDFromContext は context から etoki 側の利用者 ID を取り出す。
-func UserIDFromContext(ctx context.Context) (string, bool) {
-	id, ok := ctx.Value(userIDKey{}).(string)
-	return id, ok
 }

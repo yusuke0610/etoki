@@ -3,21 +3,22 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/yusuke0610/etoki/internal/usecase"
 )
 
-// ボードに触る操作を 1 つの表に並べ、メンバーなら通り、メンバーでなければ
-// 「無い」で返ることを固定する（ADR 0016 / 0107）。
+// ボードに触る操作を 1 つの表に並べ、在るボードなら通り、引き当てられなければ
+// 「無い」で返ることを固定する。操作者では絞らない（ADR 0124）。
 //
 // **落ちる側を書く。** 判定は boardGuard に閉じているので、操作を足したときに
 // 判定を通さないまま引き当てる取りこぼしは、ここに行が増えないことではなく、
-// 非メンバーに ErrBoardNotFound が返らないことで現れる。
+// 無いボードに ErrBoardNotFound が返らないことで現れる。
 func TestBoardGuard(t *testing.T) {
 	t.Parallel()
 
-	// call は 1 つの操作。操作者だけを変えて同じものを呼ぶ。
+	// call は 1 つの操作。ボードの有無だけを変えて同じものを呼ぶ。
 	type call struct {
 		name string
 		do   func(ctx context.Context, boards *fakeBoards) error
@@ -73,7 +74,27 @@ func TestBoardGuard(t *testing.T) {
 			gh := &fakeGitHub{fields: projectFields()}
 			_, err := usecase.NewCreationService(boards, &fakeMappings{}, gh,
 				usecase.NewBoardLocks()).
-				Create(ctx, "board-1", "annot-1", currentContentHash(t), nil, interpretation())
+				Create(ctx, "board-1", "annot-1", currentContentHash(t), nil, interpretation(), nil)
+			return err
+		}},
+		// 未確定の書き込みを確かめる口（ADR 0126）。GitHub を引かない「無かった」で
+		// 通す。判定は GitHub に触る前に済む。
+		{"未確定の確かめ", func(ctx context.Context, boards *fakeBoards) error {
+			mappings := &fakeMappings{}
+			ids := seedUnconfirmed(t, mappings)
+			err := usecase.NewCreationService(boards, mappings, &fakeGitHub{}, usecase.NewBoardLocks()).
+				ResolveUnconfirmed(ctx, "board-1", "annot-1", ids["c1"],
+					usecase.UnconfirmedAnswer{Resolution: usecase.ResolutionAbsent})
+			// 書き込みはボードではなく記録に入るので、boards.writes では見えない。
+			// 弾いたなら記録に書いていないこと、通したなら書いたことをここで見る
+			// （sentinel を包まずに返し、外の判定を落とす）。
+			_, written := mappings.resolvedAt[ids["c1"]]
+			switch {
+			case err != nil && written:
+				return fmt.Errorf("弾いたのに確かめた結果を書いている（%v）", err) //nolint:errorlint // sentinel を包むと外の判定が通ってしまう
+			case err == nil && !written:
+				return errors.New("通したのに確かめた結果を書いていない")
+			}
 			return err
 		}},
 		{"作成先の変更", func(ctx context.Context, boards *fakeBoards) error {
@@ -89,8 +110,8 @@ func TestBoardGuard(t *testing.T) {
 	}
 
 	for _, c := range calls {
-		// メンバーなら、どの操作も通す（ADR 0107）。ロールで分けない。
-		t.Run(c.name+"/メンバー", func(t *testing.T) {
+		// 引き当てられたボードなら、どの操作も通す。操作者では絞らない（ADR 0124）。
+		t.Run(c.name+"/在るボード", func(t *testing.T) {
 			t.Parallel()
 
 			boards := &fakeBoards{board: newBoard(interpretScene)}
@@ -99,12 +120,13 @@ func TestBoardGuard(t *testing.T) {
 			}
 		})
 
-		// メンバーでなければ「無い」として返す。区別すると ID を総当たりして
-		// 他人のボードの存在を確かめられる（ADR 0016）。
-		t.Run(c.name+"/非メンバー", func(t *testing.T) {
+		// 引き当てられなければ ErrBoardNotFound で返し、何も書かない。
+		t.Run(c.name+"/無いボード", func(t *testing.T) {
 			t.Parallel()
 
-			boards := &fakeBoards{board: newBoard(interpretScene), owner: "someone-else"}
+			missing := newBoard(interpretScene)
+			missing.ID = "another-board"
+			boards := &fakeBoards{board: missing}
 			err := c.do(t.Context(), boards)
 
 			if !errors.Is(err, usecase.ErrBoardNotFound) {

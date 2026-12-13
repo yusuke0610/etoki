@@ -408,8 +408,8 @@ func TestOpen_ReturnsFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open() = %v", err)
 	}
-	if opened.Board.Scene != imageScene("file-1") {
-		t.Errorf("Scene = %s", opened.Board.Scene)
+	if opened.Scene != imageScene("file-1") {
+		t.Errorf("Scene = %s", opened.Scene)
 	}
 	want := []port.BoardFile{{ID: "file-1", Data: data}}
 	if !slices.Equal(opened.Files, want) {
@@ -455,7 +455,7 @@ func TestOverLimit_CountsFiles(t *testing.T) {
 				t.Errorf("Open().OverLimit = %v, want %v", opened.OverLimit, c.want)
 			}
 
-			got, err := svc.OverLimit(t.Context(), opened.BoardAccess)
+			got, err := svc.OverLimit(t.Context(), opened.Board)
 			if err != nil {
 				t.Fatalf("OverLimit() = %v", err)
 			}

@@ -350,8 +350,8 @@ func TestSetTarget_RejectsUnknownBoard(t *testing.T) {
 
 	svc := usecase.NewBoardService(&fakeBoards{}, &fakeMappings{}, usecase.NewBoardLocks())
 
-	// 存在しないボードと、メンバーでないボードは同じ扱いにする。区別すると
-	// ID を総当たりして他人のボードの存在を確かめられる（ADR 0016 / 0017）。
+	// 存在しないボードは ErrBoardNotFound で返す（所有者で絞らないので、
+	// 引けないのは無いときだけ。ADR 0124）。
 	if err := svc.SetTarget(t.Context(), "missing", newTarget()); !errors.Is(err, usecase.ErrBoardNotFound) {
 		t.Fatalf("SetTarget() = %v, want ErrBoardNotFound", err)
 	}
@@ -543,7 +543,7 @@ func sceneOfSize(t *testing.T, size int) string {
 }
 
 // 改名は名前だけを書く。**版は進めない**（ADR 0020）。進めると、そのボードを
-// 開いている別のメンバーの次の保存が、誰もシーンを触っていないのに 409 になる。
+// 別のタブで開いているぶんの次の保存が、誰もシーンを触っていないのに 409 になる。
 func TestRename(t *testing.T) {
 	t.Parallel()
 
@@ -692,7 +692,7 @@ func TestCreate_RejectsBoardWithoutTarget(t *testing.T) {
 	svc := usecase.NewCreationService(&fakeBoards{board: board}, &fakeMappings{}, gh,
 		usecase.NewBoardLocks())
 
-	_, err := svc.Create(t.Context(), "board-1", "annot-1", "sha256:whatever", nil, interpretation())
+	_, err := svc.Create(t.Context(), "board-1", "annot-1", "sha256:whatever", nil, interpretation(), nil)
 	if !errors.Is(err, usecase.ErrTargetNotSelected) {
 		t.Fatalf("Create() = %v, want ErrTargetNotSelected", err)
 	}
@@ -713,7 +713,7 @@ func TestCreate_UsesTargetProjectOfBoard(t *testing.T) {
 		usecase.NewBoardLocks())
 
 	if _, err := svc.Create(
-		t.Context(), "board-1", "annot-1", currentContentHash(t), nil, interpretation(),
+		t.Context(), "board-1", "annot-1", currentContentHash(t), nil, interpretation(), nil,
 	); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}

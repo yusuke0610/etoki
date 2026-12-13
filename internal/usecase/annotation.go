@@ -111,8 +111,8 @@ func NewAnnotationService(boards port.BoardRepository, mappings port.MappingRepo
 // なので、キャンバスから frame を消しても記録は残る（ADR 0007）。消えたことを
 // 理由に読めなくすると、いちばん辿りたい場面で辿れない。
 //
-// 認可は状態の一覧と同じ。sync_runs をメンバーで絞らないのも同じ（board を
-// 取れるのはメンバーだけなので、二重に絞らない）。
+// ボードの引き当ては状態の一覧と同じ。sync_runs は board_id で引くだけで、
+// それ以上は絞らない。
 func (s *AnnotationService) ListRuns(
 	ctx context.Context, boardID, annotationID string,
 ) ([]port.SyncRun, error) {
@@ -139,7 +139,7 @@ func (s *AnnotationService) ListStates(
 		return nil, nil, err
 	}
 
-	scene, err := domain.ParseScene([]byte(acc.Board.Scene))
+	scene, err := domain.ParseScene([]byte(acc.Scene))
 	if err != nil {
 		return nil, nil, err
 	}
