@@ -28,7 +28,7 @@ const (
 	ProjectAccessUnknown ProjectAccess = "unknown"
 )
 
-// BoardAccessState は操作者から見たボードの権限。
+// BoardAccessState はボードの権限。
 type BoardAccessState struct {
 	// ProjectAccess は GitHub 側の書き込み可否。
 	ProjectAccess ProjectAccess
@@ -58,14 +58,14 @@ func NewBoardAccessService(
 	}
 }
 
-// Get は操作者から見たボードの権限を返す。
+// Get はボードの作成先に書けるかを返す。
 func (s *BoardAccessService) Get(ctx context.Context, boardID string) (BoardAccessState, error) {
 	acc, err := s.access(ctx, boardID)
 	if err != nil {
 		return BoardAccessState{}, err
 	}
 
-	return BoardAccessState{ProjectAccess: s.projectAccess(ctx, acc.Board.Target)}, nil
+	return BoardAccessState{ProjectAccess: s.projectAccess(ctx, acc.Target)}, nil
 }
 
 // projectAccess は GitHub 側の書き込み可否を確かめる。

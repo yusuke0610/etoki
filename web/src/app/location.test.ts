@@ -5,8 +5,8 @@ import {
   NO_BOARD,
   parseBoardLocation,
   parseConsentRequest,
-  parseLoginDenied,
-  withoutLoginDenied,
+  parseLoginReturn,
+  withoutLoginReturn,
 } from "./location";
 
 describe("parseBoardLocation", () => {
@@ -114,31 +114,38 @@ describe("parseConsentRequest", () => {
   });
 });
 
-describe("parseLoginDenied", () => {
-  // サーバーが戻す形（`/?login=denied`）だけを印として読む。
+describe("parseLoginReturn", () => {
+  // サーバーが戻す形（`/?login=denied` / `cancelled` / `failed`）だけを印として読む。
   it("サーバーが戻す印を読む", () => {
-    expect(parseLoginDenied("?login=denied")).toBe(true);
-    expect(parseLoginDenied("?board=b1&login=denied")).toBe(true);
+    expect(parseLoginReturn("?login=denied")).toBe("denied");
+    expect(parseLoginReturn("?board=b1&login=denied")).toBe("denied");
+    expect(parseLoginReturn("?login=cancelled")).toBe("cancelled");
+    expect(parseLoginReturn("?login=failed")).toBe("failed");
+    expect(parseLoginReturn("?board=b1&login=failed")).toBe("failed");
   });
 
-  it("印でなければ false", () => {
-    expect(parseLoginDenied("")).toBe(false);
-    expect(parseLoginDenied("?login=")).toBe(false);
-    expect(parseLoginDenied("?login=other")).toBe(false);
-    expect(parseLoginDenied("?board=b1")).toBe(false);
+  it("印でなければ null", () => {
+    expect(parseLoginReturn("")).toBeNull();
+    expect(parseLoginReturn("?login=")).toBeNull();
+    expect(parseLoginReturn("?login=other")).toBeNull();
+    expect(parseLoginReturn("?board=b1")).toBeNull();
   });
 });
 
-describe("withoutLoginDenied", () => {
+describe("withoutLoginReturn", () => {
   it("印だけを外し、ほかの param は残す", () => {
-    expect(withoutLoginDenied("?login=denied")).toBe("");
-    expect(withoutLoginDenied("?board=b1&login=denied")).toBe("?board=b1");
-    expect(withoutLoginDenied("?board=b1")).toBe("?board=b1");
-    expect(withoutLoginDenied("")).toBe("");
+    expect(withoutLoginReturn("?login=denied")).toBe("");
+    expect(withoutLoginReturn("?board=b1&login=failed")).toBe("?board=b1");
+    expect(withoutLoginReturn("?board=b1")).toBe("?board=b1");
+    expect(withoutLoginReturn("")).toBe("");
   });
 
   // 外したあとは印として読めない。ログインし直したときの戻り先に載らない。
   it("外したあとは印として読めない", () => {
-    expect(parseLoginDenied(withoutLoginDenied("?board=b1&login=denied"))).toBe(false);
+    for (const reason of ["denied", "cancelled", "failed"]) {
+      expect(
+        parseLoginReturn(withoutLoginReturn(`?board=b1&login=${reason}`)),
+      ).toBeNull();
+    }
   });
 });

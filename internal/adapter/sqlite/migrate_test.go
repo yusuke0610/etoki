@@ -376,30 +376,18 @@ func TestMigrate_ExistingBoardsAreUnselectedAndUnowned(t *testing.T) {
 		t.Fatalf("Migrate: %v", err)
 	}
 
-	b, err := sqlite.NewBoardRepository(db).Find(t.Context(), "", "legacy")
+	b, err := sqlite.NewBoardRepository(db).Find(t.Context(), "legacy")
 	if err != nil {
 		t.Fatalf("Find: %v", err)
 	}
 	if b == nil {
 		t.Fatal("移行でボードが消えている")
 	}
-	if b.Board.Target != (port.BoardTarget{}) {
-		t.Errorf("Target = %+v, want ゼロ値（未選択）", b.Board.Target)
+	if b.Target != (port.BoardTarget{}) {
+		t.Errorf("Target = %+v, want ゼロ値（未選択）", b.Target)
 	}
-	if b.Board.Target.Selected() {
+	if b.Target.Selected() {
 		t.Error("未選択のはずが Selected() が true")
-	}
-	// 0005 は所有者をメンバー行に移す。空文字の所有者は「認証なしの所有者」
-	// 1 人としてそのままメンバーになる（ADR 0016）。上の Find（操作者は空文字）で
-	// 引けたことがそれを示す。
-
-	// 所有者が無いので、認証を有効にすると引き受けの対象として数えられる。
-	n, err := sqlite.NewBoardRepository(db).CountUnowned(t.Context())
-	if err != nil {
-		t.Fatalf("CountUnowned: %v", err)
-	}
-	if n != 1 {
-		t.Errorf("CountUnowned = %d, want 1", n)
 	}
 }
 

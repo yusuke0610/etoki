@@ -13,6 +13,17 @@ import (
 // fieldsPageSize は一度に取得するカスタムフィールドの数。
 const fieldsPageSize = 100
 
+// itemsPageSize は一度に取得する Project の item の数。GraphQL の上限。
+const itemsPageSize = 100
+
+// maxItemPages は FindProjectItem が辿るページ数の上限。
+//
+// **ここだけクライアント側で探す。** 数値の識別子で item を引く口が GraphQL に
+// 無いので、1 件を探すのに一覧を辿る。辿る量は Project の大きさで決まり、上限が
+// 無いと 1 回押すだけで何百回も問い合わせうる（internal/adapter/github/CLAUDE.md の
+// 「件数上限とは別に、ページ数の上限も置く」）。当たったら「見ていない」と返す。
+const maxItemPages = 100
+
 // CanWriteProject は現在の利用者がその Project に書けるかを返す。
 //
 // **これで作成を弾かない。表示にだけ使う**（ADR 0017）。実際の可否は作成時に
@@ -143,10 +154,11 @@ func (c *Client) UpdateDraftIssue(
 		return port.ProjectItemRef{}, errors.New("github: draft issue title is required")
 	}
 
-	draftID, databaseID, err := c.draftIssueContentID(ctx, itemID)
+	content, err := c.draftIssueContent(ctx, itemID)
 	if err != nil {
 		return port.ProjectItemRef{}, err
 	}
+	draftID, databaseID := content.id, content.databaseID
 
 	var resp updateDraftIssueResponse
 	vars := map[string]any{"draftIssueId": draftID, "title": item.Title, "body": item.Body}
@@ -158,30 +170,123 @@ func (c *Client) UpdateDraftIssue(
 	return port.ProjectItemRef{ItemID: itemID, DatabaseID: databaseID}, nil
 }
 
-// draftIssueContentID は ProjectV2Item の ID から DraftIssue content の ID と、
-// item の数値の識別子を引く。識別子は読めなければ 0。
+// ReadDraftIssue は draft issue のいまの title と body を読む（ADR 0125）。
+//
+// 引き当ては UpdateDraftIssue の 1 往復目と同じクエリで行う。draft issue で
+// なければ同じエラーを返すので、読めた item は書き換えられる item と一致する。
+func (c *Client) ReadDraftIssue(ctx context.Context, itemID string) (port.DraftIssue, error) {
+	if itemID == "" {
+		return port.DraftIssue{}, errors.New("github: item id is required")
+	}
+
+	content, err := c.draftIssueContent(ctx, itemID)
+	if err != nil {
+		return port.DraftIssue{}, err
+	}
+
+	return port.DraftIssue{Title: content.title, Body: content.body}, nil
+}
+
+// draftContent は ProjectV2Item から引き当てた DraftIssue の中身。
+type draftContent struct {
+	// id は DraftIssue content の ID。更新の mutation が要求する。
+	id string
+	// databaseID は item の数値の識別子。読めなければ 0。
+	databaseID int64
+	title      string
+	body       string
+}
+
+// draftIssueContent は ProjectV2Item の ID から DraftIssue の中身を引く。
 //
 // **draft issue でなければ書き換えない。** Project には本物の issue や PR も
 // 並ぶ。etoki が作った item が誰かの手で置き換わっている可能性もあるので、
 // 中身を確かめずに更新を投げると、他人の issue を書き換えうる。
-func (c *Client) draftIssueContentID(ctx context.Context, itemID string) (string, int64, error) {
+func (c *Client) draftIssueContent(ctx context.Context, itemID string) (draftContent, error) {
 	var resp itemContentResponse
 	if err := c.do(ctx, queryItemContent, map[string]any{"itemId": itemID}, &resp); err != nil {
-		return "", 0, err
+		// 消された item を引くと、`node: null` に NOT_FOUND が添えて返る。
+		// エラーのままにすると「読めなかった」の 502 に落ち、消えたことと
+		// 項目ごとの出口が届かない（#434）。
+		if errors.Is(err, errNotFound) {
+			return draftContent{}, fmt.Errorf("github: item %s is not a draft issue (not found): %w: %w", itemID, port.ErrDraftGone, err)
+		}
+		return draftContent{}, err
 	}
 
 	content := resp.Node.Content
 	if content.ID == "" {
 		// __typename は DraftIssue 以外のときに何であるかを示す。空なら item
 		// そのものが無い（消された、別の Project を指している）。
-		kind := content.Typename
+		//
+		// 何であったかで sentinel を分ける（#434）。ユースケース層が項目ごとに
+		// 「変換された」「消えた」と止める。文言は手掛かりとして残す。
+		kind, reason := content.Typename, port.ErrDraftConverted
 		if kind == "" {
-			kind = "not found"
+			kind, reason = "not found", port.ErrDraftGone
 		}
-		return "", 0, fmt.Errorf("github: item %s is not a draft issue (%s)", itemID, kind)
+		return draftContent{}, fmt.Errorf("github: item %s is not a draft issue (%s): %w", itemID, kind, reason)
 	}
 
-	return content.ID, parseDatabaseID(resp.Node.FullDatabaseID), nil
+	return draftContent{
+		id:         content.ID,
+		databaseID: parseDatabaseID(resp.Node.FullDatabaseID),
+		title:      content.Title,
+		body:       content.Body,
+	}, nil
+}
+
+// FindProjectItem は Project の item を数値の識別子で引く（ADR 0126）。
+//
+// **一覧を辿って探す。** GraphQL には ProjectV2Item を数値の識別子で引く口が
+// 無く、node ID は開発者の手元（URL）に無い。見つけたらそこで止め、上限まで
+// 辿っても無ければ Truncated を立てる。
+//
+// 中身が draft issue かどうかは返すだけで、弾かない。在ったことと、etoki が
+// 結んでよい相手かどうかは別の問いで、後者はユースケース層が答える。
+func (c *Client) FindProjectItem(
+	ctx context.Context, projectID string, databaseID int64,
+) (port.ProjectItemLookup, error) {
+	if projectID == "" {
+		return port.ProjectItemLookup{}, errors.New("github: project id is required")
+	}
+	if databaseID <= 0 {
+		return port.ProjectItemLookup{}, fmt.Errorf("github: invalid item database id %d", databaseID)
+	}
+
+	var after *string
+	for range maxItemPages {
+		var resp projectItemsResponse
+		vars := map[string]any{"projectId": projectID, "first": itemsPageSize, "after": after}
+		if err := c.do(ctx, queryProjectItems, vars, &resp); err != nil {
+			return port.ProjectItemLookup{}, err
+		}
+
+		// Project を読めないと node が null で届き、items も空になる。見つからない
+		// のと同じに扱う（port の約束）。
+		for _, n := range resp.Node.Items.Nodes {
+			if parseDatabaseID(n.FullDatabaseID) != databaseID {
+				continue
+			}
+			return port.ProjectItemLookup{Item: &port.ProjectItem{
+				ItemID:     n.ID,
+				DatabaseID: databaseID,
+				DraftIssue: n.Content.Typename == "DraftIssue",
+			}}, nil
+		}
+
+		page := resp.Node.Items.PageInfo
+		next, err := nextCursor("project items", page.HasNextPage, page.EndCursor, after)
+		if err != nil {
+			return port.ProjectItemLookup{}, err
+		}
+		if next == nil {
+			return port.ProjectItemLookup{}, nil
+		}
+		after = next
+	}
+
+	return port.ProjectItemLookup{Truncated: true}, nil
 }
 
 // SetItemFieldValue はアイテムのカスタムフィールドに値を設定する。
@@ -299,13 +404,17 @@ type createDraftIssueResponse struct {
 // **`... on DraftIssue` を通らなければ id は返らない。** 本物の issue や PR が
 // 紐づいた item では `__typename` だけが返り、それが「draft issue ではない」の
 // 判定材料になる。
+//
+// title と body は書き換える前の確かめ（ReadDraftIssue、ADR 0125）に使う。
+// 更新の引き当てでも同じクエリを通す。クエリを分けると、読めるのに書けない
+// item の判定が 2 つになる。
 const queryItemContent = `query($itemId: ID!) {
   node(id: $itemId) {
     ... on ProjectV2Item {
       fullDatabaseId
       content {
         __typename
-        ... on DraftIssue { id }
+        ... on DraftIssue { id title body }
       }
     }
   }
@@ -318,6 +427,8 @@ type itemContentResponse struct {
 		Content        struct {
 			Typename string `json:"__typename"`
 			ID       string `json:"id"`
+			Title    string `json:"title"`
+			Body     string `json:"body"`
 		} `json:"content"`
 	} `json:"node"`
 }
@@ -352,4 +463,39 @@ type setItemFieldValueResponse struct {
 			ID string `json:"id"`
 		} `json:"projectV2Item"`
 	} `json:"updateProjectV2ItemFieldValue"`
+}
+
+// queryProjectItems は Project の item を 1 ページ取る。
+//
+// 照合に使うのは `fullDatabaseId`（URL の `itemId`、ADR 0057）。中身は
+// `__typename` だけを取り、draft issue かどうかを決める材料にする。
+const queryProjectItems = `query($projectId: ID!, $first: Int!, $after: String) {
+  node(id: $projectId) {
+    ... on ProjectV2 {
+      items(first: $first, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id
+          fullDatabaseId
+          content { __typename }
+        }
+      }
+    }
+  }
+}`
+
+type projectItemsResponse struct {
+	Node struct {
+		Items struct {
+			PageInfo pageInfo `json:"pageInfo"`
+			Nodes    []struct {
+				ID string `json:"id"`
+				// FullDatabaseID は createDraftIssueResponse と同じく生のまま受ける。
+				FullDatabaseID json.RawMessage `json:"fullDatabaseId"`
+				Content        struct {
+					Typename string `json:"__typename"`
+				} `json:"content"`
+			} `json:"nodes"`
+		} `json:"items"`
+	} `json:"node"`
 }

@@ -9,7 +9,7 @@ import {
 } from "./annotationLabel";
 import { sortByState } from "./annotationOrder";
 import { DetachedSection } from "./DetachedSection";
-import type { RunsProps } from "./panelShared";
+import type { ResolutionProps, RunsProps } from "./panelShared";
 import type { ProjectLink } from "../target/projectLink";
 
 /**
@@ -77,6 +77,8 @@ type Props = {
   listed: boolean;
   frames: FramesProps;
   runs: RunsProps;
+  /** 届いたか分からない書き込みを確かめた結果で解く口（ADR 0126）。 */
+  resolution: ResolutionProps;
   /** 未保存の変更があるとき、状態表示は古い可能性がある。 */
   stale: boolean;
   /** 作成先へのリンク。組めなければ null（ADR 0025）。 */
@@ -101,6 +103,7 @@ export function AnnotationPanel({
   listed,
   frames,
   runs,
+  resolution,
   stale,
   projectLink,
   onOpenDetail,
@@ -217,7 +220,12 @@ export function AnnotationPanel({
         {unsaved > 0 && <p className="hint">{unsavedNotice(unsaved)}</p>}
       </section>
 
-      <DetachedSection annotations={detached} runs={runs} projectLink={projectLink} />
+      <DetachedSection
+        annotations={detached}
+        runs={runs}
+        resolution={resolution}
+        projectLink={projectLink}
+      />
 
       {/*
         付け外しの口は一覧の下に置く。いちばん読むのは一覧で、こちらは

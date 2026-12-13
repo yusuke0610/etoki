@@ -30,6 +30,7 @@ const (
 	RuleParentIsEpic     RuleID = "parentIsEpic"
 	RulePreviousRef      RuleID = "previousRef"
 	RulePreviousItemID   RuleID = "previousItemId"
+	RuleParentItemID     RuleID = "parentItemId"
 	RuleGranularityIssue RuleID = "granularityIssue"
 	RuleGranularityEpic  RuleID = "granularityEpic"
 )
@@ -126,6 +127,9 @@ var Rules = []Rule{
 	// ParseInterpretation が解決する（ADR 0026）。画面や API を直接叩く経路で
 	// だけ検査に掛かるので、指示は無い。
 	{RulePreviousItemID, ""},
+	// parentItemId も LLM には出させない（ADR 0134）。前に作った epic を書き換え
+	// ずにその下へ足すとき、画面が送る。
+	{RuleParentItemID, ""},
 }
 
 // InterpretationConstraints は Rules を LLM に出す制約一覧の形にする。

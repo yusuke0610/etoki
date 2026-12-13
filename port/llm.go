@@ -34,6 +34,8 @@ var (
 	// なのでこれを名乗ってよい（#444）。**etoki 自身の実行の
 	// 上限（ADR 0044）とは別物。** 時間をおけば通る見込みがある点は同じだが、
 	// 待つ相手が違う。
+	//
+	// 向こうが待つ長さを名乗っていれば、WithRetryAt で添えてよい（ADR 0130）。
 	ErrLLMOverloaded = errors.New("etoki: llm upstream is busy or failing")
 )
 

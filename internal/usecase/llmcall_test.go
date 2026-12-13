@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yusuke0610/etoki/internal/usecase"
 	"github.com/yusuke0610/etoki/port"
@@ -119,6 +120,55 @@ func TestLLMCallError_MapsCauseWithoutNesting(t *testing.T) {
 				}
 				if len(llm.requests) != 1 {
 					t.Errorf("LLM 呼び出し回数 = %d, want 1（再送しない）", len(llm.requests))
+				}
+			})
+		}
+	}
+}
+
+// 実装が添えた待ち終わりの時刻（port.WithRetryAt）は、包み直しても落とさない
+// （#443、ADR 0130）。混雑を名乗った失敗は元のエラーを %v で文言だけにするので、
+// 付け直さないと画面に届かない。
+func TestLLMCallError_KeepsRetryAt(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 12, 11, 12, 0, 30, 0, time.UTC)
+	tests := []struct {
+		name  string
+		cause error
+		want  error
+	}{
+		{
+			name:  "混雑を名乗る",
+			cause: port.WithRetryAt(fmt.Errorf("%w: messages api: 529", port.ErrLLMOverloaded), at),
+			want:  usecase.ErrLLMOverloaded,
+		},
+		{
+			name: "使用量を添えた包みの下",
+			cause: &port.UsageError{Err: port.WithRetryAt(
+				fmt.Errorf("%w: messages api: 429", port.ErrLLMOverloaded), at)},
+			want: usecase.ErrLLMOverloaded,
+		},
+		{
+			// 名乗らない失敗は元のエラーを %w で包むので、そのまま辿れる。code で
+			// 絞らない（どの code に写っても、実装が名乗った待ち時間は載せる）。
+			name:  "名乗らない失敗",
+			cause: port.WithRetryAt(errors.New("busy"), at),
+			want:  usecase.ErrLLMUnavailable,
+		},
+	}
+
+	for caller, call := range llmCallers {
+		for _, tt := range tests {
+			t.Run(caller+"/"+tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				err := call(t, &fakeLLM{err: tt.cause})
+				if !errors.Is(err, tt.want) {
+					t.Errorf("err = %v, want %v", err, tt.want)
+				}
+				if got, ok := port.RetryAt(err); !ok || !got.Equal(at) {
+					t.Errorf("RetryAt(%v) = (%v, %v), want (%v, true)", err, got, ok, at)
 				}
 			})
 		}

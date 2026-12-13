@@ -13,7 +13,7 @@ import { numberedLabel } from "./annotationLabel";
 import { AnnotationFace } from "./AnnotationFace";
 import { annotationCardButtonId } from "./AnnotationPanel";
 import type { InterpretationState } from "./interpretationHistory";
-import type { CreationState, RunsProps } from "./panelShared";
+import type { CreationState, ResolutionProps, RunsProps } from "./panelShared";
 import type { ProjectLink } from "../target/projectLink";
 
 /** 解釈の実行と、引いた結果の選び直し。 */
@@ -135,6 +135,8 @@ type Props = {
   interpretation: InterpretationProps;
   creation: CreationProps;
   runs: RunsProps;
+  /** 届いたか分からない書き込みを確かめた結果で解く口（ADR 0126）。 */
+  resolution: ResolutionProps;
   /** 未保存の変更があるか。「絵解く」が保存してから読むことを案内する（ADR 0077）。 */
   stale: boolean;
   projectLink: ProjectLink | null;
@@ -168,6 +170,7 @@ export function AnnotationDetail({
   interpretation,
   creation,
   runs,
+  resolution,
   stale,
   projectLink,
   targetLabel,
@@ -250,6 +253,7 @@ export function AnnotationDetail({
             interpretation={interpretation}
             creation={creation}
             runs={runs}
+            resolution={resolution}
             stale={stale}
             projectLink={projectLink}
             targetLabel={targetLabel}

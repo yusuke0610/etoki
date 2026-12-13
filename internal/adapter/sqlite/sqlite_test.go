@@ -42,7 +42,7 @@ func seedBoard(t *testing.T, db *sql.DB, id string) {
 		Scene:     `{"elements":[]}`,
 		CreatedAt: baseTime,
 		UpdatedAt: baseTime,
-	}, "")
+	})
 	if err != nil {
 		t.Fatalf("seed board: %v", err)
 	}

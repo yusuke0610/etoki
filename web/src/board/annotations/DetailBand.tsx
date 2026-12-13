@@ -22,7 +22,10 @@ export type InterpretControl = {
   cancelling?: boolean;
 };
 
-/** 帯の「GitHub に作成する」。解釈を 1 件選んでいるときだけ渡す。 */
+/**
+ * 帯の作成ボタン。解釈を 1 件選んでいるときだけ渡す。文言は送るものに合わせて
+ * 変わる（「GitHub に作成する」「GitHub で更新する」など、`createButtonLabel`）。
+ */
 export type CreateControl =
   /** GitHub が未設定、または Project に書けない。ボタンは出さず、理由だけを出す。 */
   | { kind: "unavailable"; text: string }
@@ -33,6 +36,8 @@ export type CreateControl =
       blocked: string | null;
       /** 押せるときに出す、取り消せないことと作る先の文。 */
       notice: string;
+      /** ボタンの文言。待つあいだと押す前（`createButtonLabel`）。 */
+      label: { idle: string; running: string };
       onCreate: () => void;
     };
 
@@ -141,7 +146,7 @@ export function DetailBand({
             createReady.blocked !== null ? createBlockedId : createNoticeId
           }
         >
-          {createReady.running ? "作成中…" : "GitHub に作成する"}
+          {createReady.running ? createReady.label.running : createReady.label.idle}
         </button>
       )}
     </div>

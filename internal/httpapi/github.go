@@ -110,5 +110,5 @@ func (h *handlers) failCatalog(c *gin.Context, err error) {
 		slog.String("path", c.Request.URL.Path), slog.Any("error", err))
 	// GitHub が返した本文をそのまま載せる。画面は既定で畳むが、開けば
 	// レート制限や権限不足の手掛かりになる。
-	errorJSON(c, http.StatusBadGateway, apitypes.ErrorCodeGithubUnavailable, err.Error())
+	upstreamErrorJSON(c, http.StatusBadGateway, apitypes.ErrorCodeGithubUnavailable, err.Error(), err)
 }

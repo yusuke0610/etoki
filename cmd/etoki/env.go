@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -28,6 +30,19 @@ const envAllowedOrigins = "ETOKI_ALLOWED_ORIGINS"
 // envLLMTimeout は LLM の 1 回の呼び出しを待つ上限（ADR 0104）。時間切れの本文に
 // 添える案内（SetupHints.LLMCallTimeout、#444）も同じ名前を指す。
 const envLLMTimeout = "ETOKI_LLM_TIMEOUT"
+
+// envLogFormat はログの形を選ぶ（ADR 0128）。
+const envLogFormat = "ETOKI_LOG_FORMAT"
+
+// ログの形。text は人が端末で読む形、json は基盤のログの仕組みが 1 行ずつ読む形。
+const (
+	logFormatText = "text"
+	logFormatJSON = "json"
+)
+
+// defaultLogFormat は ETOKI_LOG_FORMAT が未設定のときの形。手元の開発（`make dev`）
+// では読むのが人なので、テキストに置く（ADR 0128）。
+const defaultLogFormat = logFormatText
 
 // defaultDBPath は ETOKI_DB_PATH が未設定のときに使う SQLite ファイル。
 const defaultDBPath = "etoki.db"
@@ -136,4 +151,34 @@ func splitList(raw string) []string {
 		}
 	}
 	return out
+}
+
+// logFormat はログの形を読む。未設定なら既定（テキスト）。
+//
+// **読めない値を既定に倒さない。** `JSON` や `structured` を黙ってテキストに
+// 倒すと、基盤では重さもフィールドも拾えないまま動き続け、ログを読む段に
+// なって初めて気づく（positiveInt と同じ理由）。
+func logFormat() (string, error) {
+	switch raw := os.Getenv(envLogFormat); raw {
+	case "":
+		return defaultLogFormat, nil
+	case logFormatText, logFormatJSON:
+		return raw, nil
+	default:
+		return "", fmt.Errorf("%s must be %s or %s, got %q", envLogFormat, logFormatText, logFormatJSON, raw)
+	}
+}
+
+// newLogger は形に合わせて slog のロガーを組み立てる。format は logFormat が
+// 返した値に限る。
+//
+// **キーは slog の既定（time / level / msg）のまま出す。** 基盤が重さをどの
+// キーで読むかは最初のデプロイで確かめてから決める（#501）。特定の基盤が
+// 特別に扱う名前を決め打ちにしない（ADR 0108）。
+func newLogger(w io.Writer, format string) *slog.Logger {
+	opts := &slog.HandlerOptions{Level: slog.LevelInfo}
+	if format == logFormatJSON {
+		return slog.New(slog.NewJSONHandler(w, opts))
+	}
+	return slog.New(slog.NewTextHandler(w, opts))
 }

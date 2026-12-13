@@ -41,7 +41,7 @@ React フロントエンドからなる。**1 人専用で、クラウドに載�
 | ---------------------------------- | ------------------------------------------------------------------------ |
 | `CONTRIBUTING.md`                  | 仕様の正本・ブランチ・コミット・PR 本文・レビュー対応・マージ・CI        |
 | `.github/pull_request_template.md` | PR 本文の雛形                                                            |
-| `internal/CLAUDE.md`               | 3 状態判定のデータフロー、保存と実行の記録、ボードの持ち主と権限         |
+| `internal/CLAUDE.md`               | 3 状態判定のデータフロー、保存と実行の記録、ボードの権限                 |
 | `internal/**/CLAUDE.md`            | パッケージで閉じる約束（一覧は `internal/CLAUDE.md`）                    |
 | `web/CLAUDE.md`                    | 画面をまたぐ約束、報告にブラウザの実行結果を添える、vite の設定          |
 | `web/**/CLAUDE.md`                 | 機能のディレクトリと E2E で閉じる約束（一覧は `web/CLAUDE.md`）          |
@@ -204,11 +204,12 @@ GitHub App を設定するとログインを要求する（ADR 0015）。**ロ�
 | 誰であるかを決める基盤 | `port.IdentityProvider`  |
 | セッションの置き場所   | `port.SessionRepository` |
 
-- **利用者は `context.Context` で運ぶ。** 出入口は `port.ContextWithUserID` /
-  `port.UserIDFromContext`。読むのはボードの認可と LLM の上限。
+- **ボードも LLM の上限もジョブも、利用者で分けない**（ADR 0124）。ログインを
+  通った 1 人が全部を見る。利用者をユースケース層へ運ぶ口は持たない。誰として
+  通ったかは、ルーターの中でリクエストのログに載せるだけ。
 - **MCP の入口（`/mcp`）は、認証ありの構成では etoki が発行したトークンでだけ
   通す**（ADR 0076）。etoki が認可サーバーになり、「誰であるか」は既存のログイン
-  （`port.IdentityProvider`）で決め、利用者は同じく `port.ContextWithUserID` で運ぶ。
+  （`port.IdentityProvider`）で決め、トークンの利用者をリクエストのログに載せる。
   許可の保存先（`port.OAuthGrantRepository`）を渡さなければ 503 のまま開かない
   （ADR 0071）。**画面の cookie で `/mcp` を通さず、`/api` は Bearer を受けない。**
   **同意は毎回人に訊く。** 登録は誰でもできるので、自動で許すと code を横取りされる。
@@ -219,7 +220,7 @@ GitHub App を設定するとログインを要求する（ADR 0015）。**ロ�
   見て分岐しない。作成先の候補は PAT の持ち主が見えるリポジトリ（GraphQL）の
   1 本で、App のインストール経由の経路は持たない（ADR 0106）。
 
-ボードの持ち主と権限は `internal/CLAUDE.md`。Gin ハンドラと MCP の入口の約束、
+ボードの権限は `internal/CLAUDE.md`。Gin ハンドラと MCP の入口の約束、
 Origin 検証は `internal/httpapi/CLAUDE.md`。
 
 ## 貢献の手順

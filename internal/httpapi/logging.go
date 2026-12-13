@@ -1,7 +1,12 @@
 package httpapi
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
+	"runtime/debug"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -53,4 +58,50 @@ func levelFor(status int) slog.Level {
 	default:
 		return slog.LevelInfo
 	}
+}
+
+// recoverPanics はハンドラの panic を受けて 500 を返し、slog に 1 件で残す。
+//
+// **gin.Recovery を使わないのは、slog の外に書くから**（#501）。あちらは色の
+// 前置きをつけた複数行を自分の writer に書くので、JSON の形を選んでも panic
+// だけが 1 件のログにならず、1 行ずつ読む基盤では行ごとに割れる。スタックは
+// 属性の値に入れる。値の中の改行は、テキストでも JSON でもエスケープされる。
+//
+// 切れた接続（EPIPE / ECONNRESET / http.ErrAbortHandler）の扱いは gin.Recovery に
+// 揃える。不具合ではないのでスタックを残さず warn に留め、書けない応答に 500 を
+// 書かない。
+func recoverPanics(logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		defer func() {
+			rec := recover()
+			if rec == nil {
+				return
+			}
+			attrs := []slog.Attr{
+				slog.String("method", c.Request.Method),
+				slog.String("path", c.Request.URL.Path),
+			}
+			if err, ok := rec.(error); ok && brokenConnection(err) {
+				logger.LogAttrs(c.Request.Context(), slog.LevelWarn, "connection lost while responding",
+					append(attrs, slog.String("error", err.Error()))...)
+				_ = c.Error(err)
+				c.Abort()
+				return
+			}
+			logger.LogAttrs(c.Request.Context(), slog.LevelError, "panic recovered",
+				append(attrs,
+					slog.String("panic", fmt.Sprint(rec)),
+					slog.String("stack", string(debug.Stack())))...)
+			c.AbortWithStatus(http.StatusInternalServerError)
+		}()
+		c.Next()
+	}
+}
+
+// brokenConnection は、応答を書いている途中で相手との接続が切れたことを表す
+// エラーかを返す。
+func brokenConnection(err error) bool {
+	return errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, http.ErrAbortHandler)
 }

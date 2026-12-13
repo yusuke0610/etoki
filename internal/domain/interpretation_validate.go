@@ -64,6 +64,14 @@ func validateItems(items []InterpretedItem) ValidationErrors {
 	// 弾いているが、作成のリクエストは画面から送られてくるので、そこを通らない
 	// 経路でも 1 つの draft issue に 2 件が向かうのを防ぐ必要がある。
 	claimed := make(map[string]string, len(items))
+	// このリクエストで書き換える item。parentItemId で指させない（ADR 0134）。
+	// 上の claimed は回しながら埋めるので、後ろに並んだ書き換えを見落とす。
+	overwritten := make(map[string]struct{}, len(items))
+	for _, it := range items {
+		if it.PreviousItemID != nil {
+			overwritten[*it.PreviousItemID] = struct{}{}
+		}
+	}
 
 	for i, it := range items {
 		field := func(name string) string { return fmt.Sprintf("items[%d].%s", i, name) }
@@ -150,6 +158,7 @@ func validateItems(items []InterpretedItem) ValidationErrors {
 		}
 
 		errs = append(errs, validateParent(it, kindByLocalID, field)...)
+		errs = append(errs, validateParentItemID(it, overwritten, field)...)
 	}
 
 	return errs
@@ -230,6 +239,34 @@ func validateParent(it InterpretedItem, kindByLocalID map[string]ItemKind, field
 	return nil
 }
 
+// validateParentItemID は GitHub にある epic を指す親参照を検べる（ADR 0134）。
+//
+// 見るのは入力だけで決まる組み合わせ。指す先がその注釈の epic かは、畳み込みを
+// 持っている CreationService が見る。
+func validateParentItemID(it InterpretedItem, overwritten map[string]struct{}, field func(string) string) ValidationErrors {
+	if it.ParentItemID == nil {
+		return nil
+	}
+	id := *it.ParentItemID
+
+	var msg string
+	switch _, dup := overwritten[id]; {
+	case id == "":
+		msg = "parentItemId を空文字にはできません。GitHub にある epic を親にしないなら null にしてください"
+	case it.Kind == KindEpic:
+		msg = "epic は親を持てません。parentItemId を null にしてください"
+	case it.ParentLocalID != nil:
+		msg = "parentLocalId と parentItemId は同時に指定できません。どちらか一方にしてください"
+	case dup:
+		// parentItemId で指すと、子の Parent には書き換える前のタイトルが入る。
+		msg = fmt.Sprintf("parentItemId %q はこのリクエストで書き換える epic です。"+
+			"書き換えた後のタイトルを親にするため、その項目の localId を parentLocalId で指してください", id)
+	default:
+		return nil
+	}
+	return ValidationErrors{newValidationError(RuleParentItemID, field("parentItemId"), msg)}
+}
+
 // validateGranularity は開発者が指定した粒度との整合を検べる。
 //
 // 粒度はプロンプトでも指示するが、LLM が従う保証はない。構造で守る。
@@ -248,8 +285,11 @@ func validateGranularity(items []InterpretedItem, g Granularity) ValidationError
 		}
 
 	case GranularityEpic:
+		// GitHub にある epic を親に指す issue も、epic の下に作るものとして数える
+		// （ADR 0134）。数えないと、作れた epic の子だけを送り直す依頼（epic は
+		// 書き換えない）が通らず、つなぐには epic を書き換えるしかなくなる。
 		hasEpic := slices.ContainsFunc(items, func(it InterpretedItem) bool {
-			return it.Kind == KindEpic
+			return it.Kind == KindEpic || it.ParentItemID != nil
 		})
 		// 作るものが無いなら epic も要らない（ADR 0103）。
 		if len(items) > 0 && !hasEpic {

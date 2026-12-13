@@ -77,7 +77,10 @@ test("作って、文字を直して保存すると変更ありになり、絵�
   // 2 回目: 絵解き直すと、前に作ったものが更新の候補として出る（ADR 0026）。
   await interpret(card);
   await expect(detail.getByText("更新", { exact: true })).toHaveCount(3);
-  await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+  // 書き換える前に GitHub のいまの内容を読んで、etoki が書いたものと比べる
+  // （ADR 0125）。直していないので止まらない。偽の GitHub が返す本文と控えが
+  // 本物どうしで食い違うと、ここで 409 になる。
+  await detail.getByRole("button", { name: "GitHub で更新する" }).click();
   await expect(detail.locator(".creation-result")).toContainText("3 件を更新しました");
   await expect(card).toContainText("作成済み");
   // 下書きの印は、サーバーが返した action で決まる（#513）。モックは action を

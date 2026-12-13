@@ -72,6 +72,9 @@ func (g *github) handleGraphQL(w http.ResponseWriter, r *http.Request) {
 		data = map[string]any{"node": map[string]any{"viewerCanUpdate": v["projectId"] == ProjectID}}
 	case strings.Contains(q, "fields("):
 		data, err = fieldsData(v)
+	// item の一覧は `content {` も含むので、1 件の中身を引く問い合わせより先に見る。
+	case strings.Contains(q, "items("):
+		data, err = g.projectItems(v)
 	case strings.Contains(q, "content {"):
 		data = g.content(v)
 	case strings.Contains(q, "projectsV2("):
@@ -205,13 +208,40 @@ func (g *github) content(v map[string]any) map[string]any {
 		if it.ID == id {
 			return map[string]any{"node": map[string]any{
 				"fullDatabaseId": databaseID(i + 1),
+				// title と body は書き換える前の確かめ（ADR 0125）が読む。
 				"content": map[string]string{
 					"__typename": "DraftIssue", "id": draftIssueID(id),
+					"title": it.Title, "body": it.Body,
 				},
 			}}
 		}
 	}
 	return map[string]any{"node": nil}
+}
+
+// projectItems は Project の item を 1 ページで全部返す（ADR 0126）。
+//
+// 偽物が持つ item は通しの E2E で作ったぶんだけなので、ページに分けない。
+// アダプタのページングは httptest のテストが見ている。
+func (g *github) projectItems(v map[string]any) (any, error) {
+	if err := checkProject(v); err != nil {
+		return nil, err
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	nodes := make([]map[string]any, 0, len(g.items))
+	for i, it := range g.items {
+		nodes = append(nodes, map[string]any{
+			"id":             it.ID,
+			"fullDatabaseId": databaseID(i + 1),
+			"content":        map[string]string{"__typename": "DraftIssue"},
+		})
+	}
+	return map[string]any{"node": map[string]any{"items": map[string]any{
+		"pageInfo": noMorePages(),
+		"nodes":    nodes,
+	}}}, nil
 }
 
 func (g *github) update(v map[string]any) (any, error) {

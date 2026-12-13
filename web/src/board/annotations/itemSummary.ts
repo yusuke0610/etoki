@@ -36,6 +36,24 @@ export function creationNotice(
 }
 
 /**
+ * 帯の作成ボタンの文言（ADR 0125）。押すと何をするかを、送るものに合わせて言う。
+ *
+ * **数え方は帯の文（`creationNotice`）と同じ**（`selectedActions`）。ボタンだけ
+ * 別の規則で数えると、文は「書き換えます」と言うのにボタンが「作成する」と言う。
+ * 1 件も選んでいなければ「作成する」のまま（押せない理由は帯に出ている）。
+ */
+export function createButtonLabel({ create, update }: SelectedActions): {
+  idle: string;
+  running: string;
+} {
+  if (update > 0 && create > 0) {
+    return { idle: "GitHub に作成・更新する", running: "作成・更新中…" };
+  }
+  if (update > 0) return { idle: "GitHub で更新する", running: "更新中…" };
+  return { idle: "GitHub に作成する", running: "作成中…" };
+}
+
+/**
  * 触らないほうの issue が、親の epic を失うことの案内（#298）。
  *
  * epic のタイトルを書き換えると、今回送らない issue の `Parent`（親のタイトル、

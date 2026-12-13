@@ -13,13 +13,13 @@ import (
 	"github.com/yusuke0610/etoki/port"
 )
 
-// newDiagramJobs は図のドラフトのジョブを作る。ボードの持ち主は操作者 "u1"。
+// newDiagramJobs は図のドラフトのジョブを作る。
 func newDiagramJobs(
 	t *testing.T, llm port.LLMClient, opts ...usecase.JobsOption,
 ) (*usecase.DiagramJobs, *fakeBoards) {
 	t.Helper()
 
-	boards := &fakeBoards{board: newBoard(interpretScene), owner: "u1"}
+	boards := &fakeBoards{board: newBoard(interpretScene)}
 	svc := usecase.NewDiagramService(boards, llm, newLimiter(), usecase.WithDiagramMaxAttempts(1))
 	return usecase.NewDiagramJobs(svc, opts...), boards
 }
@@ -78,7 +78,7 @@ func TestDiagramJobs_StartEchoesRequestAndReturnsWithoutWaiting(t *testing.T) {
 
 	llm := newGatedLLM(validMermaid)
 	jobs, _ := newDiagramJobs(t, llm)
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 	in := chatReq()
 
 	job, err := jobs.Start(ctx, "board-1", in)
@@ -117,7 +117,7 @@ func TestDiagramJobs_KeepsRunningAfterRequestContextEnds(t *testing.T) {
 	llm := newGatedLLM(validMermaid)
 	jobs, _ := newDiagramJobs(t, llm)
 
-	reqCtx, cancelReq := context.WithCancel(asUser(t.Context(), "u1"))
+	reqCtx, cancelReq := context.WithCancel(t.Context())
 	job, err := jobs.Start(reqCtx, "board-1", req("段取り"))
 	if err != nil {
 		t.Fatalf("Start() = %v", err)
@@ -132,7 +132,7 @@ func TestDiagramJobs_KeepsRunningAfterRequestContextEnds(t *testing.T) {
 	}
 
 	close(llm.release)
-	done := waitDiagramJob(t, jobs, asUser(t.Context(), "u1"), job.ID)
+	done := waitDiagramJob(t, jobs, t.Context(), job.ID)
 	if done.Status != usecase.JobSucceeded {
 		t.Errorf("Status = %q, want succeeded", done.Status)
 	}
@@ -143,7 +143,7 @@ func TestDiagramJobs_SameRequestWhileRunningReturnsSameJob(t *testing.T) {
 
 	llm := newGatedLLM(validMermaid)
 	jobs, _ := newDiagramJobs(t, llm)
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	first, err := jobs.Start(ctx, "board-1", chatReq())
 	if err != nil {
@@ -187,7 +187,7 @@ func TestDiagramJobs_DifferentRequestHitsConcurrencyLimit(t *testing.T) {
 
 			llm := newGatedLLM(validMermaid)
 			jobs, _ := newDiagramJobs(t, llm)
-			ctx := asUser(t.Context(), "u1")
+			ctx := t.Context()
 
 			if _, err := jobs.Start(ctx, "board-1", chatReq()); err != nil {
 				t.Fatalf("Start() = %v", err)
@@ -208,12 +208,12 @@ func TestDiagramJobs_ShareLimiterWithInterpretation(t *testing.T) {
 	t.Parallel()
 
 	llm := newGatedLLM(validMermaid)
-	boards := &fakeBoards{board: newBoard(interpretScene), owner: "u1"}
+	boards := &fakeBoards{board: newBoard(interpretScene)}
 	limits := newLimiter()
 	diagrams := usecase.NewDiagramJobs(usecase.NewDiagramService(boards, llm, limits))
 	interpretations := usecase.NewInterpretationJobs(usecase.NewInterpretationService(
 		boards, &fakeMappings{}, llm, limits))
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	if _, err := diagrams.Start(ctx, "board-1", req("段取り")); err != nil {
 		t.Fatalf("Start() = %v", err)
@@ -253,9 +253,9 @@ func TestDiagramJobs_RejectsBeforeCreatingJob(t *testing.T) {
 			// 最後の Start が通ってしまう。
 			llm := &fakeLLM{responses: []string{validMermaid}}
 			jobs := usecase.NewDiagramJobs(usecase.NewDiagramService(
-				&fakeBoards{board: newBoard(interpretScene), owner: "u1"}, llm,
+				&fakeBoards{board: newBoard(interpretScene)}, llm,
 				usecase.NewLLMLimiter(usecase.LLMLimits{RateLimit: 1}), usecase.WithDiagramMaxAttempts(1)))
-			ctx := asUser(t.Context(), "u1")
+			ctx := t.Context()
 
 			if _, err := jobs.Start(ctx, tt.boardID, tt.in); !errors.Is(err, tt.want) {
 				t.Errorf("Start() = %v, want %v", err, tt.want)
@@ -275,37 +275,13 @@ func TestDiagramJobs_RejectsBeforeCreatingJob(t *testing.T) {
 	}
 }
 
-func TestDiagramJobs_HidesJobsFromOthers(t *testing.T) {
-	t.Parallel()
-
-	jobs, boards := newDiagramJobs(t, &fakeLLM{responses: []string{validMermaid}})
-	job, err := jobs.Start(asUser(t.Context(), "u1"), "board-1", req("段取り"))
-	if err != nil {
-		t.Fatalf("Start() = %v", err)
-	}
-
-	// ボードを開ける別の利用者にも、存在を見せない（fakeBoards は owner だけを
-	// 通すので、開ける側を u2 に移す）。
-	boards.owner = "u2"
-	other := asUser(t.Context(), "u2")
-	if _, err := jobs.Get(other, "board-1", job.ID); !errors.Is(err, usecase.ErrJobNotFound) {
-		t.Errorf("他人の Get() = %v, want ErrJobNotFound", err)
-	}
-	if list, err := jobs.List(other, "board-1"); err != nil || len(list) != 0 {
-		t.Errorf("他人の List() = %v, %v, want 空", list, err)
-	}
-	if err := jobs.Discard(other, "board-1", job.ID); !errors.Is(err, usecase.ErrJobNotFound) {
-		t.Errorf("他人の Discard() = %v, want ErrJobNotFound", err)
-	}
-}
-
 // 一覧は入力を載せ、結果は載せない。開き直した画面は一覧から会話を戻し、
 // 結果は 1 件ずつの取得で取る。
 func TestDiagramJobs_ListCarriesRequestButNotResult(t *testing.T) {
 	t.Parallel()
 
 	jobs, _ := newDiagramJobs(t, &fakeLLM{responses: []string{validMermaid}})
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, _ := jobs.Start(ctx, "board-1", chatReq())
 	waitDiagramJob(t, jobs, ctx, job.ID)
@@ -346,10 +322,10 @@ func TestDiagramJobs_FailureKeepsReasonAndLogs(t *testing.T) {
 
 			buf, logger := captureLogs()
 			svc := usecase.NewDiagramService(
-				&fakeBoards{board: newBoard(interpretScene), owner: "u1"}, tt.llm, newLimiter(),
+				&fakeBoards{board: newBoard(interpretScene)}, tt.llm, newLimiter(),
 				usecase.WithDiagramMaxAttempts(1), usecase.WithDiagramLogger(logger))
 			jobs := usecase.NewDiagramJobs(svc)
-			ctx := asUser(t.Context(), "u1")
+			ctx := t.Context()
 
 			job, err := jobs.Start(ctx, "board-1", req("段取り"))
 			if err != nil {
@@ -375,7 +351,7 @@ func TestDiagramJobs_DiscardRunningCancelsAndFreesSlot(t *testing.T) {
 
 	llm := newGatedLLM(validMermaid)
 	jobs, _ := newDiagramJobs(t, llm)
-	ctx := asUser(t.Context(), "u1")
+	ctx := t.Context()
 
 	job, _ := jobs.Start(ctx, "board-1", req("段取り"))
 	<-llm.started
