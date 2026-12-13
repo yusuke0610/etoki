@@ -22,12 +22,6 @@ type Deps struct {
 	// nil のときは解釈のエンドポイントが 503 を返す。ルート自体は生やす。
 	// 404 だと「機能が無い」のか「URL が違う」のか区別できない。
 	Interpretations *usecase.InterpretationService
-	// Diagrams はプロンプトからの図のドラフト生成。nil でもよい。
-	//
-	// nil のときは生成のエンドポイントが 503 を返す。Interpretations と同じ
-	// LLM の設定で決まるが、**受けるのは別々。** 使えるかを見せる口が答えて
-	// いる問いが違うので、片方から他方を推し量らせない。
-	Diagrams *usecase.DiagramService
 	// Creations は draft issue の作成。nil でもよい。
 	//
 	// nil のときは作成のエンドポイントが 503 を返す。理由は Interpretations と
@@ -88,7 +82,7 @@ type Deps struct {
 
 // SetupHints は機能ごとの「何を設定すればよいか」の案内文。
 type SetupHints struct {
-	// LLM は解釈と図のドラフト生成（llm_not_configured）。
+	// LLM は解釈（llm_not_configured）。
 	LLM string
 	// LLMCallTimeout は 1 回の呼び出しを待つ上限に当たったとき（llm_timed_out、
 	// #444）。上限を延ばす設定を案内する。**設定されていないことの案内ではない**
@@ -134,8 +128,6 @@ func NewRouter(deps Deps) *gin.Engine {
 		// ジョブの置き場はルーターが作る。メモリだけに持つ状態で、ルーターと同じ
 		// 寿命であればよい（ADR 0085）。
 		interpretationJobs: newInterpretationJobs(deps.Interpretations),
-		diagrams:           deps.Diagrams,
-		diagramJobs:        newDiagramJobs(deps.Diagrams),
 		creations:          deps.Creations,
 		catalog:            deps.Catalog,
 		access:             deps.Access,
@@ -207,13 +199,6 @@ func NewRouter(deps Deps) *gin.Engine {
 		api.PUT("/boards/:id/target", h.setBoardTarget)
 		api.PUT("/boards/:id/target/display", h.refreshBoardTargetDisplay)
 		api.PUT("/boards/:id/premise", h.setBoardPremise)
-		// 図のドラフト。**注釈でも解釈でもないのでボードの直下に置く。**
-		// 囲みとは無関係で、キャンバスに何も無くても呼べる（ADR 0041）。
-		api.POST("/boards/:id/diagram-draft", h.generateDiagramDraft)
-		// 図のドラフトも、始めるのと受け取るのが別のリクエスト（ADR 0091）。
-		api.GET("/boards/:id/diagram-jobs", h.listDiagramJobs)
-		api.GET("/boards/:id/diagram-jobs/:jobId", h.getDiagramJob)
-		api.DELETE("/boards/:id/diagram-jobs/:jobId", h.discardDiagramJob)
 
 		api.GET("/boards/:id/annotations", h.listAnnotations)
 		// 過去の run。残しているだけで読めないと、履歴を残す理由（GitHub 側の
@@ -274,9 +259,9 @@ func noStore() gin.HandlerFunc {
 // defaultMaxBody は `/api` の入口で本文の読み込みに掛ける既定の上限。
 //
 // ここを通るのは、人が打つ名前・login・ロールのような JSON だけ。64 KiB あれば
-// 足りる。より広い本文を受ける口（シーン・解釈の画像・図のドラフトの会話・作成
-// する項目）は widenBody で自分の上限に置き換える。**足りるかは、その口が受ける
-// 型の正本の上限で見積もる。** 作成は項目の上限（domain.MaxItems など）から
+// 足りる。より広い本文を受ける口（シーン・解釈の画像・作成する項目）は
+// widenBody で自分の上限に置き換える。**足りるかは、その口が受ける型の正本の
+// 上限で見積もる。** 作成は項目の上限（domain.MaxItems など）から
 // 既定を超える。
 const defaultMaxBody = 64 << 10
 
@@ -330,12 +315,4 @@ func newInterpretationJobs(svc *usecase.InterpretationService) *usecase.Interpre
 		return nil
 	}
 	return usecase.NewInterpretationJobs(svc)
-}
-
-// newDiagramJobs は図のドラフト生成のジョブの置き場を作る。生成が無いときは nil。
-func newDiagramJobs(svc *usecase.DiagramService) *usecase.DiagramJobs {
-	if svc == nil {
-		return nil
-	}
-	return usecase.NewDiagramJobs(svc)
 }

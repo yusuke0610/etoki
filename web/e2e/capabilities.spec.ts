@@ -21,7 +21,6 @@ function withoutGitHub(mock: ApiMock): ApiMock {
     status: 200,
     body: {
       interpretation: true,
-      diagramDraft: true,
       creation: false,
       mcpConnections: false,
     },
@@ -46,7 +45,6 @@ test.describe("設定していない機能", () => {
       status: 200,
       body: {
         interpretation: false,
-        diagramDraft: false,
         creation: true,
         mcpConnections: false,
       },
@@ -88,7 +86,6 @@ test.describe("設定していない機能", () => {
       status: 200,
       body: {
         interpretation: true,
-        diagramDraft: true,
         creation: false,
         mcpConnections: false,
       },
@@ -323,7 +320,6 @@ test.describe("設定していない機能", () => {
       status: 200,
       body: {
         interpretation: true,
-        diagramDraft: true,
         creation: false,
         mcpConnections: false,
       },
