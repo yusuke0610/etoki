@@ -1,6 +1,6 @@
 import type { AnnotationStatus, Granularity, ItemKind, SyncState } from "../../api/types";
 import type { AnnotationMeta } from "../../excalidraw/annotation";
-import { DIAGRAM_KIND_LABELS } from "../diagram/diagramLabels";
+import { DIAGRAM_KIND_LABELS } from "./diagramLabels";
 
 /**
  * 注釈の 3 状態の見出し。右のパネルのカード、中央の面（解釈の結果）、ボード

@@ -247,9 +247,10 @@
 /*
  * ツールバー「その他」の「Mermaid to Excalidraw」を隠す（ADR 0067）。
  *
- * ここから貼った mermaid は etoki の守り（受け付ける種類・`secure`・大きさの
- * 上限・画像を置かない）を通らずに描かれる。Excalidraw 0.18.1 はこの項目を
- * props で消させない（`aiEnabled` でも残る）。
+ * ここから貼った mermaid は、受け付ける種類も大きさの上限も掛からずに描かれ、
+ * 図形にできない種類は画像 1 枚になる。etoki の側の mermaid の口は外したので
+ * （ADR 0137）、ここを開けると同じ機能を守りの無い形で戻すことになる。
+ * Excalidraw 0.18.1 はこの項目を props で消させない（`aiEnabled` でも残る）。
  *
  * **セレクタは脆い。** 項目の `data-testid` は Web 埋め込みと同じ
  * `toolbar-embeddable` なので使えず、mermaid のアイコンだけが持つ `viewBox` で

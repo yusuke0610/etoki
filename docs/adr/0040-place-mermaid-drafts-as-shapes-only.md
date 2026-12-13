@@ -1,6 +1,6 @@
 # 0040: mermaid のドラフトは手で直せる図形のときだけ置く
 
-ステータス: 採用
+ステータス: 置き換え済み（[ADR 0137](0137-drop-diagram-draft-and-mermaid-paste.md)。図のドラフトごと外した）
 
 ## 文脈
 
