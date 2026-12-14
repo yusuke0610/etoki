@@ -58,6 +58,7 @@ func item(localID, itemID string, kind port.ItemKind, parent *string) port.SyncI
 		ParentLocalID: parent,
 		Action:        port.ActionCreated,
 		Confirmed:     true,
+		Fields:        port.FieldsSet,
 		CreatedAt:     baseTime,
 	}
 }
@@ -70,6 +71,8 @@ func unconfirmed(localID, itemID string, action port.SyncAction) port.SyncItem {
 	it := item(localID, itemID, port.KindIssue, nil)
 	it.Action = action
 	it.Confirmed = false
+	// 届いたか分からない行は、種別と親の設定に進んでいない（ADR 0139）。
+	it.Fields = port.FieldsNotSet
 	return it
 }
 

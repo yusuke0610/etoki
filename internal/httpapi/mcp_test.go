@@ -109,7 +109,7 @@ func seedCreatedBoard(t *testing.T, r *gin.Engine, mappings port.MappingReposito
 			CreatedAt: fixedTime, Outcome: port.OutcomeComplete,
 			Items: []port.SyncItem{{
 				ItemID: "PVTI_e1", ItemDatabaseID: 101, Kind: port.KindEpic, Title: "決済API",
-				LocalID: "e1", Action: port.ActionCreated, Confirmed: true, CreatedAt: fixedTime,
+				LocalID: "e1", Action: port.ActionCreated, Confirmed: true, Fields: port.FieldsSet, CreatedAt: fixedTime,
 			}},
 		},
 		{
@@ -118,7 +118,7 @@ func seedCreatedBoard(t *testing.T, r *gin.Engine, mappings port.MappingReposito
 			Items: []port.SyncItem{{
 				ItemID: "PVTI_i1", ItemDatabaseID: 102, Kind: port.KindIssue, Title: "SDK を上げる",
 				LocalID: "i1", ParentLocalID: &parent, Action: port.ActionCreated,
-				Confirmed: true, CreatedAt: fixedTime,
+				Confirmed: true, Fields: port.FieldsSet, CreatedAt: fixedTime,
 			}},
 		},
 		{
@@ -126,7 +126,7 @@ func seedCreatedBoard(t *testing.T, r *gin.Engine, mappings port.MappingReposito
 			CreatedAt: fixedTime, Outcome: port.OutcomeComplete,
 			Items: []port.SyncItem{{
 				ItemID: "PVTI_g1", ItemDatabaseID: 201, Kind: port.KindIssue, Title: "消した囲み",
-				LocalID: "g1", Action: port.ActionCreated, Confirmed: true, CreatedAt: fixedTime,
+				LocalID: "g1", Action: port.ActionCreated, Confirmed: true, Fields: port.FieldsSet, CreatedAt: fixedTime,
 			}},
 		},
 	}
