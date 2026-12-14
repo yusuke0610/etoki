@@ -13,7 +13,7 @@ import (
 
 // dropMCPOAuthMigration は MCP の許可の 4 表を落とすマイグレーション。
 // 確かめるテストは、直前（これを含まない）の状態から始める。
-const dropMCPOAuthMigration = "0021_drop_mcp_oauth.sql"
+const dropMCPOAuthMigration = "0022_drop_mcp_oauth.sql"
 
 // 許可の 4 表と索引は消え、画面のログインが使うものは残る。oauth_states は
 // 名前が似ているだけで画面のログインの表なので、巻き込むとログインの途中の
