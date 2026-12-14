@@ -84,18 +84,6 @@ export async function openPremiseDialog(page: Page): Promise<Locator> {
 }
 
 /**
- * mermaid の貼り付けを開き、その枠を返す（ADR 0062）。図のドラフトのタブの中で、
- * LLM に作らせる口と切り替えて出す（`DiagramTab`）。
- */
-export async function openMermaidPaste(page: Page): Promise<Locator> {
-  const panel = await openPanelTab(page, "etoki AI");
-  await panel.getByRole("button", { name: "mermaid を貼る", exact: true }).click();
-  const paste = page.locator(".mermaid-paste");
-  await expect(paste).toBeVisible();
-  return paste;
-}
-
-/**
  * 開いているボードを閉じて一覧へ戻る（ADR 0064）。
  *
  * **一覧はボードと別の画面にある。** 別のボードを開くのも、一覧の中身を
