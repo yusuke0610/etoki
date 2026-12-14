@@ -204,9 +204,8 @@ export function useBoardTransfer({
         // 貼ってあった画像。**入れ忘れると画像の要素だけが空白で置かれる。**
         api.addFiles(Object.values(imported.files) as never);
 
-        // 取り込んだ絵が画面の外にあると、押しても何も起きていないように見える
-        // （ADR 0040 で図のドラフトに対して決めたのと同じ形）。空のシーンには
-        // 寄せる先が無い。
+        // 取り込んだ絵が画面の外にあると、押しても何も起きていないように見える。
+        // 空のシーンには寄せる先が無い。
         if (imported.elements.length > 0) {
           api.scrollToContent(imported.elements as never, { fitToContent: true });
         }
