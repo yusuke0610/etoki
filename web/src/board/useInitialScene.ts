@@ -13,7 +13,7 @@ import type { BoardErrorHandler } from "./useBoardNotify";
  * 2 回走るので、畳まないと同じ失敗が 2 件並ぶ。注釈の状態のぶん
  * （`ANNOTATIONS_FAILED`）は `useAnnotationStates` にある。
  */
-export const SCENE_UNREADABLE = "scene-unreadable";
+const SCENE_UNREADABLE = "scene-unreadable";
 
 export type InitialScene = {
   /** キャンバスに渡す最初のシーン。渡すのはマウントの 1 回きり。 */
