@@ -90,16 +90,18 @@ test.describe("矢印キーでのスクロール", () => {
     expect(await overlayOrigin(page)).toEqual(before);
   });
 
-  test("右のパネルのタブに焦点があれば、矢印キーはタブを移り、キャンバスは動かさない", async ({
+  // タブは 1 つなので、矢印キーで移っても同じタブに留まる（ADR 0137）。
+  test("右のパネルのタブに焦点があれば、矢印キーはタブが受け、キャンバスは動かさない", async ({
     page,
   }) => {
     await openBoardWithMock(page, baseMock());
     const before = await overlayOrigin(page);
 
-    await page.getByRole("tab", { name: /^絵解いた/ }).focus();
+    const tab = page.getByRole("tab", { name: /^絵解いた/ });
+    await tab.focus();
     await page.keyboard.press("ArrowRight");
 
-    await expect(page.getByRole("tab", { name: "etoki AI" })).toBeFocused();
+    await expect(tab).toBeFocused();
     expect(await overlayOrigin(page)).toEqual(before);
   });
 });

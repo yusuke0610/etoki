@@ -10,7 +10,6 @@ import {
   interpret,
   newBoardDialog,
   openBoardWithMock,
-  openMermaidPaste,
   openPanelTab,
   picker,
   ekidokiButton,
@@ -377,22 +376,6 @@ test.describe("スマホ", () => {
     await expect(
       boardBar(page).getByRole("button", { name: /^絵解いた( |$)/ }),
     ).toBeFocused();
-  });
-
-  // 置いた図を見せる。置けなかったら閉じない（理由を読ませる）。
-  test("mermaid を置けたらパネルを閉じ、置けなかったら開いたまま", async ({ page }) => {
-    await openBoardWithMock(page, baseMock());
-    const paste = await openMermaidPaste(page);
-
-    await paste.getByLabel("貼る mermaid").fill("flowchart TD\n  A -->");
-    await paste.getByRole("button", { name: "キャンバスに置く" }).click();
-    await expect(paste.locator(".error")).toBeVisible();
-    await expect(page.locator(".side-panel")).toBeVisible();
-
-    await paste.getByLabel("貼る mermaid").fill("flowchart TD\n  A --> B");
-    await paste.getByRole("button", { name: "キャンバスに置く" }).click();
-    await expect(page.locator(".side-panel")).toBeHidden();
-    await expect(page.getByText("未保存", { exact: true })).toBeVisible();
   });
 
   // 通知は下に出す。上の帯（ボード名・未保存・「保存」・「絵解き」と、作成先）は状態を

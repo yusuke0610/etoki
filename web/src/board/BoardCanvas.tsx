@@ -85,9 +85,10 @@ export function BoardCanvas({
   /**
    * mermaid らしい文字列の貼り付けを、Excalidraw が描く前に止める（ADR 0067）。
    *
-   * Excalidraw はこれに当たる文字列を etoki の守り（ADR 0040 / 0061）を通さずに
-   * mermaid で描く。**当たらないものは素通しする。** `false` を返すと貼り付け
-   * そのものが止まるので、広げると普通の文字も貼れなくなる。
+   * Excalidraw はこれに当たる文字列を、受け付ける種類も大きさの上限も掛けずに
+   * mermaid で描く（ADR 0137 の「閉じたまま」）。**当たらないものは素通し
+   * する。** `false` を返すと貼り付けそのものが止まるので、広げると普通の文字も
+   * 貼れなくなる。
    */
   const handlePaste = useCallback(
     (data: { text?: string }) => {
@@ -116,8 +117,8 @@ export function BoardCanvas({
         UIOptions={UI_OPTIONS}
         // Excalidraw の AI の口を閉じる（ADR 0067）。コマンドパレットの
         // 「Mermaid to Excalidraw」はこれで出し分けられている。0.18.1 は
-        // パレットを置かないので今は効いていないが、置かれたときに守りを
-        // 通らない口が黙って開かないようにする。「その他」メニューの同じ
+        // パレットを置かないので今は効いていないが、置かれたときに閉じた口が
+        // 黙って開かないようにする。「その他」メニューの同じ
         // 項目はこれでは消えないので、`board.css` で隠している。
         aiEnabled={false}
         onPaste={handlePaste}
