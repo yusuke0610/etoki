@@ -62,6 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.value }}
+      artifact: ${{ steps.artifact.outputs.name }}
     steps:
       # git describe が版を言うために、履歴を取る。タグは打たないので、ふつうは
       # コミットの短い SHA になる。
@@ -94,10 +95,21 @@ jobs:
           VERSION: ${{ steps.version.outputs.value }}
         run: docker save --output etoki-image.tar "etoki:$VERSION"
 
+      # **名前に attempt の番号を入れ、送る job へは output で渡す。** 同じ名前の
+      # artifact は attempt ごとに残り、名前で引くと全 job を再実行したときに前の
+      # attempt のもの（確かめていないイメージ）を掴みうる（cli/cli#12437）。送る
+      # job だけを再実行したときは、この output は前の attempt の値のまま使われる
+      # ので、そのとき作ったものを引く。
+      - name: artifact
+        id: artifact
+        env:
+          ATTEMPT: ${{ github.run_attempt }}
+        run: echo "name=image-$ATTEMPT" >> "$GITHUB_OUTPUT"
+
       # 送り終えたら要らないので、残すのは 1 日。
       - uses: actions/upload-artifact@v7
         with:
-          name: image
+          name: ${{ steps.artifact.outputs.name }}
           path: etoki-image.tar
           retention-days: 1
           if-no-files-found: error
@@ -117,7 +129,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
-        run: gh run download "$RUN_ID" --repo "$REPO" --name image
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
+        run: gh run download "$RUN_ID" --repo "$REPO" --name "$ARTIFACT"
 
       - name: push the image
         env:
