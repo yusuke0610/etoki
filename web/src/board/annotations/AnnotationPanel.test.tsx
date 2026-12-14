@@ -196,4 +196,75 @@ describe("AnnotationPanel", () => {
 
     expect(screen.queryByText(/保存していない絵が/)).not.toBeInTheDocument();
   });
+  // 種別と親を設定できていない項目は、詳細を開かなくても見えるところに出す
+  // （ADR 0139）。**記録していない項目（省略）と設定し終えた項目は数えない。**
+  // 切れると: GitHub に種別の無い draft issue があるのに、カードはふつうの
+  // 「作成済み」のまま並ぶ。
+  it("種別と親を設定できていない項目の件数をカードに出す", () => {
+    const panelProps = props();
+    const item = {
+      kind: "issue" as const,
+      title: "t",
+      body: "",
+      localId: "i1",
+      action: "created" as const,
+      confirmed: true,
+    };
+    render(
+      <AnnotationPanel
+        {...panelProps}
+        annotations={[
+          {
+            id: "frame-1",
+            name: "ログイン",
+            granularity: "epic",
+            interpretationInput: "input-frame-1",
+            state: "created",
+            items: [
+              { ...item, itemId: "PVTI_a", fieldsSet: false },
+              { ...item, itemId: "PVTI_b", fieldsSet: true },
+              { ...item, itemId: "PVTI_c" },
+              { ...item, itemId: "PVTI_d", fieldsSet: false },
+            ],
+          },
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByText("種別と親を設定できていない項目が 2 件あります。"),
+    ).toBeInTheDocument();
+  });
+
+  it("設定し終えていれば、種別と親のことは言わない", () => {
+    const panelProps = props();
+    render(
+      <AnnotationPanel
+        {...panelProps}
+        annotations={[
+          {
+            id: "frame-1",
+            name: "ログイン",
+            granularity: "epic",
+            interpretationInput: "input-frame-1",
+            state: "created",
+            items: [
+              {
+                itemId: "PVTI_a",
+                kind: "issue",
+                title: "t",
+                body: "",
+                localId: "i1",
+                action: "created",
+                confirmed: true,
+                fieldsSet: true,
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.queryByText(/種別と親を設定できていない/)).not.toBeInTheDocument();
+  });
 });

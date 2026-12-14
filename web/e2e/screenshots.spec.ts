@@ -1094,6 +1094,32 @@ test.describe("スクリーンショット", () => {
     await shot(page, "43-annotation-detail-items");
   });
 
+  // 種別と親を設定できていない項目（ADR 0139、#441）。**カードの知らせと
+  // 項目の印が、届いたか分からない書き込みと別の話に読めるか**を画像で見る。
+  test("種別と親を設定できていない項目を撮る", async ({ page }) => {
+    const mock = baseMock();
+    mock.annotations[BOARD_ID] = annotations().map((a) =>
+      a.id === ANNOTATION_IDS.created
+        ? {
+            ...a,
+            items: (a.items ?? []).map((it, i) =>
+              i === 0 ? { ...it, fieldsSet: false } : { ...it, fieldsSet: true },
+            ),
+          }
+        : a,
+    );
+    await openBoardWithMock(page, mock);
+    await annotationCard(page, "パスワード再設定")
+      .getByText("種別と親を設定できていない項目が 1 件あります。")
+      .waitFor();
+    await shot(page, "44-fields-not-set-card");
+
+    const detail = await openAnnotationDetail(page, "パスワード再設定");
+    await detail.getByRole("button", { name: "GitHub にある 2 件" }).click();
+    await detail.getByText("種別と親を設定できていません。", { exact: false }).waitFor();
+    await shot(page, "44-fields-not-set-detail");
+  });
+
   // 置いた表。空の矩形が格子に並び、group ごと選ばれている見た目を見る。
   test("表を置いた状態を撮る", async ({ page }) => {
     await openBoardWithMock(page, baseMock());

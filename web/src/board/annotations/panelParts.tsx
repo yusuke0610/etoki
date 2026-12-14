@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { SyncItem } from "../../api/types";
 import { ErrorNotice } from "../../app/ErrorNotice";
 import { projectItemLink, type ProjectLink } from "../target/projectLink";
+import { FIELDS_NOT_SET_HINT } from "./annotationLabel";
 import type { ResolutionProps, ResolutionState } from "./panelShared";
 
 /**
@@ -95,6 +96,20 @@ export function ItemBody({ body }: { body: string }) {
       <pre>{body}</pre>
     </details>
   );
+}
+
+/**
+ * 種別と親を設定できていない項目の印と案内（ADR 0139）。「GitHub にある」の
+ * 項目に添える。詳細とキャンバスから消えた絵の節の両方が使う。
+ *
+ * **記録していない項目（`fieldsSet` の省略）には出さない。** どちらとも
+ * 言えないものに印を付けると、打ち手の無い警告が積み上がる。
+ */
+export function FieldsNotSetHint({ item }: { item: SyncItem }) {
+  if (item.fieldsSet !== false) {
+    return null;
+  }
+  return <p className="hint annotation-warning">{FIELDS_NOT_SET_HINT}</p>;
 }
 
 /**

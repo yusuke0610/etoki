@@ -993,10 +993,21 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     // 注釈の詳細（#201）。**GitHub にあるものと実行の履歴は押すまで DOM の上で
     // 隠れていて**、解釈の検査ではどちらも開かない。両方を開き、詳細を開いた
-    // 直後の焦点（面そのもの）も含めて掛ける。
+    // 直後の焦点（面そのもの）も含めて掛ける。種別と親を設定できていない項目の
+    // 印（ADR 0139）も、開いた「GitHub にある」の中にしか出ないのでここで見る。
     test("注釈の詳細で GitHub にあるものと実行の履歴を開いた状態", async ({ page }) => {
       const mock = baseMock();
       mock.runs = { [ANNOTATION_IDS.created]: { status: 200, body: historyRuns() } };
+      mock.annotations[BOARD_ID] = annotations().map((a) =>
+        a.id === ANNOTATION_IDS.created
+          ? {
+              ...a,
+              items: (a.items ?? []).map((it, i) =>
+                i === 0 ? { ...it, fieldsSet: false } : it,
+              ),
+            }
+          : a,
+      );
       await openBoardWithMock(page, mock);
 
       const detail = await openAnnotationDetail(page, "パスワード再設定");

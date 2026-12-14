@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import type { AnnotationStatus } from "../../api/types";
+import type { AnnotationStatus, SyncItem } from "../../api/types";
 import {
   annotationLabel,
   annotationLabels,
   annotationSummary,
+  fieldsNotSetCount,
+  fieldsNotSetNotice,
   frameLabel,
   markLabels,
   ITEM_KIND_LABEL,
@@ -152,5 +154,34 @@ describe("annotationSummary", () => {
     expect(
       annotationSummary({ ...base, items: [item, { ...item, itemId: "PVTI_2" }] }),
     ).toBe("粒度 未指定 · 種別 未指定 · GitHub に 2 件");
+  });
+});
+
+describe("fieldsNotSetCount", () => {
+  const item = (fieldsSet?: boolean): SyncItem => ({
+    itemId: "PVTI_x",
+    kind: "issue",
+    title: "t",
+    body: "",
+    localId: "i1",
+    action: "created",
+    confirmed: true,
+    ...(fieldsSet === undefined ? {} : { fieldsSet }),
+  });
+
+  // **記録していない項目（省略）を数えない**（ADR 0139）。数えると、列を足す前に
+  // 作った項目すべてに打ち手の無い知らせが出る。設定し終えた項目も数えない。
+  it("設定し終えなかった項目だけを数える", () => {
+    expect(fieldsNotSetCount([item(false), item(true), item(), item(false)])).toBe(2);
+  });
+
+  it("1 件も無ければ 0", () => {
+    expect(fieldsNotSetCount([item(true), item()])).toBe(0);
+  });
+});
+
+describe("fieldsNotSetNotice", () => {
+  it("件数を添えて、種別と親のことだと言う", () => {
+    expect(fieldsNotSetNotice(3)).toBe("種別と親を設定できていない項目が 3 件あります。");
   });
 });
