@@ -33,6 +33,12 @@ export const PACKAGE_NOTICES: Record<string, PackageNotice> = {
     copyright: ["Copyright (c) 2022 WorkOS"],
     licenses: ["MIT"],
   },
+  // MIT の本文と著作権表示は README の末尾にだけあり、ライセンスのファイルは無い。
+  fastdom: {
+    source: "https://github.com/wilsonpage/fastdom",
+    copyright: ["Copyright (c) 2016 Wilson Page <wilsonpage@me.com>"],
+    licenses: ["MIT"],
+  },
   "react-remove-scroll-bar": {
     source: "https://github.com/theKashey/react-remove-scroll-bar",
     copyright: ["Copyright (c) 2025 Anton Korzunov <thekashey@gmail.com>"],
