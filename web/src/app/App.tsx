@@ -12,9 +12,7 @@ import { useBoardList } from "../boards/useBoardList";
 import { useNewBoardFlow } from "../boards/useNewBoardFlow";
 import { BoardPage } from "../board/BoardPage";
 import { RepositoryPicker } from "../board/target/RepositoryPicker";
-import { ConsentPage } from "../connections/ConsentPage";
 import { unavailableReason } from "./capability";
-import { parseConsentRequest } from "./location";
 import { useNotify } from "../notification/NotificationProvider";
 import { Notifications } from "../notification/Notifications";
 import type { NotifyOptions } from "../notification/types";
@@ -79,11 +77,6 @@ export function App() {
   // から戻ってくる（ADR 0055）。ログインや作成先の選択の画面にも効かせるため、
   // ボードより上に置く。
   const [theme, setTheme] = useTheme();
-  // MCP のクライアントからの認可の要求（ADR 0076）。`/oauth/authorize` が
-  // `/?authorize=...` へ転送してくる。**読むのは起動時の 1 度だけ。** 同意の
-  // 画面はクライアントの戻り先へ遷移して終わるので、途中で変わることは無い。
-  // ログインを挟んでも、戻り先として URL ごと運ばれてくる（ADR 0059）。
-  const [consentRequest] = useState(() => parseConsentRequest(window.location.search));
   // どのボードを、どの導線で画面に出しているか（`useBoardNavigation`）。
   // キャンバスが外れる導線（一覧へ戻る・作成先の選択・ログアウト・戻る / 進む）は
   // すべてそちらにあり、未保存の確認と URL の書き換えもそこで通す。
@@ -106,7 +99,6 @@ export function App() {
     logout,
   } = useBoardNavigation({
     signedIn,
-    consenting: consentRequest !== null,
     showFailure,
     boardList,
     newBoard,
@@ -147,22 +139,6 @@ export function App() {
     );
   }
 
-  if (consentRequest !== null) {
-    return (
-      // ログイン画面と同じく、カード 1 枚を沈めた地に置く。
-      <div className="app app-signed-out etoki-ui">
-        <main className="main">
-          <ConsentPage
-            request={consentRequest}
-            // 要求を受けられなかったら一覧へ。同意の画面の URL を残すと、
-            // 読み込み直すたびに同じ失敗を繰り返す。
-            onLeave={() => window.location.assign("/")}
-          />
-        </main>
-      </div>
-    );
-  }
-
   return (
     <div className="app etoki-ui">
       <main className="main">
@@ -195,7 +171,6 @@ export function App() {
             boards={boards}
             onOpen={(id) => void open(id)}
             choosesTarget={choosesTarget}
-            connectionsUnavailable={unavailableReason(capabilities, "mcpConnections")}
             dialog={{
               open: creatingDialog,
               name,

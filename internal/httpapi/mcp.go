@@ -47,18 +47,14 @@ type mcpRunsOutput struct {
 // mcpEntrance は `/mcp` の入口を返す。
 //
 //   - 認証なしの構成：道具をそのまま開く（ADR 0071）。
-//   - 認証ありで認可サーバーがある：etoki が発行したトークンで通す（ADR 0076）。
-//   - 認証ありで認可サーバーが無い：開かずに 503。利用者を決める手段が無いまま
-//     開くと、ログインせずに全ボードが読める。
+//   - 認証ありの構成：開かずに 503（ADR 0071 / 0135）。MCP のクライアントは
+//     画面の cookie を持たず、利用者を決める手段が無い。そのまま開くと、ログイン
+//     せずに全ボードが読める。
 func mcpEntrance(h *handlers, authConfigured bool) gin.HandlerFunc {
-	switch {
-	case !authConfigured:
-		return gin.WrapH(newMCPHandler(h))
-	case h.oauth != nil:
-		return h.requireBearer(newMCPHandler(h))
-	default:
+	if authConfigured {
 		return gin.WrapH(mcpUnavailable())
 	}
+	return gin.WrapH(newMCPHandler(h))
 }
 
 // newMCPHandler は `/mcp` の道具を返す。
@@ -159,8 +155,7 @@ func (h *handlers) toolError(ctx context.Context, tool string, err error) error 
 	return fmt.Errorf("%s: internal error", apitypes.ErrorCodeInternal)
 }
 
-// mcpUnavailable は認証ありの構成で、認可サーバー（ADR 0076）を組み立てて
-// いないときに `/mcp` に来たリクエストへの応答。
+// mcpUnavailable は認証ありの構成で `/mcp` に来たリクエストへの応答。
 //
 // **404 ではなく 503。** URL の誤りではなく、この構成では開いていないことを
 // 伝える（ADR 0030 の 503 と同じ区別）。
@@ -172,8 +167,7 @@ func (h *handlers) toolError(ctx context.Context, tool string, err error) error 
 func mcpUnavailable() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w,
-			"mcp is not available: authentication is configured "+
-				"but no OAuth grant repository is set up for MCP clients",
+			"mcp is not available: it is open only when authentication is not configured",
 			http.StatusServiceUnavailable)
 	})
 }

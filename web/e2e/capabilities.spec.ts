@@ -22,7 +22,6 @@ function withoutGitHub(mock: ApiMock): ApiMock {
     body: {
       interpretation: true,
       creation: false,
-      mcpConnections: false,
     },
   };
   return mock;
@@ -46,7 +45,6 @@ test.describe("設定していない機能", () => {
       body: {
         interpretation: false,
         creation: true,
-        mcpConnections: false,
       },
     };
     // 画面が案内するだけでなく、叩けば 503 が返る構成そのものを再現する。
@@ -87,7 +85,6 @@ test.describe("設定していない機能", () => {
       body: {
         interpretation: true,
         creation: false,
-        mcpConnections: false,
       },
     };
     await openBoardWithMock(page, mock);
@@ -321,7 +318,6 @@ test.describe("設定していない機能", () => {
       body: {
         interpretation: true,
         creation: false,
-        mcpConnections: false,
       },
     };
     await openBoardWithMock(page, mock);

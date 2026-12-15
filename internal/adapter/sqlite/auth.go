@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,8 +32,8 @@ var _ port.SessionRepository = (*SessionRepository)(nil)
 //
 // **同じ login を持つ他の行からは login を外す**（ADR 0053）。login は
 // ログインしたときにしか書き換わらないので、改名で空いた login を別人が取ると
-// 以前の持ち主の行が同じ login を名乗り続ける。いまその login でログインした
-// のはこの利用者なので、引き当てはここに寄せる。
+// 以前の持ち主の行が同じ login を名乗り続ける。DB の一意索引（マイグレーション
+// 0012）はそれを許さないので、外さないと後から取った人のログインが索引に弾かれる。
 func (r *SessionRepository) UpsertUser(ctx context.Context, u port.User) (port.User, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -42,8 +41,8 @@ func (r *SessionRepository) UpsertUser(ctx context.Context, u port.User) (port.U
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// updated_at は触らない。「最後にログインした時刻」で、`etoki revoke` の確認に
-	// 出す。
+	// updated_at は触らない。「最後にログインした時刻」で、外された本人は
+	// ログインしていない。
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE users SET login = ''
 		 WHERE provider = ? AND subject <> ? AND login <> '' AND login = ? COLLATE NOCASE`,
@@ -53,8 +52,8 @@ func (r *SessionRepository) UpsertUser(ctx context.Context, u port.User) (port.U
 	}
 
 	// login と display_name は変わりうるので毎回書く。id と created_at は
-	// 既存のものを保つ。ここで id を振り直すと、MCP の許可（ADR 0076）が
-	// 指す利用者を見失う。
+	// 既存のものを保つ。ここで id を振り直すと、セッションが指す利用者を
+	// 見失う。
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO users (id, provider, subject, login, display_name, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -94,70 +93,6 @@ func (r *SessionRepository) FindUser(ctx context.Context, id string) (*port.User
 	}
 	if err != nil {
 		return nil, fmt.Errorf("find user %s: %w", id, err)
-	}
-
-	return &u, nil
-}
-
-// FindUsers は ID をまとめて引く。見つからなかった ID は結果に現れない。
-func (r *SessionRepository) FindUsers(ctx context.Context, ids []string) ([]port.User, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-
-	// IN 句のプレースホルダは件数ぶん組み立てる。ids を文字列連結すると
-	// SQL インジェクションになる。
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-
-	//nolint:gosec // 連結するのは列名の定数とプレースホルダの "?" だけで、値は引数で渡す（G202）
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT `+userColumns+` FROM users WHERE id IN (`+placeholders+`)`, args...)
-	if err != nil {
-		return nil, fmt.Errorf("find users: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	var users []port.User
-	for rows.Next() {
-		u, err := scanUser(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scan user: %w", err)
-		}
-		users = append(users, u)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate users: %w", err)
-	}
-
-	return users, nil
-}
-
-// FindUserByLogin は login で利用者を引く。存在しなければ (nil, nil) を返す。
-//
-// 大文字小文字は区別しない（GitHub の login と同じ）。同じ login を持つ行は
-// 1 つに保ってある（`UpsertUser` と一意索引、ADR 0053）。
-func (r *SessionRepository) FindUserByLogin(
-	ctx context.Context, provider, login string,
-) (*port.User, error) {
-	// 外した login は空文字で持っている。空の入力でそのどれかを引かない。
-	if login == "" {
-		return nil, nil
-	}
-
-	row := r.db.QueryRowContext(ctx,
-		`SELECT `+userColumns+` FROM users
-		 WHERE provider = ? AND login <> '' AND login = ? COLLATE NOCASE`, provider, login)
-
-	u, err := scanUser(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("find user %s/%s: %w", provider, login, err)
 	}
 
 	return &u, nil

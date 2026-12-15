@@ -148,23 +148,16 @@ export default defineConfig({
     // `make dev` が動いていても、そこに繋がずに自分のサーバーを立てる。
     strictPort: true,
     // どのページからも iframe で埋め込ませない。`make start` で etoki が画面に
-    // 付けているもの（`internal/httpapi/webui.go` の setWebUIHeaders）と同じ。
-    // **同意の画面（ADR 0076）は dev ではここから配る**ので、無いと埋め込んで
-    // 「許可する」を押させる形（クリックジャッキング）で code を取られうる。
+    // 付けているもの（`internal/httpapi/webui.go` の setWebUIHeaders）と同じで、
+    // 理由もそちらにある。`make dev` では画面をここから配るので、ここにも置く。
     headers: {
       "Content-Security-Policy": "frame-ancestors 'none'",
     },
     proxy: {
       "/api": { target: API_TARGET },
       "/healthz": { target: API_TARGET },
-      // MCP の入口と、その認可（ADR 0076）。認証ありの構成では、認可の途中で
-      // 同意の画面（`/?authorize=...`）に転送される。画面を配っているのは
-      // ここなので、MCP のクライアントもここへ向けないと同意の画面に着かない。
-      // Host は書き換えない（changeOrigin を立てない）ので、issuer と `/mcp` の
-      // URL も :5173 で組まれ、トークンの向き先と食い違わない。
+      // MCP の入口（ADR 0071 / 0135）。画面と同じ :5173 に向けられるよう転送する。
       "/mcp": { target: API_TARGET },
-      "/oauth": { target: API_TARGET },
-      "/.well-known": { target: API_TARGET },
     },
   },
   test: {

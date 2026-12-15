@@ -7,7 +7,6 @@ import { unavailableReason } from "./capability";
 const all: Capabilities = {
   interpretation: true,
   creation: true,
-  mcpConnections: true,
 };
 
 describe("unavailableReason", () => {
@@ -23,9 +22,6 @@ describe("unavailableReason", () => {
     expect(unavailableReason({ ...all, creation: false }, "creation")).toBe(
       ERROR_MESSAGES.github_not_configured,
     );
-    expect(unavailableReason({ ...all, mcpConnections: false }, "mcpConnections")).toBe(
-      ERROR_MESSAGES.mcp_connections_not_configured,
-    );
   });
 
   // **設定するものが違えば違う文言。** 畳むと「何を設定すればよいか」を
@@ -34,10 +30,9 @@ describe("unavailableReason", () => {
     const none: Capabilities = {
       interpretation: false,
       creation: false,
-      mcpConnections: false,
     };
-    const messages = (["interpretation", "creation", "mcpConnections"] as const).map(
-      (f) => unavailableReason(none, f),
+    const messages = (["interpretation", "creation"] as const).map((f) =>
+      unavailableReason(none, f),
     );
 
     expect(new Set(messages).size).toBe(messages.length);
@@ -48,6 +43,5 @@ describe("unavailableReason", () => {
   it("まだ確かめていないうちは止めない", () => {
     expect(unavailableReason(null, "interpretation")).toBeNull();
     expect(unavailableReason(null, "creation")).toBeNull();
-    expect(unavailableReason(null, "mcpConnections")).toBeNull();
   });
 });
