@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/yusuke0610/etoki/internal/adapter/sqlite"
 )
@@ -36,8 +37,8 @@ func TestMigrate_DropsMCPOAuthAndKeepsLogin(t *testing.T) {
 		 VALUES ('user-1', 'github', '42', 'octocat', 'Octo Cat', '` + at + `', '` + at + `')`,
 		`INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
 		 VALUES ('session-hash', 'user-1', '` + at + `', '` + later + `')`,
-		`INSERT INTO oauth_states (state, created_at, expires_at)
-		 VALUES ('state-1', '` + at + `', '` + later + `')`,
+		`INSERT INTO oauth_states (state, return_to, created_at, expires_at)
+		 VALUES ('state-1', '/boards?board=b1', '` + at + `', '` + later + `')`,
 		`INSERT INTO oauth_clients (id, name, redirect_uris, created_at)
 		 VALUES ('client-1', 'Claude Code', '["http://127.0.0.1/cb"]', '` + at + `')`,
 		`INSERT INTO oauth_codes (code_hash, user_id, client_id, client_name, scope, resource,
@@ -81,5 +82,23 @@ func TestMigrate_DropsMCPOAuthAndKeepsLogin(t *testing.T) {
 		if got != want {
 			t.Errorf("%s の行 = %d, want %d", table, got, want)
 		}
+	}
+
+	// 行が残るだけでなく、ログインに使える形で残る。発行と期限のあいだの時刻で
+	// 引き、元の利用者と戻り先が返ることまで見る。期限や戻り先の列を巻き込む
+	// 移行は、件数だけを見ていると通る。
+	mid := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	repo := sqlite.NewSessionRepository(db)
+	session, err := repo.FindSession(t.Context(), "session-hash", mid)
+	if err != nil || session == nil || session.UserID != "user-1" {
+		t.Errorf("FindSession = %+v, %v, want user-1 のセッション", session, err)
+	}
+	user, err := repo.FindUser(t.Context(), "user-1")
+	if err != nil || user == nil || user.Subject != "42" {
+		t.Errorf("FindUser = %+v, %v, want subject 42 の利用者", user, err)
+	}
+	state, err := repo.ConsumeState(t.Context(), "state-1", mid)
+	if err != nil || state == nil || state.ReturnTo != "/boards?board=b1" {
+		t.Errorf("ConsumeState = %+v, %v, want 戻り先 /boards?board=b1", state, err)
 	}
 }
