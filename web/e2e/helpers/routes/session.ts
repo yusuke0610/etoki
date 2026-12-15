@@ -16,7 +16,7 @@ export async function installSessionRoutes(page: Page, mock: ApiMock): Promise<v
     },
   );
 
-  // 認証の 3 本も契約のメソッドだけを受ける。何でも受けると、フロントが違う
+  // 認証の口も契約のメソッドだけを受ける。何でも受けると、フロントが違う
   // メソッドで叩いていても E2E は緑のまま通り、実物で初めて落ちる。
   await page.route(
     (url) => url.pathname === "/api/auth/session",
@@ -54,6 +54,41 @@ export async function installSessionRoutes(page: Page, mock: ApiMock): Promise<v
       const authRequired =
         "authRequired" in mock.session.body ? mock.session.body.authRequired : true;
       mock.session = { status: 200, body: { authRequired, authenticated: false } };
+      await route.fulfill({ status: 204, body: "" });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === "/api/auth/sessions",
+    async (route) => {
+      if (route.request().method() !== "GET" || mock.authSessions === undefined) {
+        await route.fallback();
+        return;
+      }
+      await json(route, mock.authSessions.status, mock.authSessions.body);
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === "/api/auth/sessions/others",
+    async (route) => {
+      if (route.request().method() !== "DELETE") {
+        await route.fallback();
+        return;
+      }
+      if (mock.logoutOthersError) {
+        await json(route, mock.logoutOthersError.status, mock.logoutOthersError.body);
+        return;
+      }
+      // サーバーと同じく、このブラウザのセッションだけを残す。次に開いたときの
+      // 一覧に効く。
+      const listed = mock.authSessions;
+      if (listed !== undefined && "sessions" in listed.body) {
+        mock.authSessions = {
+          status: listed.status,
+          body: { sessions: listed.body.sessions.filter((s) => s.current) },
+        };
+      }
       await route.fulfill({ status: 204, body: "" });
     },
   );

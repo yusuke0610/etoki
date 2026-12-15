@@ -131,6 +131,18 @@ type SessionRepository interface {
 	FindSession(ctx context.Context, tokenHash string, now time.Time) (*Session, error)
 	// DeleteSession はセッションを消す。存在しなくても誤りとしない。
 	DeleteSession(ctx context.Context, tokenHash string) error
+	// ListSessions は利用者のセッションのうち、now の時点で期限の切れていない
+	// ものを返す（#570）。並びは問わない。並べるのは呼び出し側。
+	//
+	// 期限切れの判定は FindSession と同じにする。一覧に出たのに解決できない
+	// （または逆の）セッションを作らない。
+	ListSessions(ctx context.Context, userID string, now time.Time) ([]Session, error)
+	// DeleteOtherSessions は利用者のセッションのうち、keepTokenHash のほかを
+	// すべて消す（#570）。消した数を返す。期限切れも消してよい。
+	//
+	// **消すのは 1 文で。** 一覧を引いてから 1 本ずつ消すと、あいだに張られた
+	// セッションが残る。
+	DeleteOtherSessions(ctx context.Context, userID, keepTokenHash string) (int, error)
 
 	// ConsumeState は state を照合して削除し、保存してあった内容を返す。
 	//

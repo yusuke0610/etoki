@@ -1,8 +1,9 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import type { Failure } from "../api/errorMessage";
 import type { BoardListEntry, SessionStatus } from "../api/types";
 import { Wordmark } from "../app/Wordmark";
+import { SessionsDialog } from "../auth/SessionsDialog";
 import { UserMenu } from "../auth/UserMenu";
 import type { TemplateChoice } from "../excalidraw/template";
 import { BoardCard } from "./BoardCard";
@@ -77,6 +78,13 @@ export function BoardListPage({
   dialog,
 }: Props) {
   const newBoard = useRef<HTMLButtonElement>(null);
+  // 「ログイン中のセッション」のダイアログ（#570）。**開閉はここで持つ。**
+  // 新しいボードと違って作成先の選択から戻って開き直す流れが無く、App が持つ
+  // 理由が無い。
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  // 閉じたら焦点を戻す先。押した項目はしまったメニューの中にあって見えないので、
+  // メニューを開くボタンへ戻す。
+  const userMenu = useRef<HTMLDivElement>(null);
   const sections = useMemo(
     () => (boards === null ? [] : boardSections(boards.entries)),
     [boards],
@@ -94,8 +102,12 @@ export function BoardListPage({
           <Wordmark height={26} />
         </h1>
         {user && (
-          <div className="list-header-user">
-            <UserMenu user={user} onLogout={onLogout} />
+          <div ref={userMenu} className="list-header-user">
+            <UserMenu
+              user={user}
+              onLogout={onLogout}
+              onOpenSessions={() => setSessionsOpen(true)}
+            />
           </div>
         )}
       </header>
@@ -176,6 +188,13 @@ export function BoardListPage({
         // 直したときは、開く前の焦点がどこにも無いので、ブラウザに任せると
         // 画面の先頭へ落ちる。
         onClosed={() => newBoard.current?.focus()}
+      />
+      <SessionsDialog
+        open={sessionsOpen}
+        onClose={() => {
+          setSessionsOpen(false);
+          userMenu.current?.querySelector("button")?.focus();
+        }}
       />
     </div>
   );

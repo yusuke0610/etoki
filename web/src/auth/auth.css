@@ -59,11 +59,85 @@
   color: var(--color-text);
   font: inherit;
   text-align: left;
+  /* 項目の名前を折らない。「ログイン中のセッション」が最後の 1 文字だけ次の行へ
+     落ちる。中身はボタンの右端に揃えて左へ伸びる。 */
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .user-menu-panel button:hover {
   background: var(--color-hover);
+}
+
+/*
+ * ログイン中のセッション（#570）。器は `.modal-dialog`（`app/base.css`）、
+ * ボタンの並び（`.dialog-actions`）は新しいボードのダイアログと共有する
+ * （boards.css、先に読まれる）。
+ */
+.sessions-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.sessions-dialog h2 {
+  margin: 0 0 var(--space-4);
+}
+
+.sessions-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: var(--space-6) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session {
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.session-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0;
+  font-weight: 600;
+}
+
+.session-current {
+  background: var(--color-selected-bg);
+  color: var(--color-selected-fg);
+  font-weight: 400;
+}
+
+.session-meta {
+  margin: var(--space-2) 0 0;
+}
+
+/* 確認は一覧の下に出す。取り消せない操作の直前なので、枠で囲って読ませる。 */
+.sessions-confirm {
+  margin-top: var(--space-6);
+  padding: var(--space-6);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
+  line-height: 1.6;
+}
+
+/* 見出しは本文より大きく（削除の確認と同じ段）。 */
+.sessions-confirm h3 {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-base);
+}
+
+.sessions-confirm p {
+  margin: 0 0 var(--space-6);
+}
+
+.sessions-close {
+  margin-top: var(--space-8);
 }
 
 /*
