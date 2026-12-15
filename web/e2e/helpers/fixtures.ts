@@ -300,7 +300,7 @@ export function repositories(): RepositoryList {
   };
 }
 
-export function projects(): Project[] {
+function projects(): Project[] {
   return [
     // URL は GitHub が返すもので、番号から組み立てたものではない。owner が
     // user か org かで形が変わる（ADR 0025）。両方の形を混ぜてある。
@@ -521,7 +521,6 @@ export function baseMock(): ApiMock {
       status: 200,
       body: {
         interpretation: true,
-        diagramDraft: true,
         creation: true,
       },
     },

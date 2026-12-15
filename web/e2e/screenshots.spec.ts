@@ -715,7 +715,6 @@ test.describe("スクリーンショット", () => {
       status: 200,
       body: {
         interpretation: false,
-        diagramDraft: false,
         creation: false,
       },
     };
@@ -735,7 +734,6 @@ test.describe("スクリーンショット", () => {
       status: 200,
       body: {
         interpretation: false,
-        diagramDraft: false,
         creation: false,
       },
     };

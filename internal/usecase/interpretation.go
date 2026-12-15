@@ -59,8 +59,8 @@ type InterpretationService struct {
 	// テキストと画像だけではなく、「前回何を作ったか」も含まれる（ADR 0026）。
 	mappings port.MappingRepository
 	llm      port.LLMClient
-	// limits は LLM を叩く実行の上限（ADR 0044）。DiagramService と**同じものを
-	// 共有する。** 別々に持たせると、合計では上限の倍だけ叩ける。
+	// limits は LLM を叩く実行の上限（ADR 0044）。LLM を叩くほかのサービスを
+	// 足すなら**同じものを共有する。** 別々に持たせると、合計では上限の倍だけ叩ける。
 	limits      *LLMLimiter
 	maxAttempts int
 	// callTimeout は LLM の 1 回の呼び出しを待つ上限（ADR 0104）。ジョブの上限も
@@ -146,8 +146,8 @@ func WithLogger(l *slog.Logger) InterpretationServiceOption {
 
 // NewInterpretationService は InterpretationService を作る。
 //
-// limits は DiagramService と同じものを渡す（LLMLimiter を参照）。任意の設定
-// ではなく引数にしてあるのは、渡し忘れを緑のまま通さないため。
+// limits は LLM を叩くほかのサービスと同じものを渡す（LLMLimiter を参照）。
+// 任意の設定ではなく引数にしてあるのは、渡し忘れを緑のまま通さないため。
 func NewInterpretationService(
 	boards port.BoardRepository, mappings port.MappingRepository, llm port.LLMClient,
 	limits *LLMLimiter, opts ...InterpretationServiceOption,
@@ -377,7 +377,7 @@ func validateImages(images []port.Image) error {
 // complete は検証を満たす出力が得られるまで、修正指示を添えて呼び直す。
 //
 // 払ったぶんは成否によらず返す。呼び出し側がそれを記録する。呼び直しの手順は
-// 図のドラフト生成と同じで、llmRetry が持つ。
+// llmRetry が持つ。
 func (s *InterpretationService) complete(
 	ctx context.Context, a domain.Annotation, texts []domain.TextElement, connections []domain.Connection,
 	images []port.Image, previous []domain.PreviousItem, ic InterpretationContext,

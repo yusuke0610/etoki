@@ -178,9 +178,6 @@ type messagesRequest struct {
 }
 
 // handleMessages は Anthropic Messages API 形状で解釈結果を返す。
-//
-// 図のドラフト生成も同じ口に来るが区別しない。解釈と同じ JSON を返すので、
-// 画面では mermaid として読めずに失敗する（通しの確認の対象外）。
 func handleMessages(w http.ResponseWriter, r *http.Request) {
 	var req messagesRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

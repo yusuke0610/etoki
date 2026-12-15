@@ -61,7 +61,6 @@ test.describe("押せない理由が本文として読める", () => {
       status: 200,
       body: {
         interpretation: false,
-        diagramDraft: false,
         creation: true,
       },
     };
@@ -770,7 +769,6 @@ for (const colorScheme of ["light", "dark"] as const) {
         status: 200,
         body: {
           interpretation: true,
-          diagramDraft: true,
           creation: false,
         },
       };
