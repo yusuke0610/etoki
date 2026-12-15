@@ -145,11 +145,11 @@ test.describe("ログイン中のセッション", () => {
     ).toHaveCount(0);
   });
 
-  test("ログアウトできなければ理由を出し、一覧を残す", async ({ page }) => {
+  test("断られたら理由を出し、一覧と確認を残す", async ({ page }) => {
     const mock = signedInMock();
     mock.logoutOthersError = {
-      status: 500,
-      body: { code: "internal", error: "internal error" },
+      status: 403,
+      body: { code: "cross_site_rejected", error: "cross-site request rejected" },
     };
     await installApi(page, mock);
     await page.goto("/");
@@ -163,10 +163,140 @@ test.describe("ログイン中のセッション", () => {
     await expect(dialog.getByRole("alert")).toContainText(
       "ほかのセッションをログアウトできませんでした",
     );
-    // 切れたかどうか分からないので、手元からは外さない。
+    // サーバーは何も変えていない。一覧を残し、押し直せるように確認も残す。
     await expect(dialog.getByRole("listitem")).toHaveCount(3);
-    // 押し直せるように、確認は開いたまま残す。
     await expect(dialog.getByRole("button", { name: "ログアウトする" })).toBeVisible();
+  });
+
+  test("切れたか分からなければ、一覧を読み直してから押し直させる", async ({ page }) => {
+    const mock = signedInMock();
+    mock.logoutOthersError = {
+      status: 500,
+      body: { code: "internal", error: "internal error" },
+    };
+    await installApi(page, mock);
+    const sent = countLogoutOthers(page);
+    await page.goto("/");
+
+    const dialog = await openSessions(page);
+    await dialog
+      .getByRole("button", { name: "ほかのセッションをすべてログアウト…" })
+      .click();
+    // サーバーは切り終えてから 500 を返した。
+    mock.authSessions = {
+      status: 200,
+      body: { sessions: authSessions().sessions.filter((s) => s.current) },
+    };
+    await dialog.getByRole("button", { name: "ログアウトする" }).click();
+
+    await expect(dialog.getByRole("alert")).toContainText(
+      "ほかのセッションをログアウトできませんでした",
+    );
+    // 読み直した一覧が答え。切れていたので、押し直す口は出ない。
+    await expect(dialog.getByRole("listitem")).toHaveCount(1);
+    await expect(dialog).toContainText("ほかにログインしているセッションはありません。");
+    await expect(dialog.getByRole("button", { name: "ログアウトする" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "閉じる" })).toBeFocused();
+    expect(sent()).toBe(1);
+  });
+
+  test("切れたか分からず読み直しも失敗したら、読み直す口だけを残す", async ({ page }) => {
+    const mock = signedInMock();
+    await installApi(page, mock);
+    const sent = countLogoutOthers(page);
+    await page.goto("/");
+
+    const dialog = await openSessions(page);
+    await dialog
+      .getByRole("button", { name: "ほかのセッションをすべてログアウト…" })
+      .click();
+    // 応答が届かず、読み直しも通らない。
+    await page.route(
+      (url) => url.pathname === "/api/auth/sessions/others",
+      (route) => route.abort("connectionreset"),
+    );
+    mock.authSessions = {
+      status: 500,
+      body: { code: "internal", error: "internal error" },
+    };
+    await dialog.getByRole("button", { name: "ログアウトする" }).click();
+
+    await expect(dialog.getByRole("alert")).toHaveCount(2);
+    await expect(dialog.getByRole("alert").nth(0)).toContainText(
+      "ほかのセッションをログアウトできませんでした",
+    );
+    await expect(dialog.getByRole("alert").nth(1)).toContainText(
+      "セッションの一覧を読めませんでした",
+    );
+    // 一覧を確かめられるまで押し直させない。
+    await expect(dialog.getByRole("button", { name: "ログアウトする" })).toHaveCount(0);
+    await expect(
+      dialog.getByRole("button", { name: "ほかのセッションをすべてログアウト…" }),
+    ).toHaveCount(0);
+    expect(sent()).toBe(1);
+
+    mock.authSessions = { status: 200, body: authSessions() };
+    await dialog.getByRole("button", { name: "読み直す" }).click();
+    await expect(dialog.getByRole("listitem")).toHaveCount(3);
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+  });
+
+  test("切るのを待つあいだに開き直しても、切れた結果を一覧に出す", async ({ page }) => {
+    const mock = signedInMock();
+    await installApi(page, mock);
+    // 切る応答を止めておく。開き直した一覧は、切る前のものを読む。
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === "/api/auth/sessions/others",
+      async (route) => {
+        await held;
+        mock.authSessions = {
+          status: 200,
+          body: { sessions: authSessions().sessions.filter((s) => s.current) },
+        };
+        await route.fulfill({ status: 204, body: "" });
+      },
+    );
+    await page.goto("/");
+
+    let dialog = await openSessions(page);
+    await dialog
+      .getByRole("button", { name: "ほかのセッションをすべてログアウト…" })
+      .click();
+    await dialog.getByRole("button", { name: "ログアウトする" }).click();
+    await dialog.getByRole("button", { name: "閉じる" }).click();
+    await expect(dialog).toBeHidden();
+
+    dialog = await openSessions(page);
+    await expect(dialog.getByRole("listitem")).toHaveCount(3);
+
+    release();
+    await expect(dialog.getByRole("listitem")).toHaveCount(1);
+    await expect(dialog).toContainText("ほかにログインしているセッションはありません。");
+  });
+
+  test("ほかのセッションが無くても、開いたまま読み直せる", async ({ page }) => {
+    const mock = signedInMock();
+    mock.authSessions = {
+      status: 200,
+      body: { sessions: authSessions().sessions.filter((s) => s.current) },
+    };
+    await installApi(page, mock);
+    await page.goto("/");
+
+    const dialog = await openSessions(page);
+    await expect(dialog).toContainText("ほかにログインしているセッションはありません。");
+
+    // ほかのブラウザでログインした。
+    mock.authSessions = { status: 200, body: authSessions() };
+    await dialog.getByRole("button", { name: "読み直す" }).click();
+    await expect(dialog.getByRole("listitem")).toHaveCount(3);
+    await expect(
+      dialog.getByRole("button", { name: "ほかのセッションをすべてログアウト…" }),
+    ).toBeVisible();
   });
 
   test("一覧を読めなければ理由を出す", async ({ page }) => {
@@ -186,5 +316,11 @@ test.describe("ログイン中のセッション", () => {
     await expect(
       dialog.getByRole("button", { name: "ほかのセッションをすべてログアウト…" }),
     ).toHaveCount(0);
+
+    // 開き直さなくても読み直せる。
+    mock.authSessions = { status: 200, body: authSessions() };
+    await dialog.getByRole("button", { name: "読み直す" }).click();
+    await expect(dialog.getByRole("listitem")).toHaveCount(3);
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
   });
 });

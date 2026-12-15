@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { authApi } from "../api/boards";
+import { ApiError, authApi } from "../api/boards";
 import { describeFailure, type Failure } from "../api/errorMessage";
 import type { AuthSession } from "../api/types";
 import { ErrorNotice } from "../app/ErrorNotice";
@@ -20,6 +20,11 @@ function formatTime(value: string): string {
   });
 }
 
+/** 切る操作が届いたか分からない失敗か。サーバーが断った 4xx は何も変えていない。 */
+function mayHaveLanded(e: unknown): boolean {
+  return !(e instanceof ApiError) || e.status >= 500;
+}
+
 /**
  * ログイン中のセッションの一覧と、ほかのセッションをまとめて切る口（#570、
  * ADR 0138）。
@@ -34,11 +39,19 @@ function formatTime(value: string): string {
  *
  * **切ったら、引き直しを待たずに手元からも外す。** サーバーが消したと答えて
  * いるので推測ではない。残るのはこのブラウザのセッションだけ。
+ *
+ * **切れたか分からない失敗（応答が届かない・5xx）は、一覧を読み直してから
+ * 押し直させる**（`.claude/rules/async-ui.md`）。手元の一覧のままでは、切れた
+ * セッションを残したまま押し直させることになる。サーバーが断った 4xx は何も
+ * 変えていないので、一覧を残す。
  */
 export function SessionsDialog({ open, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [sessions, setSessions] = useState<AuthSession[] | null>(null);
+  // 一覧を読めなかった失敗と、切れなかった失敗は分けて持つ。切れたか分からない
+  // ときは読み直すので、片方で持つと読み直しの開始で切る側の失敗が消える。
   const [error, setError] = useState<Failure | null>(null);
+  const [logoutError, setLogoutError] = useState<Failure | null>(null);
   // 確認を出しているか。押す前に、ほかのブラウザで失うものを読ませる。
   const [confirming, setConfirming] = useState(false);
   // 二重に押させない守りは ref に置く（同じ tick の 2 回目が state の古い値を
@@ -52,10 +65,13 @@ export function SessionsDialog({ open, onClose }: Props) {
   const returnToTrigger = useRef(false);
   const closeButton = useRef<HTMLButtonElement>(null);
 
-  const load = useCallback(async () => {
+  /** 一覧を引き直す。`logoutFailure` は読み直しのあいだも出し続ける切る側の失敗。 */
+  const load = useCallback(async (logoutFailure: Failure | null = null) => {
     const generation = ++loading.current;
+    // 一覧を消してから引く。引き終えるまで、切る口（確認を含む）は出さない。
     setSessions(null);
     setError(null);
+    setLogoutError(logoutFailure);
     setConfirming(false);
     try {
       const got = await authApi.sessions();
@@ -83,25 +99,39 @@ export function SessionsDialog({ open, onClose }: Props) {
     if (loggingOut.current) return;
     loggingOut.current = true;
     setPending(true);
-    setError(null);
+    setLogoutError(null);
     const generation = loading.current;
     try {
       await authApi.logoutOthers();
-      if (generation !== loading.current) return;
+      if (generation !== loading.current) {
+        // 待つあいだに開き直したか読み直した。その一覧は切る前のものかもしれない
+        // ので、開いていれば引き直す。閉じていれば次に開いたときに引く。焦点は
+        // 動かさない（押した確認はもう無い）。
+        if (dialog.current?.open) void load();
+        return;
+      }
       // 外すのはこのブラウザ以外の全部。サーバーが消した範囲と同じ。
       setSessions((prev) => prev?.filter((s) => s.current) ?? prev);
       setConfirming(false);
       // 押した確認も、確認を開いたボタンも消える。焦点の行き場を残す。
       closeButton.current?.focus();
     } catch (e) {
-      if (generation === loading.current) {
-        setError(describeFailure("ほかのセッションをログアウトできませんでした", e));
+      const failure = describeFailure("ほかのセッションをログアウトできませんでした", e);
+      if (!mayHaveLanded(e)) {
+        // 断られた。何も変わっていないので、一覧と確認を残して押し直させる。
+        if (generation === loading.current) setLogoutError(failure);
+        return;
       }
+      if (generation !== loading.current && !dialog.current?.open) return;
+      // 切れたかもしれない。読み直すまで押させない（確認も一覧と一緒に消える）。
+      // 焦点の行き場を、読み直しのあいだも残る口に残す。
+      if (generation === loading.current) closeButton.current?.focus();
+      void load(failure);
     } finally {
       loggingOut.current = false;
       setPending(false);
     }
-  }, []);
+  }, [load]);
 
   /** 確認を出したら、そこへ焦点を移す。押したボタンは確認と入れ替わりで消える。 */
   const focusOnOpen = useCallback((node: HTMLElement | null) => {
@@ -134,6 +164,7 @@ export function SessionsDialog({ open, onClose }: Props) {
       </p>
 
       {/* 失敗は一覧の隣に出す。操作した場所から離すと、どの操作の結果か読めない（ADR 0058）。 */}
+      {logoutError && <ErrorNotice failure={logoutError} />}
       {error && <ErrorNotice failure={error} />}
 
       {sessions === null && error === null && <p className="hint">読み込んでいます…</p>}
@@ -215,6 +246,16 @@ export function SessionsDialog({ open, onClose }: Props) {
       )}
 
       <div className="dialog-actions sessions-close">
+        {/*
+          読めなかったときも、0 件のときも、開いたまま読み直せるようにする
+          （`.claude/rules/async-ui.md`）。開き直さないと読めない形にしない。
+          引いているあいだは出さない。
+        */}
+        {(sessions !== null || error !== null) && (
+          <button type="button" className="quiet" onClick={() => void load()}>
+            読み直す
+          </button>
+        )}
         <button ref={closeButton} type="button" onClick={() => dialog.current?.close()}>
           閉じる
         </button>

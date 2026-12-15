@@ -372,6 +372,12 @@ func (s *AuthService) Sessions(ctx context.Context, token string) ([]SessionSumm
 	if err != nil {
 		return nil, err
 	}
+	// **いまのものは必ず含める**（契約）。解決してから一覧を引くまでに期限を
+	// またぐと、一覧からいまのものが外れる。空の一覧を 200 で返すと「いまの
+	// ものも無い一覧」になるので、解決できなかったのと同じに倒す。
+	if !slices.ContainsFunc(all, func(x port.Session) bool { return x.TokenHash == session.TokenHash }) {
+		return nil, fmt.Errorf("%w: session expired while listing", port.ErrNotAuthenticated)
+	}
 
 	// 時刻が同じものの並びを決めておく。ハッシュは返さないが、並びの決め手には
 	// 使ってよい（呼ぶたびに入れ替わらない）。

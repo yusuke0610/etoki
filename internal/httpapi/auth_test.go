@@ -542,7 +542,7 @@ func listSessions(t *testing.T, r *gin.Engine, cookie *http.Cookie) []apitypes.A
 func TestSessions_ListThenLogoutOthers(t *testing.T) {
 	t.Parallel()
 
-	r, _ := newAuthRouter(t, &stubProvider{})
+	r, sessions := newAuthRouter(t, &stubProvider{})
 	here := signIn(t, r)
 	lost := signIn(t, r)
 
@@ -554,8 +554,18 @@ func TestSessions_ListThenLogoutOthers(t *testing.T) {
 	if !got[0].Current || got[1].Current {
 		t.Errorf("current = [%v %v], want [true false]", got[0].Current, got[1].Current)
 	}
-	if !got[0].ExpiresAt.After(got[0].CreatedAt) {
-		t.Errorf("期限が発行より後でない: %+v", got[0])
+	// 時刻は保存した値そのもの。前後関係だけを見ると、片方を写し忘れても通る。
+	for i, cookie := range []*http.Cookie{here, lost} {
+		stored, err := sessions.FindSession(
+			t.Context(), usecase.HashSessionToken(cookie.Value), time.Now(),
+		)
+		if err != nil {
+			t.Fatalf("FindSession(%d): %v", i, err)
+		}
+		if !got[i].CreatedAt.Equal(stored.CreatedAt) || !got[i].ExpiresAt.Equal(stored.ExpiresAt) {
+			t.Errorf("一覧[%d] = %v〜%v, want 保存した %v〜%v",
+				i, got[i].CreatedAt, got[i].ExpiresAt, stored.CreatedAt, stored.ExpiresAt)
+		}
 	}
 
 	rec := withCookie(t, r, http.MethodDelete, "/api/auth/sessions/others", here)

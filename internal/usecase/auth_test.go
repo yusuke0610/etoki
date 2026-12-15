@@ -682,6 +682,36 @@ func TestSessions_ListsTheUsersLiveSessions(t *testing.T) {
 	}
 }
 
+// 解決してから一覧を引くまでに期限をまたいだら、空の一覧ではなく未ログインを
+// 返す（#578）。契約は「いまのものは必ず含まれる」で、いまのものが抜けた一覧は
+// 返さない。
+func TestSessions_RejectsWhenTheCurrentSessionExpiresWhileListing(t *testing.T) {
+	t.Parallel()
+
+	provider, sessions := defaultProvider(), newFakeSessions()
+	token := signIn(t, newAuthService(t, provider, sessions), sessions)
+	me := userIDOf(t, sessions, token)
+	// いまのセッションの期限を authNow の 1 秒後にする。
+	expiry := authNow.Add(time.Second)
+	putSession(t, sessions, usecase.HashSessionToken(token), me, expiry.Add(-usecase.SessionTTL))
+	putSession(t, sessions, "laptop", me, authNow.Add(-time.Hour))
+
+	// 1 回目（解決）は期限の前、2 回目（一覧）は期限ちょうど。
+	var calls int
+	clock := func() time.Time {
+		calls++
+		if calls == 1 {
+			return authNow
+		}
+		return expiry
+	}
+	svc := usecase.NewAuthService(provider, sessions, allowedSubject, usecase.WithAuthClock(clock))
+
+	if got, err := svc.Sessions(t.Context(), token); !errors.Is(err, port.ErrNotAuthenticated) {
+		t.Errorf("Sessions() = (%+v, %v), want ErrNotAuthenticated", got, err)
+	}
+}
+
 // ほかのセッションをまとめて消す（#570）。いまのものと、ほかの利用者のものは
 // 残す。
 func TestLogoutOthers_KeepsTheCurrentSession(t *testing.T) {
