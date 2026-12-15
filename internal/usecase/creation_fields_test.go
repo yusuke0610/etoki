@@ -28,6 +28,22 @@ func fieldsOf(t *testing.T, mappings *fakeMappings) map[string]port.FieldsResult
 	return got
 }
 
+// savedItemOf は保存した最新の run から LocalID の項目を引く。無ければ落とす。
+func savedItemOf(t *testing.T, mappings *fakeMappings, localID string) port.SyncItem {
+	t.Helper()
+
+	if len(mappings.runs) == 0 {
+		t.Fatal("run が保存されていない")
+	}
+	for _, it := range mappings.runs[len(mappings.runs)-1].Items {
+		if it.LocalID == localID {
+			return it
+		}
+	}
+	t.Fatalf("%s が保存されていない", localID)
+	return port.SyncItem{}
+}
+
 // 設定し終えた項目は set。**親のある issue も含める。** 種別の設定だけで
 // set にする実装を通さない。
 func TestCreate_RecordsFieldsSet(t *testing.T) {
@@ -93,8 +109,10 @@ func TestCreate_RecordsFieldsNotSetWhenParentFails(t *testing.T) {
 	if got["e1"] != port.FieldsSet {
 		t.Errorf("e1.Fields = %q, want set（親を持たないので設定し終えている）", got["e1"])
 	}
-	if got["i1"] != port.FieldsNotSet {
-		t.Errorf("i1.Fields = %q, want not_set（親の設定で止まった）", got["i1"])
+	// 確定のまま not_set。draft issue は書けているので、届いたか分からない行に
+	// 落とす実装を通さない。
+	if it := savedItemOf(t, mappings, "i1"); !it.Confirmed || it.Fields != port.FieldsNotSet {
+		t.Errorf("i1 = confirmed %v / fields %q, want 確定のまま not_set（親の設定で止まった）", it.Confirmed, it.Fields)
 	}
 	if _, ok := got["i2"]; ok {
 		t.Errorf("i2 が記録されている（止まったあとに進んでいる）: %+v", got)
@@ -123,8 +141,8 @@ func TestCreate_RecordsFieldsNotSetWhenClearingParentFails(t *testing.T) {
 		t.Fatalf("Create() = %v, want ErrCreationIncomplete", err)
 	}
 
-	if got := fieldsOf(t, mappings)["i1"]; got != port.FieldsNotSet {
-		t.Errorf("i1.Fields = %q, want not_set", got)
+	if it := savedItemOf(t, mappings, "i1"); !it.Confirmed || it.Fields != port.FieldsNotSet {
+		t.Errorf("i1 = confirmed %v / fields %q, want 確定のまま not_set", it.Confirmed, it.Fields)
 	}
 }
 

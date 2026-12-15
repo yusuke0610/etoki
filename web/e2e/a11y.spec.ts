@@ -1015,6 +1015,12 @@ for (const colorScheme of ["light", "dark"] as const) {
       await detail.getByRole("button", { name: "実行の履歴" }).click();
       await detail.getByRole("button", { name: "履歴を読み込む" }).click();
       await detail.locator(".run-history").getByText("再設定メールを送る").waitFor();
+      // 掛ける前に、種別と親の案内が「GitHub にある」の中に出ていることを待つ。
+      // fixture から fieldsSet: false が消えても、ここで落ちて気づける。
+      await detail
+        .locator(".annotation-detail-region .annotation-warning")
+        .getByText("種別と親を設定できていません。", { exact: false })
+        .waitFor();
 
       await expectNoAxeViolations(page);
     });

@@ -42,28 +42,19 @@ func TestSaveRun_RecordsFields(t *testing.T) {
 		// 届いたか分からない行は設定に進んでいない。
 		"u1": port.FieldsNotSet,
 	}
-	for _, it := range run.Items {
-		if it.Fields != want[it.LocalID] {
-			t.Errorf("run の %s.Fields = %q, want %q", it.LocalID, it.Fields, want[it.LocalID])
-		}
-	}
+	assertFields(t, "run", run.Items, want)
 
-	// 畳み込み（画面が「GitHub にある」に出すもの）でも同じ値が出る。
-	for _, it := range foldedItems(t, repo, "board-1", "annot-1") {
-		if it.Fields != want[it.LocalID] {
-			t.Errorf("畳み込みの %s.Fields = %q, want %q", it.LocalID, it.Fields, want[it.LocalID])
-		}
-	}
-	// ボード全体の畳み込みも同じ列の並びを読む。
+	// 畳み込み（画面が「GitHub にある」に出すもの）でも同じ値が出る。届いたか
+	// 分からない u1 は畳み込みに出ない。
+	confirmed := map[string]port.FieldsResult{"e1": port.FieldsSet, "i1": port.FieldsNotSet}
+	assertFields(t, "畳み込み", foldedItems(t, repo, "board-1", "annot-1"), confirmed)
+	// ボード全体の畳み込みも同じ列の並びを読む。**not_set の i1 も残る。**
+	// 一覧から落とす退行は、残った行の値だけを見ていると通る。
 	byBoard, err := repo.ListItemsByBoard(t.Context(), "board-1")
 	if err != nil {
 		t.Fatalf("ListItemsByBoard: %v", err)
 	}
-	for _, it := range byBoard["annot-1"] {
-		if it.Fields != want[it.LocalID] {
-			t.Errorf("ボードの畳み込みの %s.Fields = %q, want %q", it.LocalID, it.Fields, want[it.LocalID])
-		}
-	}
+	assertFields(t, "ボードの畳み込み", byBoard["annot-1"], confirmed)
 	// 未確定の一覧も読む。
 	unconfirmedByBoard, err := repo.ListUnconfirmedItemsByBoard(t.Context(), "board-1")
 	if err != nil {
@@ -125,6 +116,28 @@ func TestSaveRun_RejectsSetOnUnconfirmed(t *testing.T) {
 		Items: []port.SyncItem{it},
 	}); err == nil {
 		t.Error("未確定で設定済みの SaveRun が通った")
+	}
+	// 弾いた保存は run も行も残さない。
+	assertNoRunPersisted(t, db, repo)
+}
+
+// assertFields は、行の集合が want と過不足なく一致し、行ごとの Fields が
+// want の値であることを見る。残った行の値だけを比べると、行が落ちても通る。
+func assertFields(t *testing.T, label string, items []port.SyncItem, want map[string]port.FieldsResult) {
+	t.Helper()
+
+	got := make(map[string]port.FieldsResult, len(items))
+	for _, it := range items {
+		got[it.LocalID] = it.Fields
+	}
+	if len(items) != len(want) || len(got) != len(want) {
+		t.Errorf("%s の行 = %v, want %v", label, got, want)
+		return
+	}
+	for id, w := range want {
+		if g, ok := got[id]; !ok || g != w {
+			t.Errorf("%s の %s.Fields = %q (ある=%v), want %q", label, id, g, ok, w)
+		}
 	}
 }
 
