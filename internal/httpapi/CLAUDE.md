@@ -13,7 +13,7 @@ Gin ハンドラと境界の防御（境界の DTO・エラーの写し方・Ori
   **列挙の型を足したら、そこの表にも足す。** 表に無い型は誰も見ていない（#275）。
 - **口のパスとメソッドも契約と router.go の両方にある。** ルーティングは生成しない
   （ADR 0011）ので、`routes_test.go` が `Routes()` と `api/openapi.yaml` の `paths` を
-  両方向から突き合わせる。**契約に載せない口（`/mcp`）は `routesOutsideContract` に
+  両方向から突き合わせる。**契約に載せない口を足すなら、`routesOutsideContract` に
   メソッドと理由を書く。** パスだけで外すと、同じパスに足した別の口まで照合から
   外れる。理由が書けない口は契約に載せる側。
 - **エラー本文も `ErrorResponse` に揃える。** `gin.H{"error": ...}` を直に
@@ -75,27 +75,6 @@ Gin ハンドラと境界の防御（境界の DTO・エラーの写し方・Ori
   **開いているボードもログイン後の戻り先もクエリで表す**ので（ADR 0059）、
   配るパスは `/` のまま。配信は `requireAuth` の**外**に置く。ログイン画面
   そのものがここから配られる。
-
-## MCP の入口（ADR 0071）
-
-- **道具の出力は `/api` のハンドラと同じ組み立て関数を通す**（`boardList` /
-  `boardAnnotations` / `annotationRuns`）。道具の中で詰め替えを書き直さない。
-  契約に足したフィールドが片方にだけ載り、生成型が同じなのでゼロ値のまま通る。
-  `mcp_test.go` が `/api` の応答と突き合わせている。
-- **道具を足すなら読み取りだけ。** 解釈と作成を出すなら ADR 0071 の判断ごと
-  見直す。足した道具には `readOnlyHint` を立てる（`TestMCP_ListsOnlyReadOnlyTools`）。
-- **失敗は `toolError` で返す。** 写し替えは `errors.go` の表を引き、404 で理由を
-  載せない規則も `/api` と同じにする。
-- **Host の検証は originGuard だけ。** SDK の `DisableLocalhostProtection` を
-  戻さない。戻すと `ETOKI_ALLOWED_ORIGINS` で許したホストが `/mcp` だけで落ちる。
-- **認証ありの構成では開かない**（ADR 0071 / 0135）。道具を組み立てずに 503 を
-  返す。**画面の cookie でも通さない。** `resolveSession` が cookie から利用者を
-  載せていても、`mcpEntrance` は認証の有無だけで決める。**`/api` に Bearer を
-  受けさせない。** 開くなら ADR 0135 の判断ごと見直す。
-- **503 は text/plain で返す**（上の「エラー本文も `ErrorResponse` に揃える」の
-  例外）。`/mcp` で SDK 自身が返すエラーが text/plain で、`ErrorResponse` の code は
-  画面のための列挙（ADR 0034）。画面は `/mcp` を叩かないので、code を足すと読まれ
-  ない文言が 1 つ増える。
 
 ## cross-site リクエストの拒否（ADR 0013）
 

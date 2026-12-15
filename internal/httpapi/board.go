@@ -211,10 +211,6 @@ func (h *handlers) listBoards(c *gin.Context) {
 }
 
 // boardList は一覧の応答を組み立てる。
-//
-// **`/api` と `/mcp` の両方がここを通る**（ADR 0071）。詰め替えを口ごとに書くと、
-// 契約に足したフィールドが片方にだけ載る。生成型は同じなので、載せ忘れた側も
-// ゼロ値のままコンパイルが通る。
 func (h *handlers) boardList(ctx context.Context) ([]apitypes.BoardListEntry, error) {
 	boards, err := h.boards.List(ctx)
 	if err != nil {
