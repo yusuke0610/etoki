@@ -25,8 +25,6 @@ func TestGetCapabilities(t *testing.T) {
 			Annotations: usecase.NewAnnotationService(boards, mappings),
 			Interpretations: usecase.NewInterpretationService(
 				boards, mappings, &stubLLM{text: validInterpretation}, newLimiter()),
-			Diagrams: usecase.NewDiagramService(
-				boards, &stubLLM{text: validInterpretation}, newLimiter()),
 			Creations: usecase.NewCreationService(
 				boards, mappings, gh, usecase.NewBoardLocks()),
 			Catalog: usecase.NewGitHubCatalogService(gh, usecase.ProjectFieldNames{}, nil),
@@ -44,36 +42,21 @@ func TestGetCapabilities(t *testing.T) {
 			name: "全部そろっている",
 			drop: func(*httpapi.Deps) {},
 			want: apitypes.Capabilities{
-				Interpretation: true, DiagramDraft: true, Creation: true},
+				Interpretation: true, Creation: true},
 		},
 		{
 			// README が言う「LLM を設定しなくても起動する」構成。ブレストと
 			// 保存は使えて、解釈だけができない（ADR 0008）。
 			name: "LLM が未設定",
-			drop: func(d *httpapi.Deps) { d.Interpretations, d.Diagrams = nil, nil },
-			want: apitypes.Capabilities{
-				Interpretation: false, DiagramDraft: false, Creation: true},
-		},
-		{
-			// **解釈と生成は畳まない。** cmd/etoki は同じ LLM から両方を
-			// 組み立てるが、Deps は別々に受ける。片方を他方から推し量ると、
-			// 使えると案内したほうが 503 を返す組み合わせを作れる。
-			name: "解釈だけ組み立てられていない",
 			drop: func(d *httpapi.Deps) { d.Interpretations = nil },
 			want: apitypes.Capabilities{
-				Interpretation: false, DiagramDraft: true, Creation: true},
-		},
-		{
-			name: "生成だけ組み立てられていない",
-			drop: func(d *httpapi.Deps) { d.Diagrams = nil },
-			want: apitypes.Capabilities{
-				Interpretation: true, DiagramDraft: false, Creation: true},
+				Interpretation: false, Creation: true},
 		},
 		{
 			name: "GitHub が未設定",
 			drop: func(d *httpapi.Deps) { d.Creations, d.Catalog = nil, nil },
 			want: apitypes.Capabilities{
-				Interpretation: true, DiagramDraft: true, Creation: false},
+				Interpretation: true, Creation: false},
 		},
 		{
 			// 作成先の候補だけ引けない配線は cmd/etoki には無いが、Deps は
@@ -81,7 +64,7 @@ func TestGetCapabilities(t *testing.T) {
 			name: "作成先の候補だけ引けない",
 			drop: func(d *httpapi.Deps) { d.Catalog = nil },
 			want: apitypes.Capabilities{
-				Interpretation: true, DiagramDraft: true, Creation: false},
+				Interpretation: true, Creation: false},
 		},
 		{
 			// Access は別の口（/boards/{id}/access）の材料で、ここで返すどの値の
@@ -90,7 +73,7 @@ func TestGetCapabilities(t *testing.T) {
 			name: "access だけ組み立てられていない",
 			drop: func(d *httpapi.Deps) { d.Access = nil },
 			want: apitypes.Capabilities{
-				Interpretation: true, DiagramDraft: true, Creation: true},
+				Interpretation: true, Creation: true},
 		},
 	}
 
@@ -153,7 +136,7 @@ func TestGetCapabilities_MatchesUnavailableEndpoints(t *testing.T) {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body)
 	}
 	caps := decode[apitypes.Capabilities](t, rec)
-	if caps.Interpretation || caps.DiagramDraft || caps.Creation || caps.McpConnections {
+	if caps.Interpretation || caps.Creation || caps.McpConnections {
 		t.Fatalf("素の構成なのに使えることになっている: %+v", caps)
 	}
 
@@ -166,7 +149,6 @@ func TestGetCapabilities_MatchesUnavailableEndpoints(t *testing.T) {
 		code   apitypes.ErrorCode
 	}{
 		{http.MethodPost, interpretPath(id, "annot-1"), apitypes.ErrorCodeLlmNotConfigured},
-		{http.MethodPost, "/api/boards/" + id + "/diagram-draft", apitypes.ErrorCodeLlmNotConfigured},
 		{http.MethodGet, "/api/github/repositories", apitypes.ErrorCodeGithubNotConfigured},
 		{http.MethodGet, "/api/github/projects/PVT_1/fields", apitypes.ErrorCodeGithubNotConfigured},
 		{http.MethodGet, "/api/oauth/grants", apitypes.ErrorCodeMcpConnectionsNotConfigured},

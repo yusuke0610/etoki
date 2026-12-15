@@ -525,7 +525,6 @@ export function baseMock(): ApiMock {
       status: 200,
       body: {
         interpretation: true,
-        diagramDraft: true,
         creation: true,
         mcpConnections: false,
       },

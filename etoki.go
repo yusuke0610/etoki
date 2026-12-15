@@ -116,8 +116,8 @@ const shutdownTimeout = cancelRequestsAfter + usecase.MaxCreationDrain
 // 込みの期限を外すので、ctx で接続断を見る作成（ADR 0051）は長くかかっても
 // この期限で止まらない。`TestRunReadTimeoutDoesNotCancelLongHandlers` が固定
 // している。WriteTimeout は同じ理由では置けない（応答を書き終えるまでの上限に
-// なるので、長い作成が途中で切れる）。解釈と図のドラフト生成はジョブになり
-// （ADR 0085 / 0091）、リクエストの中では待たない。
+// なるので、長い作成が途中で切れる）。解釈はジョブになり（ADR 0085）、
+// リクエストの中では待たない。
 const readTimeout = 2 * time.Minute
 
 // idleTimeout はキープアライブの接続を、次のリクエストを待って開けておく上限（#64）。
@@ -207,7 +207,7 @@ type Options struct {
 
 	// LLMLimits は LLM を叩く実行の上限（ADR 0044）。任意。
 	//
-	// 解釈と図のドラフト生成で 1 つの枠を共有し、プロセス全体で数える（ADR 0124）。
+	// 解釈の実行を、プロセス全体で数える（ADR 0124）。
 	// MaxConcurrent の 0 は既定（DefaultLLMMaxConcurrent）、RateLimit の 0 は
 	// 無制限。**矛盾した設定はここで落とす。** 負の値と、上限を伴わない窓が
 	// 該当する。黙って受けると、設定したつもりの上限が外れる。
@@ -215,10 +215,9 @@ type Options struct {
 
 	// LLMCallTimeout は LLM の 1 回の呼び出しを待つ上限（ADR 0104）。任意。
 	//
-	// 0 なら DefaultLLMCallTimeout。**負の値は New が落とす。** 解釈と図の
-	// ドラフト生成の両方に効き、1 回の実行（ジョブ）の上限もこれと呼ぶ回数から
-	// 導く。上限は ctx で掛けるので、LLM の実装が自前の上限を持っていれば、
-	// 短いほうで切れる。
+	// 0 なら DefaultLLMCallTimeout。**負の値は New が落とす。** 解釈に効き、
+	// 1 回の実行（ジョブ）の上限もこれと呼ぶ回数から導く。上限は ctx で掛ける
+	// ので、LLM の実装が自前の上限を持っていれば、短いほうで切れる。
 	LLMCallTimeout time.Duration
 
 	// AllowedOrigins はループバックと PublicURL のほかに追加で許すオリジン。任意。
@@ -333,8 +332,7 @@ func New(opts Options) (*Server, error) {
 	// 同じ排他を見ている必要がある（usecase.BoardLocks）。
 	locks := usecase.NewBoardLocks()
 
-	// 解釈と図のドラフト生成は同じ枠で数える。どちらも同じ鍵で同じモデルを
-	// 叩くので、片方だけ絞ると抜け道が残る（ADR 0044）。
+	// LLM を叩く実行の上限（ADR 0044）。
 	llmLimiter := usecase.NewLLMLimiter(opts.LLMLimits)
 
 	// GitHub が無い構成では作成先の候補を引けないので、作成先を選ばずにボードを
@@ -378,15 +376,10 @@ func New(opts Options) (*Server, error) {
 		// 含まれる（ADR 0026）。
 		// ロガーも渡す。解釈は課金を伴う外部呼び出しなので、呼んだ実績は
 		// リクエストログと同じ行き先に残す（ADR 0031）。
-		// 1 回の呼び出しを待つ上限は両方に同じものを渡す（ADR 0104）。0 は既定。
+		// 1 回の呼び出しを待つ上限も渡す（ADR 0104）。0 は既定。
 		deps.Interpretations = usecase.NewInterpretationService(
 			opts.Boards, opts.Mappings, opts.LLM, llmLimiter,
 			usecase.WithLogger(opts.Logger), usecase.WithCallTimeout(opts.LLMCallTimeout))
-		// 図のドラフト生成。**Mappings は渡さない。** 入力はプロンプトだけで、
-		// 保存済みシーンも前回作ったものも読まない（ADR 0041）。
-		deps.Diagrams = usecase.NewDiagramService(
-			opts.Boards, opts.LLM, llmLimiter,
-			usecase.WithDiagramLogger(opts.Logger), usecase.WithDiagramCallTimeout(opts.LLMCallTimeout))
 	}
 	// 作成先はボードごとに持つので、ここで要るのは GitHub クライアントだけ
 	// （ADR 0014）。未選択のボードは作成の手前で 422 として止まる。
