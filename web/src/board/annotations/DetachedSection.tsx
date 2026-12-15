@@ -1,5 +1,11 @@
 import type { DetachedAnnotation } from "../../api/types";
-import { ItemBody, ItemLink, ProjectLinkLine, UnconfirmedItems } from "./panelParts";
+import {
+  FieldsNotSetHint,
+  ItemBody,
+  ItemLink,
+  ProjectLinkLine,
+  UnconfirmedItems,
+} from "./panelParts";
 import type { ResolutionProps, RunsProps } from "./panelShared";
 import type { ProjectLink } from "../target/projectLink";
 import { RunHistory, formatRunTimestamp } from "./RunHistory";
@@ -60,6 +66,7 @@ export function DetachedSection({
                     <li key={it.itemId}>
                       <span className="kind">{it.kind}</span> {it.title}
                       <ItemLink link={projectLink} item={it} />
+                      <FieldsNotSetHint item={it} />
                       <ItemBody body={it.body} />
                     </li>
                   ))}

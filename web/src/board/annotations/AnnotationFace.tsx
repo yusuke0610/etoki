@@ -10,7 +10,13 @@ import type {
 import { AnnotationNameLabel } from "./AnnotationNameLabel";
 import { DIAGRAM_KIND_LABELS, diagramKinds } from "./diagramLabels";
 import { InterpretationSection } from "./InterpretationSection";
-import { ItemBody, ItemLink, ProjectLinkLine, UnconfirmedItems } from "./panelParts";
+import {
+  FieldsNotSetHint,
+  ItemBody,
+  ItemLink,
+  ProjectLinkLine,
+  UnconfirmedItems,
+} from "./panelParts";
 import type { ResolutionProps, RunsProps } from "./panelShared";
 import type { ProjectLink } from "../target/projectLink";
 import { RunHistory } from "./RunHistory";
@@ -296,6 +302,7 @@ export function AnnotationFace({
                 <li key={it.itemId}>
                   <span className="kind">{it.kind}</span> {it.title}
                   <ItemLink link={projectLink} item={it} />
+                  <FieldsNotSetHint item={it} />
                   <ItemBody body={it.body} />
                 </li>
               ))}

@@ -1510,6 +1510,18 @@ type SyncItem struct {
 	// 記録できなかった
 	Confirmed bool `json:"confirmed"`
 
+	// FieldsSet draft issue を書いたあとに、種別（Kind）と親（Parent）を設定し
+	// 終えたかどうか（ADR 0139）。
+	//
+	// false は、draft issue は書けたがそのあとの設定で止まったか、
+	// draft issue の書き込みが届いたか分からない（`confirmed` が false）
+	// か。どちらも GitHub の draft issue に種別か親が無いかもしれず、
+	// Project のビューから漏れうる。
+	//
+	// **省略は「記録していない」。** この項目を足す前の記録で、どちらとも
+	// 言えない。画面は印を出さない
+	FieldsSet *bool `json:"fieldsSet,omitempty"`
+
 	// ItemDatabaseID item の数値の識別子（GraphQL の `fullDatabaseId`）。**省略と 0 は
 	// 「知らない」。** 記録していなかった頃の run と、GitHub が返さなかった
 	// ときにそうなる。

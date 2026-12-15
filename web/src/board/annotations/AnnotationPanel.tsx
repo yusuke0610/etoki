@@ -5,6 +5,8 @@ import {
   STATE_LABEL,
   annotationLabels,
   annotationSummary,
+  fieldsNotSetCount,
+  fieldsNotSetNotice,
   frameLabel,
 } from "./annotationLabel";
 import { sortByState } from "./annotationOrder";
@@ -147,6 +149,7 @@ export function AnnotationPanel({
               const stateId = `annotation-state-${a.id}`;
               const summaryId = `annotation-summary-${a.id}`;
               const unconfirmed = a.unconfirmedItems?.length ?? 0;
+              const fieldsNotSet = fieldsNotSetCount(a.items ?? []);
 
               return (
                 <li
@@ -203,6 +206,15 @@ export function AnnotationPanel({
                   {unconfirmed > 0 && (
                     <p className="hint annotation-warning">
                       {`届いたか分からない書き込みが ${unconfirmed} 件あります。`}
+                    </p>
+                  )}
+                  {/*
+                    種別と親を設定できていない項目（ADR 0139）。**次の作成が
+                    通っても消えない。** その項目を更新して張り直すまで残る。
+                  */}
+                  {fieldsNotSet > 0 && (
+                    <p className="hint annotation-warning">
+                      {fieldsNotSetNotice(fieldsNotSet)}
                     </p>
                   )}
                   {/*

@@ -107,7 +107,7 @@ func TestListBoards_CarriesAnnotationCounts(t *testing.T) {
 		CreatedAt: fixedTime, Outcome: port.OutcomeComplete,
 		Items: []port.SyncItem{{
 			ItemID: "PVTI_e1", Kind: port.KindEpic, Title: "決済API",
-			LocalID: "e1", Action: port.ActionCreated, Confirmed: true, CreatedAt: fixedTime,
+			LocalID: "e1", Action: port.ActionCreated, Confirmed: true, Fields: port.FieldsSet, CreatedAt: fixedTime,
 		}},
 	}); err != nil {
 		t.Fatalf("SaveRun: %v", err)
@@ -172,11 +172,11 @@ func TestListBoards_CarriesUnconfirmedWritesAndIncompleteRuns(t *testing.T) {
 		Items: []port.SyncItem{
 			{
 				ItemID: "PVTI_e1", Kind: port.KindEpic, Title: "決済API",
-				LocalID: "e1", Action: port.ActionCreated, Confirmed: true, CreatedAt: fixedTime,
+				LocalID: "e1", Action: port.ActionCreated, Confirmed: true, Fields: port.FieldsSet, CreatedAt: fixedTime,
 			},
 			{
 				Kind: port.KindIssue, Title: "応答を失った作成",
-				LocalID: "i1", Action: port.ActionCreated, CreatedAt: fixedTime,
+				LocalID: "i1", Action: port.ActionCreated, Fields: port.FieldsNotSet, CreatedAt: fixedTime,
 			},
 		},
 	}); err != nil {
@@ -194,7 +194,7 @@ func TestListBoards_CarriesUnconfirmedWritesAndIncompleteRuns(t *testing.T) {
 		CreatedAt: fixedTime, Outcome: port.OutcomeIncomplete, Error: "Post ...: EOF",
 		Items: []port.SyncItem{{
 			Kind: port.KindEpic, Title: "応答を失った作成",
-			LocalID: "e1", Action: port.ActionCreated, CreatedAt: fixedTime,
+			LocalID: "e1", Action: port.ActionCreated, Fields: port.FieldsNotSet, CreatedAt: fixedTime,
 		}},
 	}); err != nil {
 		t.Fatalf("SaveRun: %v", err)
@@ -312,12 +312,12 @@ func TestGetBoardDeletion(t *testing.T) {
 	for _, action := range []port.SyncAction{port.ActionCreated, port.ActionUpdated} {
 		items := []port.SyncItem{{
 			ItemID: "PVTI_e1", Kind: port.KindEpic, Title: "決済API",
-			LocalID: "e1", Action: action, Confirmed: true, CreatedAt: fixedTime,
+			LocalID: "e1", Action: action, Confirmed: true, Fields: port.FieldsSet, CreatedAt: fixedTime,
 		}}
 		if action == port.ActionCreated {
 			items = append(items, port.SyncItem{
 				ItemID: "PVTI_i1", Kind: port.KindIssue, Title: "SDK更新",
-				LocalID: "i1", Action: action, Confirmed: true, CreatedAt: fixedTime,
+				LocalID: "i1", Action: action, Confirmed: true, Fields: port.FieldsSet, CreatedAt: fixedTime,
 			})
 		}
 		if _, err := mappings.SaveRun(t.Context(), port.SyncRun{
@@ -343,7 +343,7 @@ func TestGetBoardDeletion(t *testing.T) {
 		CreatedAt: fixedTime, Outcome: port.OutcomeIncomplete, Error: "Post ...: EOF",
 		Items: []port.SyncItem{{
 			Kind: port.KindIssue, Title: "応答を失った作成", LocalID: "i1",
-			Action: port.ActionCreated, CreatedAt: fixedTime,
+			Action: port.ActionCreated, Fields: port.FieldsNotSet, CreatedAt: fixedTime,
 		}},
 	}); err != nil {
 		t.Fatalf("SaveRun: %v", err)

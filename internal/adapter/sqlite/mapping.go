@@ -56,6 +56,16 @@ func (r *MappingRepository) SaveRun(ctx context.Context, run port.SyncRun) (int6
 		if it.Confirmed && it.ItemID == "" {
 			return 0, fmt.Errorf("confirmed item %q has no item id", it.LocalID)
 		}
+		// 種別と親を設定し終えたかは、これから書く行では必ず決まっている
+		// （ADR 0139）。ゼロ値を通すと、写し忘れが「記録していなかった頃の行」に
+		// 紛れる。届いたか分からない行は設定に進んでいないので、設定し終えた
+		// とは書けない（CHECK でも弾くが、どの item かを言えるのはこちら）。
+		if !it.Fields.Valid() {
+			return 0, fmt.Errorf("invalid fields %q for local_id %q", it.Fields, it.LocalID)
+		}
+		if !it.Confirmed && it.Fields == port.FieldsSet {
+			return 0, fmt.Errorf("unconfirmed item %q cannot have its fields set", it.LocalID)
+		}
 	}
 
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -91,11 +101,11 @@ func (r *MappingRepository) SaveRun(ctx context.Context, run port.SyncRun) (int6
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO sync_items
 			   (run_id, item_id, kind, title, body, local_id, parent_local_id,
-			    action, created_at, confirmed, item_database_id)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			    action, created_at, confirmed, item_database_id, fields)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			runID, it.ItemID, string(it.Kind), it.Title, it.Body,
 			it.LocalID, it.ParentLocalID, string(it.Action), formatTime(it.CreatedAt),
-			it.Confirmed, it.ItemDatabaseID,
+			it.Confirmed, it.ItemDatabaseID, string(it.Fields),
 		); err != nil {
 			return 0, fmt.Errorf("insert sync_item %q: %w", it.LocalID, err)
 		}
@@ -354,7 +364,7 @@ var itemColumns = itemColumnsWith("i.item_database_id")
 // 2 通り書くと片方だけ足すことになるので、差し替えられるのはこの 1 列に限る。
 func itemColumnsWith(databaseID string) string {
 	return `i.id, i.run_id, i.item_id, i.kind, i.title, i.body,
-	i.local_id, i.parent_local_id, i.action, i.created_at, i.confirmed, ` + databaseID
+	i.local_id, i.parent_local_id, i.action, i.created_at, i.confirmed, i.fields, ` + databaseID
 }
 
 // foldedItemsQuery は run 履歴を item_id で畳んで読む問い合わせ。
@@ -604,11 +614,14 @@ func scanItem(s rowScanner, extra ...any) (port.SyncItem, error) {
 		kind      string
 		action    string
 		createdAt string
+		// 記録していなかった頃の行は NULL（ADR 0139）。空文字の FieldsUnknown に
+		// 読む。
+		fields sql.NullString
 	)
 	dest := append([]any{
 		&it.ID, &it.RunID, &it.ItemID, &kind, &it.Title, &it.Body,
 		&it.LocalID, &it.ParentLocalID, &action, &createdAt, &it.Confirmed,
-		&it.ItemDatabaseID,
+		&fields, &it.ItemDatabaseID,
 	}, extra...)
 	if err := s.Scan(dest...); err != nil {
 		return port.SyncItem{}, fmt.Errorf("scan sync_item: %w", err)
@@ -616,6 +629,7 @@ func scanItem(s rowScanner, extra ...any) (port.SyncItem, error) {
 
 	it.Kind = port.ItemKind(kind)
 	it.Action = port.SyncAction(action)
+	it.Fields = port.FieldsResult(fields.String)
 
 	var err error
 	if it.CreatedAt, err = parseTime(createdAt); err != nil {
