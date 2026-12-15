@@ -115,6 +115,7 @@ gh api --paginate repos/yusuke0610/etoki/security-advisories \
 | `internal/CLAUDE.md`                     | ボードの権限                                                                                                          |
 | `internal/httpapi/CLAUDE.md`             | ハンドラの約束と Origin 検証                                                                                          |
 | `.claude/rules/validation-boundaries.md` | 入力の検証をどこに置くか                                                                                              |
+| `.claude/rules/outbound-config.md`       | 外へ繋ぐ設定の検証、資格情報を伏せる、リダイレクト                                                                    |
 | `docs/adr/README.md` から引く ADR        | 認証・認可・境界・依存に関するもの（0013 / 0015 / 0016 / 0017 / 0035 / 0044 / 0053 / 0059 / 0061 / 0062 / 0067 ほか） |
 
 面として毎回なぞるのは次のとおり。項目の中身は上の正本にある。

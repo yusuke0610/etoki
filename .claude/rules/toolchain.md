@@ -23,7 +23,7 @@ paths:
 触る前に理由を把握しておくべきもの。消すと壊れる。**理由は設定の隣の
 コメントが正本で、ここには「どこにあるか」だけを置く。** コメントを書けない
 ものと、置き場所になる設定が無いものだけは、ここに理由を書く。フロント
-エンド側は `web/CLAUDE.md`、生成器は `api/CLAUDE.md`。
+エンド側は `.claude/rules/web-toolchain.md`、生成器は `api/CLAUDE.md`。
 
 - **`web/node_modules` を拾わないための除外 3 つ** — `go.mod` の `ignore ./web`、
   `.golangci.yml` の `exclusions.paths: ^web/`、`.markdownlint-cli2.yaml` の

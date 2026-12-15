@@ -246,7 +246,7 @@ git fetch origin main && git branch -r --contains <merge_commit_sha>   # origin/
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | 生成器（`openapi-typescript`）が上がった | codegen drift で落ちる。その枝で `make codegen` を回して push し、CI を見る                      |
 | Go の更新                                | devShell の Go（nixpkgs）より新しい版を要求していないか。要求するなら nixpkgs を上げるまで止める |
-| 固定しているもの（`@playwright/test`）   | 出てこないはず。出てきたら設定の漏れ。理由は `web/CLAUDE.md`                                     |
+| 固定しているもの（`@playwright/test`）   | 出てこないはず。出てきたら設定の漏れ。理由は `.claude/rules/web-toolchain.md`                    |
 | major の更新                             | 変更履歴の破壊的変更。lint / test が緑でも、使っている API が変わっていないか                    |
 | `web/bun.lock` が動く                    | 入れたら `bun install` を知らせる（5）                                                           |
 

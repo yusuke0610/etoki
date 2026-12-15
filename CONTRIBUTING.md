@@ -300,4 +300,4 @@ lockfile を作り直す。**
 **`flake.lock` は Dependabot に出させない。** nix のエコシステムは選べるが
 有効にしていないので（理由は ADR 0035）、nixpkgs 側（Go / Bun / `oapi-codegen` /
 `playwright-driver`）は手で `nix flake update` を回す。回したあとに
-`@playwright/test` を揃える手順は [`web/CLAUDE.md`](web/CLAUDE.md)。
+`@playwright/test` を揃える手順は [`.claude/rules/web-toolchain.md`](.claude/rules/web-toolchain.md)。

@@ -127,3 +127,4 @@
 | [0137](0137-drop-diagram-draft-and-mermaid-paste.md)             | 図のドラフト生成と mermaid の貼り付けを外し、mermaid の固定をやめる          | 採用                               |
 | [0138](0138-list-sessions-and-log-out-the-others.md)             | ログイン中のセッションを見せ、ほかをまとめてログアウトさせる                 | 採用                               |
 | [0139](0139-record-whether-kind-and-parent-were-set.md)          | 種別と親を設定し終えたかを項目ごとに記録し、できなかった項目に印を出す       | 採用                               |
+| [0140](0140-cap-auto-loaded-rules-per-scene.md)                  | 自動で読まれる規約に場面ごとの上限を置き、lint で守る                        | 採用                               |
