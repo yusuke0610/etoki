@@ -239,7 +239,7 @@ func TestInterpretAnnotation_ReturnsOtherFramesItems(t *testing.T) {
 		CreatedAt: fixedTime, Outcome: port.OutcomeComplete,
 		Items: []port.SyncItem{{
 			ItemID: "PVTI_other", Kind: port.KindEpic, Title: "認証の整備", LocalID: "e1",
-			Action: port.ActionCreated, Confirmed: true, CreatedAt: fixedTime,
+			Action: port.ActionCreated, Confirmed: true, Fields: port.FieldsSet, CreatedAt: fixedTime,
 		}},
 	}); err != nil {
 		t.Fatalf("SaveRun: %v", err)
@@ -275,7 +275,7 @@ func TestInterpretAnnotation_ReturnsBaseRun(t *testing.T) {
 			CreatedAt: fixedTime, Outcome: port.OutcomeComplete,
 			Items: []port.SyncItem{{
 				ItemID: fmt.Sprintf("PVTI_%d", i), Kind: port.KindEpic, Title: "認証の整備", LocalID: "e1",
-				Action: port.ActionCreated, Confirmed: true, CreatedAt: fixedTime,
+				Action: port.ActionCreated, Confirmed: true, Fields: port.FieldsSet, CreatedAt: fixedTime,
 			}},
 		})
 		if err != nil {

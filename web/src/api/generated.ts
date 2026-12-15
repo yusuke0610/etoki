@@ -1486,6 +1486,19 @@ export interface components {
              *     記録できなかった
              */
             confirmed: boolean;
+            /**
+             * @description draft issue を書いたあとに、種別（Kind）と親（Parent）を設定し
+             *     終えたかどうか（ADR 0139）。
+             *
+             *     false は、draft issue は書けたがそのあとの設定で止まったか、
+             *     draft issue の書き込みが届いたか分からない（`confirmed` が false）
+             *     か。どちらも GitHub の draft issue に種別か親が無いかもしれず、
+             *     Project のビューから漏れうる。
+             *
+             *     **省略は「記録していない」。** この項目を足す前の記録で、どちらとも
+             *     言えない。画面は印を出さない
+             */
+            fieldsSet?: boolean;
         };
         /**
          * @description run が最後まで進んだかどうか（ADR 0043）。

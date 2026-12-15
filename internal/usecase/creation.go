@@ -741,7 +741,11 @@ func (s *CreationService) applyOne(
 		Body:          item.Body,
 		LocalID:       item.LocalID,
 		ParentLocalID: item.ParentLocalID,
-		CreatedAt:     now,
+		// **設定し終えていない側から始める**（ADR 0139）。途中のどこで返っても
+		// not_set のまま記録され、最後まで通ったときだけ set に変える。
+		// 届いたか分からない書き込みも、設定に進んでいないのでこちら。
+		Fields:    port.FieldsNotSet,
+		CreatedAt: now,
 	}
 
 	ref, action, err := s.writeDraftIssue(ctx, projectID, item)
@@ -790,6 +794,7 @@ func (s *CreationService) applyOne(
 				return saved, fmt.Errorf("clear parent on %q: %w", item.Title, err)
 			}
 		}
+		saved.Fields = port.FieldsSet
 		return saved, nil
 	}
 
@@ -800,6 +805,7 @@ func (s *CreationService) applyOne(
 		return saved, fmt.Errorf("set parent on %q: %w", item.Title, err)
 	}
 
+	saved.Fields = port.FieldsSet
 	return saved, nil
 }
 

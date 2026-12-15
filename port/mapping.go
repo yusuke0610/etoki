@@ -85,8 +85,43 @@ type SyncItem struct {
 	// **畳み込み（ADR 0026）には入らない。** 在るかどうかが分からないものを
 	// 「いま GitHub に在るもの」に混ぜない。
 	Confirmed bool
+	// Fields は draft issue を書いたあとに、種別（Kind）と親（Parent）を
+	// 設定し終えたかどうか（ADR 0139）。
+	//
+	// 記録していなかった頃の行では FieldsUnknown。読むときには現れるが、
+	// これから保存する行は必ずどちらかに決まっている。
+	Fields FieldsResult
 	// CreatedAt は作成時刻。更新のときは書き換えた時刻。
 	CreatedAt time.Time
+}
+
+// FieldsResult は draft issue に種別と親を設定し終えたかどうか（ADR 0139）。
+type FieldsResult string
+
+// FieldsResult の取りうる値。
+const (
+	// FieldsUnknown は記録していなかった頃の行。**「設定できた」でも
+	// 「できなかった」でもない。**
+	//
+	// ゼロ値。列を足す前にもフィールドの設定は失敗しえたが、どの行がそうかは
+	// もう分からない。読む側は印を出さない（ADR 0139）。
+	FieldsUnknown FieldsResult = ""
+	// FieldsSet は種別と親を設定し終えた行。親の無い更新では、残っていた
+	// 親を消し終えたことも含む。
+	FieldsSet FieldsResult = "set"
+	// FieldsNotSet は設定し終えなかった行。draft issue は書けたが途中の設定で
+	// 止まったものと、draft issue の書き込みが届いたか分からない（Confirmed が
+	// false の）ものがある。後者は設定に進んでいない。
+	FieldsNotSet FieldsResult = "not_set"
+)
+
+// Valid は f が記録として書ける値かどうかを返す。
+//
+// **FieldsUnknown は false。** 通すと、詰め替えで写し忘れた行が「記録して
+// いなかった頃の行」に紛れ、印が出ないまま後から見分けられない（ADR 0043 の
+// 結末と同じ扱い）。
+func (f FieldsResult) Valid() bool {
+	return f == FieldsSet || f == FieldsNotSet
 }
 
 // RunOutcome はその run が最後まで進んだかどうか（ADR 0043）。
