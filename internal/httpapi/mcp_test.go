@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"encoding/json"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -320,6 +321,11 @@ func TestMCP_UnavailableWhenAuthIsConfigured(t *testing.T) {
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want %d (%s)", rec.Code, http.StatusServiceUnavailable, rec.Body)
+	}
+	// 503 は text/plain で返す。同じ説明文を JSON に入れて返す形を通さない。
+	// charset が付いていても通るように、メディア型だけを比べる。
+	if mt, _, err := mime.ParseMediaType(rec.Header().Get("Content-Type")); err != nil || mt != "text/plain" {
+		t.Errorf("Content-Type = %q, want text/plain", rec.Header().Get("Content-Type"))
 	}
 	if !strings.Contains(rec.Body.String(), "authentication") {
 		t.Errorf("本文 = %q。認証ありの構成だから開いていないことを言う", rec.Body)
