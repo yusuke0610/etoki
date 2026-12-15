@@ -950,10 +950,21 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     // 注釈の詳細（#201）。**GitHub にあるものと実行の履歴は押すまで DOM の上で
     // 隠れていて**、解釈の検査ではどちらも開かない。両方を開き、詳細を開いた
-    // 直後の焦点（面そのもの）も含めて掛ける。
+    // 直後の焦点（面そのもの）も含めて掛ける。種別と親を設定できていない項目の
+    // 印（ADR 0139）も、開いた「GitHub にある」の中にしか出ないのでここで見る。
     test("注釈の詳細で GitHub にあるものと実行の履歴を開いた状態", async ({ page }) => {
       const mock = baseMock();
       mock.runs = { [ANNOTATION_IDS.created]: { status: 200, body: historyRuns() } };
+      mock.annotations[BOARD_ID] = annotations().map((a) =>
+        a.id === ANNOTATION_IDS.created
+          ? {
+              ...a,
+              items: (a.items ?? []).map((it, i) =>
+                i === 0 ? { ...it, fieldsSet: false } : it,
+              ),
+            }
+          : a,
+      );
       await openBoardWithMock(page, mock);
 
       const detail = await openAnnotationDetail(page, "パスワード再設定");
@@ -961,6 +972,12 @@ for (const colorScheme of ["light", "dark"] as const) {
       await detail.getByRole("button", { name: "実行の履歴" }).click();
       await detail.getByRole("button", { name: "履歴を読み込む" }).click();
       await detail.locator(".run-history").getByText("再設定メールを送る").waitFor();
+      // 掛ける前に、種別と親の案内が「GitHub にある」の中に出ていることを待つ。
+      // fixture から fieldsSet: false が消えても、ここで落ちて気づける。
+      await detail
+        .locator(".annotation-detail-region .annotation-warning")
+        .getByText("種別と親を設定できていません。", { exact: false })
+        .waitFor();
 
       await expectNoAxeViolations(page);
     });

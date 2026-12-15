@@ -124,3 +124,4 @@
 | [0134](0134-point-at-an-existing-epic-as-parent.md)              | GitHub にある epic を書き換えずに親として指せるようにする                    | 採用                               |
 | [0135](0135-drop-mcp-authorization-server.md)                    | MCP の認可サーバーを外し、`/mcp` は認証なしの構成でだけ開く                  | 採用                               |
 | [0137](0137-drop-diagram-draft-and-mermaid-paste.md)             | 図のドラフト生成と mermaid の貼り付けを外し、mermaid の固定をやめる          | 採用                               |
+| [0139](0139-record-whether-kind-and-parent-were-set.md)          | 種別と親を設定し終えたかを項目ごとに記録し、できなかった項目に印を出す       | 採用                               |

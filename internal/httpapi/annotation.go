@@ -32,6 +32,15 @@ func toSyncItem(it port.SyncItem) apitypes.SyncItem {
 	if it.ParentLocalID != nil {
 		out.ParentLocalID = *it.ParentLocalID
 	}
+	// 記録していない行（FieldsUnknown）は省略する（ADR 0139）。false に倒すと、
+	// 列を足す前の項目すべてに打ち手の無い印が出る。
+	switch it.Fields {
+	case port.FieldsSet:
+		out.FieldsSet = new(true)
+	case port.FieldsNotSet:
+		out.FieldsSet = new(false)
+	case port.FieldsUnknown:
+	}
 	return out
 }
 

@@ -459,6 +459,46 @@ test.describe("実行の履歴", () => {
     ).toBeVisible();
   });
 
+  // 種別と親を設定できていない項目は、カードの件数と「GitHub にある」の項目の
+  // 印で見せる（ADR 0139、#441）。**記録していない項目（省略）と設定し終えた
+  // 項目には出さない。** 切れると: 種別の無い draft issue がビューから漏れても、
+  // 画面はふつうの「作成済み」のまま。
+  test("種別と親を設定できていない項目は、カードで数え、GitHub にあるの項目に印を出す", async ({
+    page,
+  }) => {
+    const mock = withRuns();
+    const created = annotations().find((a) => a.id === ANNOTATION_IDS.created);
+    const [stopped, other] = created?.items ?? [];
+    if (stopped === undefined || other === undefined) {
+      throw new Error("fixture: 作成済みの注釈に項目が 2 件ない");
+    }
+    mock.annotations[BOARD_ID] = annotations().map((a) =>
+      a.id === ANNOTATION_IDS.created
+        ? {
+            ...a,
+            items: [
+              { ...stopped, fieldsSet: false },
+              // 記録していない項目（省略）。印も件数も出さない。
+              other,
+            ],
+          }
+        : a,
+    );
+    await openBoardWithMock(page, mock);
+
+    await expect(annotationCard(page, "パスワード再設定")).toContainText(
+      "種別と親を設定できていない項目が 1 件あります。",
+    );
+
+    const detail = await openAnnotationDetail(page, "パスワード再設定");
+    await detail.getByRole("button", { name: "GitHub にある 2 件" }).click();
+    const hint =
+      "種別と親を設定できていません。GitHub の Project で直接設定するか、絵解き直して更新すると張り直されます。";
+    const rows = detail.locator(".annotation-detail-region .plain-list > li");
+    await expect(rows.filter({ hasText: stopped.title })).toContainText(hint);
+    await expect(rows.filter({ hasText: other.title })).not.toContainText(hint);
+  });
+
   // 見た結果を記録する（ADR 0126）。**GitHub には何も書かない。** 在った作成は
   // 「GitHub にある」に入り、ほかは未確定の一覧から外れるだけ。
   test("見た結果を記録すると、未確定の一覧から外れ、在った作成は GitHub にあるに入る", async ({

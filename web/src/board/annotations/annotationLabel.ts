@@ -1,4 +1,10 @@
-import type { AnnotationStatus, Granularity, ItemKind, SyncState } from "../../api/types";
+import type {
+  AnnotationStatus,
+  Granularity,
+  ItemKind,
+  SyncItem,
+  SyncState,
+} from "../../api/types";
 import type { AnnotationMeta } from "../../excalidraw/annotation";
 import { DIAGRAM_KIND_LABELS } from "./diagramLabels";
 
@@ -31,6 +37,33 @@ export const OFF_CANVAS_NOTICE =
 export function unconfirmedWritesNotice(count: number): string {
   return `GitHub に届いたか分からない書き込みが ${count} 件あります。`;
 }
+
+/**
+ * 種別と親を設定できていない項目の数（ADR 0139）。注釈のカードが知らせに出す。
+ *
+ * **数えるのは `fieldsSet` が false の項目だけ。** 省略は「記録していない」で、
+ * 列を足す前に作った項目すべてに打ち手の無い知らせを出すことになる。渡すのは
+ * 畳み込み（`items`）で、届いたか分からない書き込み（`unconfirmedItems`）は
+ * 渡さない。あちらは設定に進んでいないが、別の知らせが言っている。
+ */
+export function fieldsNotSetCount(items: readonly SyncItem[]): number {
+  return items.filter((it) => it.fieldsSet === false).length;
+}
+
+/** 種別と親を設定できていない項目があることの知らせ（ADR 0139）。 */
+export function fieldsNotSetNotice(count: number): string {
+  return `種別と親を設定できていない項目が ${count} 件あります。`;
+}
+
+/**
+ * 種別と親を設定できていない項目 1 件の案内（ADR 0139）。「GitHub にある」の
+ * 項目に添える。
+ *
+ * **設定し直す口は置かない。** 出口は GitHub で直接設定するか、絵解き直して
+ * 更新すること（更新は種別と親を張り直す）。
+ */
+export const FIELDS_NOT_SET_HINT =
+  "種別と親を設定できていません。GitHub の Project で直接設定するか、絵解き直して更新すると張り直されます。";
 
 /**
  * 粒度の見出し。
