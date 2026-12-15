@@ -17,22 +17,20 @@ import { ItemLink } from "./panelParts";
 import {
   addItem,
   blockingReasons,
-  canRemove,
-  canResend,
   canCreateInstead,
   buildInterpretation,
   createDraft,
   createdParentOf,
-  createsBesideConverted,
   type Draft,
   draftEdited,
   draftGroups,
   githubParentCandidates,
+  itemViews,
+  type ItemView,
   leftBehindItemIds,
   markCreated,
   markEditedOnGitHub,
   markUnavailable,
-  orphanedLocalIds,
   type ParentChoice,
   parentCandidates,
   pendingGitHubEdit,
@@ -160,42 +158,8 @@ export function DraftEditor({
 
   // 編集後の kind で組み直す。構造を変えたことがその場で見えるようにする。
   const groups = draftGroups(draft, previous);
-  // draftGroups は下書きの項目そのものを並べ替えて返すので、引けない localId は
-  // 無い。それでも既定を持つのは、無いものを「選ばれている」と倒さないため。
-  const selected = new Map(draft.items.map((d) => [d.item.localId, d.selected]));
-  // LLM の答えに従うかどうか。既定は従う（ADR 0026）。
-  const updatesPrevious = new Map(
-    draft.items.map((d) => [d.item.localId, d.updatesPrevious]),
-  );
-  // この解釈から作った項目。
-  const createdItems = new Set(
-    draft.items.filter((d) => d.createdItemId).map((d) => d.item.localId),
-  );
-  // そのうち、最後に送ったときに書き換えたもの（#513）。
-  const rewrittenItems = new Set(
-    draft.items
-      .filter((d) => d.createdItemId && d.lastAction === "updated")
-      .map((d) => d.item.localId),
-  );
-  // 送ったが、GitHub に届いたか分からない項目（ADR 0056）。
-  const unconfirmedItems = new Set(
-    draft.items.filter((d) => d.unconfirmed).map((d) => d.item.localId),
-  );
-  // そのうち、送り先も分からないので押し直せない項目。
-  const lockedItems = new Set(
-    draft.items.filter((d) => !canResend(d)).map((d) => d.item.localId),
-  );
-  // 変換された issue の代わりに新しく作る項目（#434）。送らないなら何もできない。
-  const besideConverted = new Set(
-    draft.items
-      .filter((d) => d.selected && createsBesideConverted(d))
-      .map((d) => d.item.localId),
-  );
-  // 取り除ける項目（#436）。足した項目で、まだ送っていないものだけ。
-  const removableItems = new Set(
-    draft.items.filter(canRemove).map((d) => d.item.localId),
-  );
-  const orphans = orphanedLocalIds(draft);
+  // 項目ごとの見え方（#565）。規則は `itemViews` にあり、ここでは引くだけ。
+  const views = itemViews(draft);
   const reasons = blockingReasons(draft, granularity);
   // 今回の作成で GitHub 側に置き去りになるもの（ADR 0026）。
   const leftBehind = leftBehindItemIds(draft, previous);
@@ -247,9 +211,6 @@ export function DraftEditor({
   // 粒度に issue を指定した注釈では epic を 1 件も作れない（サーバーの
   // Validate が弾く）。選ばせる理由が無いので種別は変えさせない。
   const editableKind = granularity !== "issue";
-
-  // 読み上げの名前に使う番号。絵解いた時点で振ってあり、手直しでは変えない。
-  const ordinals = new Map(draft.items.map((d) => [d.item.localId, d.ordinal]));
 
   const draftOf = new Map(draft.items.map((d) => [d.item.localId, d]));
 
@@ -313,43 +274,37 @@ export function DraftEditor({
   const fields = (item: InterpretedItem) => (
     <DraftItemFields
       item={item}
-      ordinal={ordinals.get(item.localId) ?? 0}
+      // draftGroups は下書きの項目そのものを並べ替えて返すので、引けない localId は
+      // 無い。それでも既定を持つのは、無いものを「選ばれている」と倒さないため。
+      view={views.get(item.localId) ?? NO_VIEW}
       annotationId={annotationId}
-      selected={selected.get(item.localId) ?? false}
-      createdItem={createdItems.has(item.localId)}
-      rewritten={rewrittenItems.has(item.localId)}
-      unconfirmed={unconfirmedItems.has(item.localId)}
-      locked={lockedItems.has(item.localId)}
-      updatesPrevious={updatesPrevious.get(item.localId) ?? false}
-      besideConverted={besideConverted.has(item.localId)}
-      orphan={orphans.has(item.localId)}
       frozen={frozen}
       editableKind={editableKind}
       frozenId={frozenReason !== null ? frozenId : undefined}
       parent={parentValue(shownParentOf(draft, item.localId, previous))}
       parentCandidates={candidates}
       createdParent={createdParentOfItem(item.localId)}
-      removable={removableItems.has(item.localId)}
-      onParent={(value) => {
-        setDraft((d) => setParent(d, item.localId, parseParentValue(value)));
-        setFocusOn({ id: draftParentId(annotationId, item.localId) });
-      }}
-      onRemove={() => {
-        setDraft((d) => removeItem(d, item.localId));
-        setFocusOn(null);
-        addButton.current?.focus();
-      }}
-      onToggle={() => setDraft((d) => toggleItem(d, item.localId))}
-      onKind={(kind) => {
-        setDraft((d) => setKind(d, item.localId, kind));
-        setFocusOn({ id: draftKindId(annotationId, item.localId) });
-      }}
-      onTitle={(title) => setDraft((d) => setTitle(d, item.localId, title))}
-      onBody={(body) => setDraft((d) => setBody(d, item.localId, body))}
-      onUpdatesPrevious={(updates) =>
-        setDraft((d) => setUpdatesPrevious(d, item.localId, updates))
-      }
       updateDiff={updateDiffOf(item)}
+      actions={{
+        onParent: (value) => {
+          setDraft((d) => setParent(d, item.localId, parseParentValue(value)));
+          setFocusOn({ id: draftParentId(annotationId, item.localId) });
+        },
+        onRemove: () => {
+          setDraft((d) => removeItem(d, item.localId));
+          setFocusOn(null);
+          addButton.current?.focus();
+        },
+        onToggle: () => setDraft((d) => toggleItem(d, item.localId)),
+        onKind: (kind) => {
+          setDraft((d) => setKind(d, item.localId, kind));
+          setFocusOn({ id: draftKindId(annotationId, item.localId) });
+        },
+        onTitle: (title) => setDraft((d) => setTitle(d, item.localId, title)),
+        onBody: (body) => setDraft((d) => setBody(d, item.localId, body)),
+        onUpdatesPrevious: (updates) =>
+          setDraft((d) => setUpdatesPrevious(d, item.localId, updates)),
+      }}
     />
   );
 
@@ -451,6 +406,31 @@ export function DraftEditor({
   );
 }
 
+/** 引けない項目の見え方。何も立てない（選ばれていない、番号 0）。 */
+const NO_VIEW: ItemView = {
+  ordinal: 0,
+  selected: false,
+  createdItem: false,
+  rewritten: false,
+  unconfirmed: false,
+  locked: false,
+  updatesPrevious: false,
+  besideConverted: false,
+  orphan: false,
+  removable: false,
+};
+
+/** 項目 1 件への操作。どれも下書きのその項目だけを書き換える。 */
+type ItemActions = {
+  onToggle: () => void;
+  onKind: (kind: ItemKind) => void;
+  onTitle: (title: string) => void;
+  onBody: (body: string) => void;
+  onUpdatesPrevious: (updatesPrevious: boolean) => void;
+  onParent: (value: string) => void;
+  onRemove: () => void;
+};
+
 /**
  * 解釈結果 1 件ぶんの、作るかどうかと中身。
  *
@@ -460,35 +440,20 @@ export function DraftEditor({
  */
 function DraftItemFields({
   item,
-  ordinal,
+  view,
   annotationId,
-  selected,
-  createdItem,
-  rewritten,
-  unconfirmed,
-  locked,
-  updatesPrevious,
-  besideConverted,
-  orphan,
   frozen,
   editableKind,
   frozenId,
   parent,
   parentCandidates,
   createdParent,
-  removable,
-  onToggle,
-  onKind,
-  onTitle,
-  onBody,
-  onUpdatesPrevious,
   updateDiff,
-  onParent,
-  onRemove,
+  actions,
 }: {
   item: InterpretedItem;
-  /** 読み上げの名前に使う番号（`DraftItem.ordinal`）。 */
-  ordinal: number;
+  /** 項目の見え方（`itemViews`、#565）。どの印を出すかはここから決める。 */
+  view: ItemView;
   /**
    * 説明文の id を注釈ごとに分けるために持つ。
    *
@@ -497,56 +462,6 @@ function DraftItemFields({
    * 読み上げはどちらを読むか決められない（`web/CLAUDE.md`）。
    */
   annotationId: string;
-  selected: boolean;
-  /**
-   * この解釈から作った項目かどうか（ADR 0052）。
-   *
-   * 作った項目は新規には戻せない。選び直すと、作った draft issue の書き換えに
-   * なる。
-   */
-  createdItem: boolean;
-  /**
-   * この解釈から送った項目のうち、最後に送ったときに書き換えたものかどうか
-   * （`DraftItem.lastAction`、#513）。`createdItem` でないときは常に false。
-   *
-   * 書き換えたものを「作成した」と言うと、新しく作ったのか書き換えたのかを
-   * 取り違える。作成の結果の一覧と同じく、作ったか書き換えたかを分けて残す
-   * （ADR 0026）。
-   */
-  rewritten: boolean;
-  /**
-   * 送ったが、GitHub に届いたか分からない項目かどうか（ADR 0056）。
-   *
-   * **`createdItem` と重ならないとは限らない。** 更新では相手の ID が分かって
-   * いるので、届いたか分からなくても書き直しには送れる。
-   */
-  unconfirmed: boolean;
-  /**
-   * もう一度送れない項目かどうか（ADR 0056）。
-   *
-   * 送り先の ID が分からない未確定の作成がこれ。受理されていた場合、もう一度
-   * 送ると消せない draft issue が重複する。
-   */
-  locked: boolean;
-  /**
-   * LLM が対応づけた更新先に、実際に書き込むかどうか。
-   *
-   * `item.previousItemId` を持たない項目では常に false。切り替えも出さない。
-   * 指す先が無いので、選ばせるものが無い。
-   */
-  updatesPrevious: boolean;
-  /**
-   * GitHub で issue に変換された更新先の代わりに、新しく作る項目か（#434）。
-   * 変換された issue は残るので、もう 1 つできることを押す前に言う。
-   */
-  besideConverted: boolean;
-  /**
-   * 親を失ったまま作られる issue かどうか。
-   *
-   * 選ばれていない項目は最初から含まれない（`orphanedLocalIds`）。ここで
-   * `selected` と重ねて判定しない。同じことを 2 箇所で決めることになる。
-   */
-  orphan: boolean;
   frozen: boolean;
   editableKind: boolean;
   /** 止めている理由の要素の id。止めていなければ undefined（#436）。 */
@@ -563,18 +478,24 @@ function DraftItemFields({
    * そうでなければ undefined。`title` は確定した控えの名前で、言い切れなければ無い。
    */
   createdParent: { title?: string } | undefined;
-  /** 取り除けるか（`canRemove`）。足した項目で、まだ送っていないものだけ。 */
-  removable: boolean;
-  onToggle: () => void;
-  onKind: (kind: ItemKind) => void;
-  onTitle: (title: string) => void;
-  onBody: (body: string) => void;
-  onUpdatesPrevious: (updatesPrevious: boolean) => void;
   /** 書き換える項目の差分（`UpdateDiff`、ADR 0125）。書き換えないなら null。 */
   updateDiff: ReactNode;
-  onParent: (value: string) => void;
-  onRemove: () => void;
+  actions: ItemActions;
 }) {
+  const {
+    ordinal,
+    selected,
+    createdItem,
+    rewritten,
+    unconfirmed,
+    locked,
+    updatesPrevious,
+    besideConverted,
+    orphan,
+    removable,
+  } = view;
+  const { onToggle, onKind, onTitle, onBody, onUpdatesPrevious, onParent, onRemove } =
+    actions;
   const unconfirmedId = `draft-unconfirmed-${annotationId}-${item.localId}`;
 
   return (

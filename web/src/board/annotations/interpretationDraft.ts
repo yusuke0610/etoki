@@ -790,6 +790,102 @@ export function orphanedLocalIds(draft: Draft): Set<string> {
 }
 
 /**
+ * 項目 1 件の見え方（#565）。下書きの画面が項目ごとに出し分ける印の材料。
+ *
+ * **真偽値と番号だけを持つ。文言は持たない。** どの見え方になるかはここで決めて
+ * 単体テストで固定し、何と言うかは画面が選ぶ。見え方を足すなら、ここと
+ * `itemViews` に足す。画面の中で `DraftItem` から式を組まない（単体テストから
+ * 引けなくなる）。
+ */
+export type ItemView = {
+  /** 読み上げの名前に使う番号（`DraftItem.ordinal`）。 */
+  ordinal: number;
+  selected: boolean;
+  /**
+   * この解釈から作った項目か（ADR 0052）。
+   *
+   * 作った項目は新規には戻せない。選び直すと、作った draft issue の書き換えに
+   * なる。
+   */
+  createdItem: boolean;
+  /**
+   * 作った項目のうち、最後に送ったときに書き換えたものか（`lastAction`、#513）。
+   * `createdItem` でないときは常に false。
+   *
+   * 書き換えたものを「作成した」と言うと、新しく作ったのか書き換えたのかを
+   * 取り違える。作成の結果の一覧と同じく、作ったか書き換えたかを分けて残す
+   * （ADR 0026）。
+   */
+  rewritten: boolean;
+  /**
+   * 送ったが、GitHub に届いたか分からない項目か（ADR 0056）。
+   *
+   * **`createdItem` と重ならないとは限らない。** 更新では相手の ID が分かって
+   * いるので、届いたか分からなくても書き直しには送れる。
+   */
+  unconfirmed: boolean;
+  /**
+   * もう一度送れない項目か（`canResend` の裏返し、ADR 0056）。
+   *
+   * 送り先の ID が分からない未確定の作成がこれ。受理されていた場合、もう一度
+   * 送ると消せない draft issue が重複する。
+   */
+  locked: boolean;
+  /**
+   * LLM が対応づけた更新先に、実際に書き込むか（`DraftItem.updatesPrevious`）。
+   * 既定は従う（ADR 0026）。
+   *
+   * `previousItemId` を持たない項目では常に false。切り替えも出さない。指す先が
+   * 無いので、選ばせるものが無い。
+   */
+  updatesPrevious: boolean;
+  /**
+   * 選んだうえで、GitHub で issue に変換された更新先の代わりに新しく作る項目か
+   * （#434）。変換された issue は残るので、もう 1 つできることを押す前に言う。
+   * 送らないなら何も起きないので、選んでいない項目では false。
+   */
+  besideConverted: boolean;
+  /**
+   * 親を失ったまま作られる issue か（`orphanedLocalIds`）。
+   *
+   * 選ばれていない項目は最初から含まれない。画面で `selected` と重ねて判定
+   * しない。同じことを 2 箇所で決めることになる。
+   */
+  orphan: boolean;
+  /** 取り除けるか（`canRemove`）。足した項目で、まだ送っていないものだけ。 */
+  removable: boolean;
+};
+
+/**
+ * 下書きの項目ごとの見え方を、`localId` で引ける形で返す（#565）。
+ *
+ * 取り残し（`orphan`）だけは下書き全体から決まるので、1 回だけ数える。
+ */
+export function itemViews(draft: Draft): Map<string, ItemView> {
+  const orphans = orphanedLocalIds(draft);
+  return new Map(
+    draft.items.map((d) => {
+      const createdItem = Boolean(d.createdItemId);
+      return [
+        d.item.localId,
+        {
+          ordinal: d.ordinal,
+          selected: d.selected,
+          createdItem,
+          rewritten: createdItem && d.lastAction === "updated",
+          unconfirmed: Boolean(d.unconfirmed),
+          locked: !canResend(d),
+          updatesPrevious: d.updatesPrevious,
+          besideConverted: d.selected && createsBesideConverted(d),
+          orphan: orphans.has(d.item.localId),
+          removable: canRemove(d),
+        },
+      ];
+    }),
+  );
+}
+
+/**
  * このまま作成させない理由。空なら押させてよい。
  *
  * **正本はサーバーの `Interpretation.Validate`。** ここに置いてあるのは、画面から

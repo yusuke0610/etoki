@@ -18,6 +18,7 @@ import {
   draftEdited,
   draftGroups,
   githubParentCandidates,
+  itemViews,
   leftBehindItemIds,
   markCreated,
   markEditedOnGitHub,
@@ -1641,5 +1642,156 @@ describe("GitHub にある epic を親にする", () => {
     expect(groups[1]?.issues.map((it) => it.localId)).toEqual(["i3"]);
     // 並べ替えのために写しを作っても、渡すのは下書きの項目そのもの。
     expect(groups[1]?.issues[0]).toBe(draft.items[3]?.item);
+  });
+});
+
+// 項目ごとの見え方（#565）。1 件の `DraftItem` から何で決まるかを固定する。
+// 文言はコンポーネントが選ぶので、ここでは真偽値と番号だけを見る。
+describe("itemViews", () => {
+  function view(draft: Draft, localId: string) {
+    const v = itemViews(draft).get(localId);
+    if (!v) throw new Error(`${localId} の見え方が無い`);
+    return v;
+  }
+
+  // 絵解いたままの項目。どの印も立たない。
+  it("絵解いたままの項目は、選択と番号だけが立つ", () => {
+    const draft = createDraft(sample());
+
+    expect(view(draft, "i2")).toEqual({
+      ordinal: 3,
+      selected: true,
+      createdItem: false,
+      rewritten: false,
+      unconfirmed: false,
+      locked: false,
+      updatesPrevious: false,
+      besideConverted: false,
+      orphan: false,
+      removable: false,
+    });
+    expect(view(toggleItem(draft, "i2"), "i2").selected).toBe(false);
+  });
+
+  // 並びの位置で振り直さない。切れると: 取り除いた項目の後ろの番号が詰まる（#552）。
+  it("番号は下書きの番号そのもの", () => {
+    const withTwo = addItem(addItem(createDraft(sample())));
+    const draft = removeItem(withTwo, withTwo.items[4]!.item.localId);
+    const ids = draft.items.map((d) => d.item.localId);
+
+    expect(ids.map((id) => view(draft, id).ordinal)).toEqual([1, 2, 3, 4, 6]);
+  });
+
+  // 切れると: 作った項目も書き換えた項目も同じ印になる（#513）。
+  it("作った項目と、そのうち書き換えたものを分ける", () => {
+    const first = markCreated(
+      createDraft(sample()),
+      createdRun([created("e1", "PVTI_e1"), created("i1", "PVTI_i1")]),
+    );
+    const draft = markCreated(
+      toggleItem(first, "i1"),
+      createdRun([{ ...created("i1", "PVTI_i1"), action: "updated" }], 2),
+    );
+
+    expect(view(draft, "e1")).toMatchObject({ createdItem: true, rewritten: false });
+    expect(view(draft, "i1")).toMatchObject({ createdItem: true, rewritten: true });
+    expect(view(draft, "i2")).toMatchObject({ createdItem: false, rewritten: false });
+  });
+
+  // 送り先の分からない作成だけが送れない（ADR 0056）。更新は相手の ID が
+  // 分かっているので、未確定でも送れる。
+  it("未確定の作成は送れず、未確定の更新は送れる", () => {
+    const draft = markCreated(
+      createDraft(sample()),
+      createdRun([lostCreate("e1"), lostUpdate("i1", "PVTI_i1")]),
+    );
+
+    expect(view(draft, "e1")).toMatchObject({
+      unconfirmed: true,
+      locked: true,
+      createdItem: false,
+    });
+    expect(view(draft, "i1")).toMatchObject({
+      unconfirmed: true,
+      locked: false,
+      createdItem: true,
+    });
+    expect(view(draft, "i2")).toMatchObject({ unconfirmed: false, locked: false });
+  });
+
+  // LLM の答えではなく、従うかどうかの選択を返す（#112）。
+  it("更新に従うかは、項目の選択を返す", () => {
+    const draft = createDraft({
+      summary: "s",
+      contentHash: "h",
+      items: [
+        { localId: "n1", kind: "issue", title: "t", body: "", previousItemId: "PVTI_a" },
+      ],
+    });
+
+    expect(view(draft, "n1").updatesPrevious).toBe(true);
+    expect(view(setUpdatesPrevious(draft, "n1", false), "n1").updatesPrevious).toBe(
+      false,
+    );
+  });
+
+  // 切れると: 選択を外した項目にも「もう 1 つ作ります」と出る。
+  it("変換された issue の代わりに作るのは、選んで新しく作るに倒した項目だけ", () => {
+    const base = markUnavailable(
+      createDraft({
+        summary: "s",
+        contentHash: "h",
+        items: [
+          {
+            localId: "n1",
+            kind: "issue",
+            title: "t",
+            body: "",
+            previousItemId: "PVTI_a",
+          },
+          {
+            localId: "n2",
+            kind: "issue",
+            title: "t",
+            body: "",
+            previousItemId: "PVTI_b",
+          },
+        ],
+      }),
+      [
+        { itemId: "PVTI_a", reason: "converted" },
+        { itemId: "PVTI_b", reason: "deleted" },
+      ],
+    );
+    const draft = setUpdatesPrevious(setUpdatesPrevious(base, "n1", false), "n2", false);
+
+    expect(view(base, "n1").besideConverted).toBe(false);
+    expect(view(draft, "n1").besideConverted).toBe(true);
+    expect(view(toggleItem(draft, "n1"), "n1").besideConverted).toBe(false);
+    // 消された更新先は残らないので、もう 1 つにはならない。
+    expect(view(draft, "n2").besideConverted).toBe(false);
+  });
+
+  // 切れると: 親の epic を外しても子に「epic に属さない issue」と出ない。
+  it("親を失う issue だけが取り残される", () => {
+    // epic を外すと子も外れる。子だけ選び直す。
+    const draft = toggleItem(toggleItem(createDraft(sample()), "e1"), "i1");
+
+    expect(view(draft, "i1").orphan).toBe(true);
+    // 選ばれていない issue は数えない（`orphanedLocalIds`）。
+    expect(view(draft, "i2").orphan).toBe(false);
+    expect(view(draft, "i3").orphan).toBe(false);
+    expect(view(createDraft(sample()), "i1").orphan).toBe(false);
+  });
+
+  // 足した項目で、まだ送っていないものだけ（#436）。
+  it("取り除けるのは足して送っていない項目だけ", () => {
+    const draft = addItem(createDraft(sample()));
+    const added = draft.items.at(-1)!.item.localId;
+
+    expect(view(draft, added).removable).toBe(true);
+    expect(view(draft, "i1").removable).toBe(false);
+    const sent = markCreated(draft, createdRun([created(added, "PVTI_n")]));
+    expect(view(sent, added).removable).toBe(false);
   });
 });
