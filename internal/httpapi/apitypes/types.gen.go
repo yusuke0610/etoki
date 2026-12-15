@@ -22,27 +22,6 @@ func (e AnnotationImageMediaType) Valid() bool {
 	}
 }
 
-// Defines values for DiagramJobStatus.
-const (
-	DiagramJobStatusFailed    DiagramJobStatus = "failed"
-	DiagramJobStatusRunning   DiagramJobStatus = "running"
-	DiagramJobStatusSucceeded DiagramJobStatus = "succeeded"
-)
-
-// Valid indicates whether the value is a known member of the DiagramJobStatus enum.
-func (e DiagramJobStatus) Valid() bool {
-	switch e {
-	case DiagramJobStatusFailed:
-		return true
-	case DiagramJobStatusRunning:
-		return true
-	case DiagramJobStatusSucceeded:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for DiagramKind.
 const (
 	DiagramKindArchitecture DiagramKind = "architecture"
@@ -72,47 +51,44 @@ func (e DiagramKind) Valid() bool {
 
 // Defines values for ErrorCode.
 const (
-	ErrorCodeAuthNotConfigured           ErrorCode = "auth_not_configured"
-	ErrorCodeConcurrencyLimited          ErrorCode = "concurrency_limited"
-	ErrorCodeContentHashMismatch         ErrorCode = "content_hash_mismatch"
-	ErrorCodeCreationConflict            ErrorCode = "creation_conflict"
-	ErrorCodeCreationIncomplete          ErrorCode = "creation_incomplete"
-	ErrorCodeCrossSiteRejected           ErrorCode = "cross_site_rejected"
-	ErrorCodeDiagramChatTooLong          ErrorCode = "diagram_chat_too_long"
-	ErrorCodeDiagramFailed               ErrorCode = "diagram_failed"
-	ErrorCodeDraftUnavailable            ErrorCode = "draft_unavailable"
-	ErrorCodeEditedOnGithub              ErrorCode = "edited_on_github"
-	ErrorCodeForbiddenProject            ErrorCode = "forbidden_project"
-	ErrorCodeGithubNotConfigured         ErrorCode = "github_not_configured"
-	ErrorCodeGithubUnavailable           ErrorCode = "github_unavailable"
-	ErrorCodeInternal                    ErrorCode = "internal"
-	ErrorCodeInterpretationFailed        ErrorCode = "interpretation_failed"
-	ErrorCodeInvalidInput                ErrorCode = "invalid_input"
-	ErrorCodeItemAlreadyRecorded         ErrorCode = "item_already_recorded"
-	ErrorCodeItemLookupTruncated         ErrorCode = "item_lookup_truncated"
-	ErrorCodeItemNotDraftIssue           ErrorCode = "item_not_draft_issue"
-	ErrorCodeItemNotInProject            ErrorCode = "item_not_in_project"
-	ErrorCodeLlmNotConfigured            ErrorCode = "llm_not_configured"
-	ErrorCodeLlmOverloaded               ErrorCode = "llm_overloaded"
-	ErrorCodeLlmRefused                  ErrorCode = "llm_refused"
-	ErrorCodeLlmTimedOut                 ErrorCode = "llm_timed_out"
-	ErrorCodeLlmTruncated                ErrorCode = "llm_truncated"
-	ErrorCodeLlmUnavailable              ErrorCode = "llm_unavailable"
-	ErrorCodeLoginRequired               ErrorCode = "login_required"
-	ErrorCodeMcpConnectionsNotConfigured ErrorCode = "mcp_connections_not_configured"
-	ErrorCodeNotFound                    ErrorCode = "not_found"
-	ErrorCodeParentUnavailable           ErrorCode = "parent_unavailable"
-	ErrorCodePremiseConflict             ErrorCode = "premise_conflict"
-	ErrorCodePremiseTooLarge             ErrorCode = "premise_too_large"
-	ErrorCodePreviousItemUnknown         ErrorCode = "previous_item_unknown"
-	ErrorCodeProjectFieldMissing         ErrorCode = "project_field_missing"
-	ErrorCodeRateLimited                 ErrorCode = "rate_limited"
-	ErrorCodeRequestTooLarge             ErrorCode = "request_too_large"
-	ErrorCodeSceneConflict               ErrorCode = "scene_conflict"
-	ErrorCodeSceneTooLarge               ErrorCode = "scene_too_large"
-	ErrorCodeTargetLocked                ErrorCode = "target_locked"
-	ErrorCodeTargetMismatch              ErrorCode = "target_mismatch"
-	ErrorCodeTargetNotSelected           ErrorCode = "target_not_selected"
+	ErrorCodeAuthNotConfigured    ErrorCode = "auth_not_configured"
+	ErrorCodeConcurrencyLimited   ErrorCode = "concurrency_limited"
+	ErrorCodeContentHashMismatch  ErrorCode = "content_hash_mismatch"
+	ErrorCodeCreationConflict     ErrorCode = "creation_conflict"
+	ErrorCodeCreationIncomplete   ErrorCode = "creation_incomplete"
+	ErrorCodeCrossSiteRejected    ErrorCode = "cross_site_rejected"
+	ErrorCodeDraftUnavailable     ErrorCode = "draft_unavailable"
+	ErrorCodeEditedOnGithub       ErrorCode = "edited_on_github"
+	ErrorCodeForbiddenProject     ErrorCode = "forbidden_project"
+	ErrorCodeGithubNotConfigured  ErrorCode = "github_not_configured"
+	ErrorCodeGithubUnavailable    ErrorCode = "github_unavailable"
+	ErrorCodeInternal             ErrorCode = "internal"
+	ErrorCodeInterpretationFailed ErrorCode = "interpretation_failed"
+	ErrorCodeInvalidInput         ErrorCode = "invalid_input"
+	ErrorCodeItemAlreadyRecorded  ErrorCode = "item_already_recorded"
+	ErrorCodeItemLookupTruncated  ErrorCode = "item_lookup_truncated"
+	ErrorCodeItemNotDraftIssue    ErrorCode = "item_not_draft_issue"
+	ErrorCodeItemNotInProject     ErrorCode = "item_not_in_project"
+	ErrorCodeLlmNotConfigured     ErrorCode = "llm_not_configured"
+	ErrorCodeLlmOverloaded        ErrorCode = "llm_overloaded"
+	ErrorCodeLlmRefused           ErrorCode = "llm_refused"
+	ErrorCodeLlmTimedOut          ErrorCode = "llm_timed_out"
+	ErrorCodeLlmTruncated         ErrorCode = "llm_truncated"
+	ErrorCodeLlmUnavailable       ErrorCode = "llm_unavailable"
+	ErrorCodeLoginRequired        ErrorCode = "login_required"
+	ErrorCodeNotFound             ErrorCode = "not_found"
+	ErrorCodeParentUnavailable    ErrorCode = "parent_unavailable"
+	ErrorCodePremiseConflict      ErrorCode = "premise_conflict"
+	ErrorCodePremiseTooLarge      ErrorCode = "premise_too_large"
+	ErrorCodePreviousItemUnknown  ErrorCode = "previous_item_unknown"
+	ErrorCodeProjectFieldMissing  ErrorCode = "project_field_missing"
+	ErrorCodeRateLimited          ErrorCode = "rate_limited"
+	ErrorCodeRequestTooLarge      ErrorCode = "request_too_large"
+	ErrorCodeSceneConflict        ErrorCode = "scene_conflict"
+	ErrorCodeSceneTooLarge        ErrorCode = "scene_too_large"
+	ErrorCodeTargetLocked         ErrorCode = "target_locked"
+	ErrorCodeTargetMismatch       ErrorCode = "target_mismatch"
+	ErrorCodeTargetNotSelected    ErrorCode = "target_not_selected"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
@@ -129,10 +105,6 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeCreationIncomplete:
 		return true
 	case ErrorCodeCrossSiteRejected:
-		return true
-	case ErrorCodeDiagramChatTooLong:
-		return true
-	case ErrorCodeDiagramFailed:
 		return true
 	case ErrorCodeDraftUnavailable:
 		return true
@@ -171,8 +143,6 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeLlmUnavailable:
 		return true
 	case ErrorCodeLoginRequired:
-		return true
-	case ErrorCodeMcpConnectionsNotConfigured:
 		return true
 	case ErrorCodeNotFound:
 		return true
@@ -492,9 +462,8 @@ type AnnotationStatus struct {
 	// から始めていない注釈がそれ）。
 	//
 	// `Granularity` のように空文字を値に持たせず省略で表すのは、種別の
-	// 語彙を 1 つに保つため。プロンプトからのドラフト生成は「何の図か」が
-	// 入力そのものなので指定なしを受け付けず、enum に空文字を足すと
-	// そちらの契約まで緩む。
+	// 語彙を 1 つに保つため。enum に空文字を足すと、テンプレートの種類の
+	// ように指定なしを持たない場所まで緩む。
 	//
 	// **解釈のプロンプトに載り、`content_hash` の入力にも入る。**
 	// 差し替えれば `changed` になる（粒度と同じ）。
@@ -867,20 +836,8 @@ type Capabilities struct {
 	// そのものは false でも作れる
 	Creation bool `json:"creation"`
 
-	// DiagramDraft プロンプトから図のドラフトを生成できるか。false は LLM が未設定。
-	//
-	// **`interpretation` と畳まない。** 未設定の理由も設定するものも
-	// 同じだが、答えている問いが違う。1 つにすると、画面はどちらの
-	// ボタンを止めればよいのかをこの値から決められなくなる
-	DiagramDraft bool `json:"diagramDraft"`
-
 	// Interpretation 注釈を解釈できるか。false は LLM が未設定（ADR 0008）
 	Interpretation bool `json:"interpretation"`
-
-	// McpConnections MCP のクライアントに接続を許せるか（ADR 0076）。false は認証か、
-	// 許可の保存先が未設定。**認証なしの構成では false。** そのときの
-	// `/mcp` は許可なしで開いている（ADR 0071）ので、取り消すものが無い
-	McpConnections bool `json:"mcpConnections"`
 }
 
 // CreateBoardRequest ボード作成のリクエストボディ。
@@ -1034,93 +991,15 @@ type DetachedAnnotation struct {
 	UnconfirmedItems []SyncItem `json:"unconfirmedItems,omitempty"`
 }
 
-// DiagramDraft 生成した図のドラフト。**キャンバスには置かれていない。** 置くかどうかは
-// 見てから開発者が決める（中核思想 3）。mermaid を Excalidraw の要素に
-// するのはフロントの仕事（ADR 0040）。
-type DiagramDraft struct {
-	// Kind 図の種類。**語彙はここ 1 つ**で、ブレストの出発点になるテンプレートと、
-	// プロンプトから生成するドラフトが同じ 5 種を指す。
-	//
-	// - `todo` … やることの洗い出し
-	// - `mindmap` … 発想の広げ方
-	// - `sequence` … 登場人物とやりとりの順序
-	// - `er` … 実体と関連
-	// - `architecture` … 構成要素と境界
-	//
-	// **どの mermaid 記法で書くかはサーバーが決める**（ADR 0041）。
-	// `mindmap` と `architecture` は mermaid にも同名の記法があるが、
-	// Excalidraw の要素に分解できず画像 1 枚になるため使わない（ADR 0040）。
-	Kind DiagramKind `json:"kind"`
-
-	// Mermaid 生成された mermaid。コードフェンスは外してある
-	Mermaid string `json:"mermaid"`
-
-	// TurnsRemaining このあと何往復できるか。**上限に当たってから知らせるのでは遅い**
-	// ので、押す前に見えるようにしている
-	TurnsRemaining int `json:"turnsRemaining"`
-}
-
-// DiagramJob 1 回の図のドラフト生成の、いまの様子（ADR 0091）。状態の意味は
-// `InterpretationJob` と同じ。
-//
-// - `running` … 走っている
-// - `succeeded` … 終わった。`result` にドラフトが入る
-// - `failed` … 失敗した。`error` に理由が入る。打ち手は `error.code` で分ける
-//
-// `request` は始めたときに送られた入力をそのまま返す。開き直した画面が、
-// どの指示への答えかを会話ごと戻すのに使う。一覧には `result` を載せない。
-// 取るのは 1 件ずつの取得。
-type DiagramJob struct {
-	// Error 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。
-	Error *ErrorResponse `json:"error,omitempty"`
-	ID    string         `json:"id"`
-
-	// Request 図のドラフトを 1 つ作るための入力。**保存済みシーンもキャンバスも
-	// 読まない**（ADR 0041）ので、未保存でも使える。
-	Request GenerateDiagramRequest `json:"request"`
-
-	// Result 生成した図のドラフト。**キャンバスには置かれていない。** 置くかどうかは
-	// 見てから開発者が決める（中核思想 3）。mermaid を Excalidraw の要素に
-	// するのはフロントの仕事（ADR 0040）。
-	Result    *DiagramDraft    `json:"result,omitempty"`
-	StartedAt time.Time        `json:"startedAt"`
-	Status    DiagramJobStatus `json:"status"`
-}
-
-// DiagramJobStatus defines model for DiagramJob.Status.
-type DiagramJobStatus string
-
 // DiagramKind 図の種類。**語彙はここ 1 つ**で、ブレストの出発点になるテンプレートと、
-// プロンプトから生成するドラフトが同じ 5 種を指す。
+// 注釈に開発者が付ける種別（ADR 0047）が同じ 5 種を指す。
 //
 // - `todo` … やることの洗い出し
 // - `mindmap` … 発想の広げ方
 // - `sequence` … 登場人物とやりとりの順序
 // - `er` … 実体と関連
 // - `architecture` … 構成要素と境界
-//
-// **どの mermaid 記法で書くかはサーバーが決める**（ADR 0041）。
-// `mindmap` と `architecture` は mermaid にも同名の記法があるが、
-// Excalidraw の要素に分解できず画像 1 枚になるため使わない（ADR 0040）。
 type DiagramKind string
-
-// DiagramTurn 図のドラフトを直してきたやりとり 1 往復。
-//
-// **サーバーは会話を保存しない**（ADR 0041）ので、ここまでの往復は毎回
-// まるごと送る。会話は成果物ではなく、成果物はキャンバス。
-type DiagramTurn struct {
-	// Internal 利用者が書いた指示ではない（置けなかった図の変換の投げ直し）ことを表す。
-	// **プロンプトには載せない。** 画面が会話を表示するための印で、ジョブから
-	// 会話を戻すとき（`DiagramJob.request`）にそのまま返すためだけに預かる
-	// （ADR 0091）。省略は false
-	Internal bool `json:"internal,omitempty"`
-
-	// Mermaid それに対して返った mermaid
-	Mermaid string `json:"mermaid"`
-
-	// Prompt そのとき書いた指示
-	Prompt string `json:"prompt"`
-}
 
 // EditedDraftIssue GitHub で直されていた draft issue の、いまの内容
 type EditedDraftIssue struct {
@@ -1193,36 +1072,6 @@ type ErrorResponse struct {
 	// しない（中核思想 3）。記録（run の履歴）には残さない。待つ長さは返した
 	// その時点でしか意味が無い
 	RetryAfterSeconds *RetryAfterSeconds `json:"retryAfterSeconds,omitempty"`
-}
-
-// GenerateDiagramRequest 図のドラフトを 1 つ作るための入力。**保存済みシーンもキャンバスも
-// 読まない**（ADR 0041）ので、未保存でも使える。
-type GenerateDiagramRequest struct {
-	// History ここまでのやりとり。1 回目は空。**上限を超えたら黙って古いものを
-	// 捨てず、`diagram_chat_too_long` で返す**
-	History *[]DiagramTurn `json:"history,omitempty"`
-
-	// Internal 今回の指示が変換の投げ直しであることを表す（`DiagramTurn.internal` と
-	// 同じ印）。省略は false
-	Internal bool `json:"internal,omitempty"`
-
-	// Kind 図の種類。**語彙はここ 1 つ**で、ブレストの出発点になるテンプレートと、
-	// プロンプトから生成するドラフトが同じ 5 種を指す。
-	//
-	// - `todo` … やることの洗い出し
-	// - `mindmap` … 発想の広げ方
-	// - `sequence` … 登場人物とやりとりの順序
-	// - `er` … 実体と関連
-	// - `architecture` … 構成要素と境界
-	//
-	// **どの mermaid 記法で書くかはサーバーが決める**（ADR 0041）。
-	// `mindmap` と `architecture` は mermaid にも同名の記法があるが、
-	// Excalidraw の要素に分解できず画像 1 枚になるため使わない（ADR 0040）。
-	Kind DiagramKind `json:"kind"`
-
-	// Prompt 今回の指示。空白だけのものは 400 で弾く。既定に倒さないのは、
-	// 何を描くかが入力そのものであるため
-	Prompt string `json:"prompt"`
 }
 
 // Granularity 注釈の粒度。空文字は「指定なし」で、粒度の判断を LLM に任せる。
@@ -1434,57 +1283,6 @@ type LoginRequest struct {
 // LoginResponse 認可画面へ送り出すための URL
 type LoginResponse struct {
 	AuthorizeURL string `json:"authorizeUrl"`
-}
-
-// OAuthAuthorization 同意の画面に出す、認可の要求
-type OAuthAuthorization struct {
-	ClientID string `json:"clientId"`
-
-	// ClientIDIsURL client_id が URL（Client ID Metadata Document）なら true。名前の
-	// 出どころが client_id のドメインになるので、画面はそれを見せる
-	ClientIDIsURL bool `json:"clientIdIsUrl"`
-
-	// ClientName クライアントが名乗った名前。**自称であって確かめていない。**
-	// 空文字はクライアントが名乗らなかった
-	ClientName string `json:"clientName"`
-
-	// RedirectURI 同意したあとに戻す先
-	RedirectURI string `json:"redirectUri"`
-
-	// Scope 許す範囲。いまは `read` だけ
-	Scope string `json:"scope"`
-}
-
-// OAuthDecision 返事を受けたあとの遷移先
-type OAuthDecision struct {
-	// RedirectTo クライアントの戻り先。画面はここへ遷移する
-	RedirectTo string `json:"redirectTo"`
-}
-
-// OAuthDecisionRequest 認可の要求への返事
-type OAuthDecisionRequest struct {
-	// Approve true なら同意、false なら断る
-	Approve bool `json:"approve"`
-
-	// Request `/oauth/authorize` に付いていたクエリ文字列そのもの
-	Request string `json:"request"`
-}
-
-// OAuthGrant MCP のクライアントに許した接続 1 件
-type OAuthGrant struct {
-	ClientID string `json:"clientId"`
-
-	// ClientName 許したときにクライアントが名乗っていた名前
-	ClientName string `json:"clientName"`
-
-	// CreatedAt 許した時刻
-	CreatedAt time.Time `json:"createdAt"`
-	ID        string    `json:"id"`
-
-	// LastUsedAt 最後にトークンを発行した時刻。アクセストークンを使うたびには
-	// 進めないので、1 時間（アクセストークンの寿命）の粒度
-	LastUsedAt time.Time `json:"lastUsedAt"`
-	Scope      string    `json:"scope"`
 }
 
 // OtherItem 同じボードの別の絵から作ったもの 1 件（ADR 0093）。渡すのは種別と
@@ -1847,9 +1645,6 @@ type RepositoryOwner = string
 // BadRequest 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。
 type BadRequest = ErrorResponse
 
-// DiagramChatTooLong 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。
-type DiagramChatTooLong = ErrorResponse
-
 // Forbidden 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。
 type Forbidden = ErrorResponse
 
@@ -1891,12 +1686,6 @@ type CompleteLoginParams struct {
 	Error *string `form:"error,omitempty" json:"error,omitempty"`
 }
 
-// GetOAuthAuthorizationParams defines parameters for GetOAuthAuthorization.
-type GetOAuthAuthorizationParams struct {
-	// Request `/oauth/authorize` に付いていたクエリ文字列そのもの
-	Request string `form:"request" json:"request"`
-}
-
 // StartLoginJSONRequestBody defines body for StartLogin for application/json ContentType.
 type StartLoginJSONRequestBody = LoginRequest
 
@@ -1915,9 +1704,6 @@ type CreateItemsJSONRequestBody = Interpretation
 // ResolveUnconfirmedItemJSONRequestBody defines body for ResolveUnconfirmedItem for application/json ContentType.
 type ResolveUnconfirmedItemJSONRequestBody = UnconfirmedResolutionRequest
 
-// GenerateDiagramDraftJSONRequestBody defines body for GenerateDiagramDraft for application/json ContentType.
-type GenerateDiagramDraftJSONRequestBody = GenerateDiagramRequest
-
 // SetBoardPremiseJSONRequestBody defines body for SetBoardPremise for application/json ContentType.
 type SetBoardPremiseJSONRequestBody = SetPremiseRequest
 
@@ -1929,6 +1715,3 @@ type SetBoardTargetJSONRequestBody = BoardTarget
 
 // RefreshBoardTargetDisplayJSONRequestBody defines body for RefreshBoardTargetDisplay for application/json ContentType.
 type RefreshBoardTargetDisplayJSONRequestBody = BoardTargetDisplay
-
-// DecideOAuthAuthorizationJSONRequestBody defines body for DecideOAuthAuthorization for application/json ContentType.
-type DecideOAuthAuthorizationJSONRequestBody = OAuthDecisionRequest

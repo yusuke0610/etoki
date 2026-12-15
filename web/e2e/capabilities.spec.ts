@@ -21,9 +21,7 @@ function withoutGitHub(mock: ApiMock): ApiMock {
     status: 200,
     body: {
       interpretation: true,
-      diagramDraft: true,
       creation: false,
-      mcpConnections: false,
     },
   };
   return mock;
@@ -46,9 +44,7 @@ test.describe("設定していない機能", () => {
       status: 200,
       body: {
         interpretation: false,
-        diagramDraft: false,
         creation: true,
-        mcpConnections: false,
       },
     };
     // 画面が案内するだけでなく、叩けば 503 が返る構成そのものを再現する。
@@ -88,9 +84,7 @@ test.describe("設定していない機能", () => {
       status: 200,
       body: {
         interpretation: true,
-        diagramDraft: true,
         creation: false,
-        mcpConnections: false,
       },
     };
     await openBoardWithMock(page, mock);
@@ -323,9 +317,7 @@ test.describe("設定していない機能", () => {
       status: 200,
       body: {
         interpretation: true,
-        diagramDraft: true,
         creation: false,
-        mcpConnections: false,
       },
     };
     await openBoardWithMock(page, mock);

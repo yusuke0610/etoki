@@ -16,7 +16,7 @@ import { PACKAGE_NOTICES, type PackageNotice } from "./packageNotices.ts";
  * Content-Type は配信元によって決まらず、ブラウザがその場で開かないことがある
  * ため。中身は Markdown で書く。
  */
-export const NOTICES_FILE = "third-party-notices.txt";
+const NOTICES_FILE = "third-party-notices.txt";
 
 /**
  * Vite の `build.license` に書かせる中間のファイル。`.json` で終わると、

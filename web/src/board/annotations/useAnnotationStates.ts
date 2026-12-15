@@ -12,7 +12,7 @@ import type { NotifyOptions } from "../../notification/types";
  * 2 回走るので、畳まないと同じ失敗が 2 件並ぶ。注釈の状態は保存や作成のたびにも
  * 取り直すので、読めたら下げる。ボードを離れるときに下げるのは `BoardPage`。
  */
-export const ANNOTATIONS_FAILED = "annotations-failed";
+const ANNOTATIONS_FAILED = "annotations-failed";
 
 export type AnnotationStates = {
   /** 保存済みシーンの注釈と、その 3 状態。状態は保存済みシーンが基準。 */

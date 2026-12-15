@@ -356,10 +356,6 @@ func granularityInstruction(g domain.Granularity) string {
 // と書くと、開発者が選んだ粒度（epic / issue / 指定なし）とどちらが効くのか
 // 分からなくなる。ここが言うのは図の性質までで、何を作るかは
 // granularityInstruction と domain.Rules が言う。
-//
-// **生成の指示（diagramNotations）とは別に持つ。** あちらは「どう描かせるか」、
-// こちらは「どう読ませるか」で、答えている問いが違う。まとめると、mermaid の
-// 記法の話が解釈のプロンプトに混ざる。語彙（domain.DiagramKind）だけを共有する。
 var diagramReadings = map[domain.DiagramKind]string{
 	domain.DiagramKindTodo: "この囲みはやることの洗い出しとして描かれています。",
 

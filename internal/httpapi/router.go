@@ -22,12 +22,6 @@ type Deps struct {
 	// nil のときは解釈のエンドポイントが 503 を返す。ルート自体は生やす。
 	// 404 だと「機能が無い」のか「URL が違う」のか区別できない。
 	Interpretations *usecase.InterpretationService
-	// Diagrams はプロンプトからの図のドラフト生成。nil でもよい。
-	//
-	// nil のときは生成のエンドポイントが 503 を返す。Interpretations と同じ
-	// LLM の設定で決まるが、**受けるのは別々。** 使えるかを見せる口が答えて
-	// いる問いが違うので、片方から他方を推し量らせない。
-	Diagrams *usecase.DiagramService
 	// Creations は draft issue の作成。nil でもよい。
 	//
 	// nil のときは作成のエンドポイントが 503 を返す。理由は Interpretations と
@@ -47,15 +41,6 @@ type Deps struct {
 	// nil のときは既存の挙動のまま。全エンドポイントが素通しになり、
 	// /api/auth/session は authRequired: false を返す（ADR 0015）。
 	Auth *usecase.AuthService
-	// OAuth は MCP のクライアントのための認可サーバー（ADR 0076）。nil でもよい。
-	//
-	// **Auth が nil なら使わない。** 認証なしの構成では `/mcp` は許可なしで
-	// 開いている（ADR 0071）ので、発行する意味が無い。Auth があって OAuth が
-	// nil なら、`/mcp` はこれまでどおり 503 を返す。
-	OAuth *usecase.OAuthServer
-	// OAuthMetadataDocuments は Client ID Metadata Document で名乗るクライアントを
-	// 受けるか（OAuth を組み立てたときに文書を取りに行く口を渡したか）。
-	OAuthMetadataDocuments bool
 	// WebDir はビルド済みフロントエンド（web/dist）の置き場所。空なら配らない。
 	//
 	// 空のときに配らないのは、make dev では Vite が同じものを持っているため。
@@ -88,7 +73,7 @@ type Deps struct {
 
 // SetupHints は機能ごとの「何を設定すればよいか」の案内文。
 type SetupHints struct {
-	// LLM は解釈と図のドラフト生成（llm_not_configured）。
+	// LLM は解釈（llm_not_configured）。
 	LLM string
 	// LLMCallTimeout は 1 回の呼び出しを待つ上限に当たったとき（llm_timed_out、
 	// #444）。上限を延ばす設定を案内する。**設定されていないことの案内ではない**
@@ -96,8 +81,7 @@ type SetupHints struct {
 	LLMCallTimeout string
 	// GitHub は作成と作成先の候補（github_not_configured）。
 	GitHub string
-	// Auth はログインと MCP の許可（auth / mcp_connections_not_configured）。
-	// どちらも認証を設定すれば開く。
+	// Auth はログイン（auth）。
 	Auth string
 	// AllowedOrigins は cross-site として弾いたとき（cross_site_rejected）。
 	AllowedOrigins string
@@ -121,12 +105,6 @@ func NewRouter(deps Deps) *gin.Engine {
 
 	r.GET("/healthz", handleHealthz)
 
-	// 認可サーバーは認証ありの構成でだけ使う。理由は Deps.OAuth。
-	oauth := deps.OAuth
-	if deps.Auth == nil {
-		oauth = nil
-	}
-
 	h := &handlers{
 		boards:          deps.Boards,
 		annotations:     deps.Annotations,
@@ -134,18 +112,13 @@ func NewRouter(deps Deps) *gin.Engine {
 		// ジョブの置き場はルーターが作る。メモリだけに持つ状態で、ルーターと同じ
 		// 寿命であればよい（ADR 0085）。
 		interpretationJobs: newInterpretationJobs(deps.Interpretations),
-		diagrams:           deps.Diagrams,
-		diagramJobs:        newDiagramJobs(deps.Diagrams),
 		creations:          deps.Creations,
 		catalog:            deps.Catalog,
 		access:             deps.Access,
 		auth:               deps.Auth,
-		oauth:              oauth,
-		// 文書を取りに行けても、認可サーバーを組み立てていなければ載せる先が無い。
-		oauthMetadataDocuments: oauth != nil && deps.OAuthMetadataDocuments,
-		publicURL:              deps.PublicURL,
-		logger:                 logger,
-		hints:                  deps.SetupHints,
+		publicURL:          deps.PublicURL,
+		logger:             logger,
+		hints:              deps.SetupHints,
 	}
 
 	// セッションの解決はここで一度だけ。弾くのは requireAuth の仕事で、
@@ -154,19 +127,8 @@ func NewRouter(deps Deps) *gin.Engine {
 
 	// MCP の入口（ADR 0071）。`/api` の外に置くが、**Host と Origin の検証
 	// （originGuard）の内側にある。** 道具は `/api` と同じ組み立て（h）を通る。
-	// 認証ありの構成では、etoki が発行したトークンで通す（ADR 0076）。認可
-	// サーバーを組み立てていなければ 503 を返すだけで、道具は組み立てない。
+	// 認証ありの構成では 503 を返すだけで、道具は組み立てない（ADR 0135）。
 	r.Any(mcpPath, mcpEntrance(h, deps.Auth != nil))
-
-	// MCP のクライアントのための認可サーバー（ADR 0076）。形は RFC が決めて
-	// いるので `/api` の外に置く。`/oauth/authorize` は何も書かずに同意の画面へ
-	// 転送するだけで、副作用を持つ GET を増やさない（ADR 0013）。
-	r.GET(wellKnownResourcePath, h.getProtectedResourceMetadata)
-	r.GET(wellKnownResourcePath+mcpPath, h.getProtectedResourceMetadata)
-	r.GET(wellKnownAuthorization, h.getAuthorizationServerMetadata)
-	r.GET(oauthAuthorizePath, h.authorize)
-	r.POST(oauthTokenPath, h.token)
-	r.POST(oauthRegisterPath, h.register)
 
 	// キャッシュ禁止と本文の上限は `/api` の入口 1 箇所で掛ける。認証の要否で
 	// 分かれる **前**に置くのは、あとから増やしたグループだけが漏れるのを防ぐため
@@ -207,13 +169,6 @@ func NewRouter(deps Deps) *gin.Engine {
 		api.PUT("/boards/:id/target", h.setBoardTarget)
 		api.PUT("/boards/:id/target/display", h.refreshBoardTargetDisplay)
 		api.PUT("/boards/:id/premise", h.setBoardPremise)
-		// 図のドラフト。**注釈でも解釈でもないのでボードの直下に置く。**
-		// 囲みとは無関係で、キャンバスに何も無くても呼べる（ADR 0041）。
-		api.POST("/boards/:id/diagram-draft", h.generateDiagramDraft)
-		// 図のドラフトも、始めるのと受け取るのが別のリクエスト（ADR 0091）。
-		api.GET("/boards/:id/diagram-jobs", h.listDiagramJobs)
-		api.GET("/boards/:id/diagram-jobs/:jobId", h.getDiagramJob)
-		api.DELETE("/boards/:id/diagram-jobs/:jobId", h.discardDiagramJob)
 
 		api.GET("/boards/:id/annotations", h.listAnnotations)
 		// 過去の run。残しているだけで読めないと、履歴を残す理由（GitHub 側の
@@ -236,13 +191,6 @@ func NewRouter(deps Deps) *gin.Engine {
 		// （ADR 0126）。GitHub は読むだけだが、作成と同じく GitHub を要る口に置く。
 		api.POST("/boards/:id/annotations/:annotationId/unconfirmed/:recordId/resolution",
 			h.resolveUnconfirmedItem)
-
-		// MCP のクライアントへの許可（ADR 0076）。同意の返事は POST なので
-		// Origin の検証が効く。一覧と取り消しは自分の許可だけ。
-		api.GET("/oauth/authorization", h.getOAuthAuthorization)
-		api.POST("/oauth/authorization", h.decideOAuthAuthorization)
-		api.GET("/oauth/grants", h.listOAuthGrants)
-		api.DELETE("/oauth/grants/:grantId", h.revokeOAuthGrant)
 
 		// 作成先を選ぶための一覧。ここで選んだ Project をボードに設定する。
 		api.GET("/github/repositories", h.listRepositories)
@@ -274,9 +222,9 @@ func noStore() gin.HandlerFunc {
 // defaultMaxBody は `/api` の入口で本文の読み込みに掛ける既定の上限。
 //
 // ここを通るのは、人が打つ名前・login・ロールのような JSON だけ。64 KiB あれば
-// 足りる。より広い本文を受ける口（シーン・解釈の画像・図のドラフトの会話・作成
-// する項目）は widenBody で自分の上限に置き換える。**足りるかは、その口が受ける
-// 型の正本の上限で見積もる。** 作成は項目の上限（domain.MaxItems など）から
+// 足りる。より広い本文を受ける口（シーン・解釈の画像・作成する項目）は
+// widenBody で自分の上限に置き換える。**足りるかは、その口が受ける型の正本の
+// 上限で見積もる。** 作成は項目の上限（domain.MaxItems など）から
 // 既定を超える。
 const defaultMaxBody = 64 << 10
 
@@ -330,12 +278,4 @@ func newInterpretationJobs(svc *usecase.InterpretationService) *usecase.Interpre
 		return nil
 	}
 	return usecase.NewInterpretationJobs(svc)
-}
-
-// newDiagramJobs は図のドラフト生成のジョブの置き場を作る。生成が無いときは nil。
-func newDiagramJobs(svc *usecase.DiagramService) *usecase.DiagramJobs {
-	if svc == nil {
-		return nil
-	}
-	return usecase.NewDiagramJobs(svc)
 }

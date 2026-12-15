@@ -1,6 +1,6 @@
 # 0076. 認証ありの構成では、etoki が認可サーバーになって `/mcp` を OAuth で開く
 
-- 状態: 採用
+- 状態: 置き換え済み（[ADR 0135](0135-drop-mcp-authorization-server.md)）
 - 日付: 2026-10-09
 
 ## 背景

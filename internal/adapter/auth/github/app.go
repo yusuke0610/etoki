@@ -158,8 +158,8 @@ func (p *Provider) Name() string { return ProviderName }
 // AllowedSubject はログインを通す利用者の ID を返す。New が形を確かめたもの。
 //
 // **照らすのはユースケース層**（etoki.NewAuthenticator に渡す）。Exchange で断る
-// 形にしない。すでにあるセッションと MCP のトークンも同じ相手で照らすので、
-// 照らす場所を 1 つにしておく。
+// 形にしない。すでにあるセッションも同じ相手で照らすので、照らす場所を 1 つに
+// しておく。
 func (p *Provider) AllowedSubject() string { return p.allowedSubject }
 
 // AuthorizeURL は利用者を送り出す先を返す。

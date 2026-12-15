@@ -26,12 +26,12 @@ UI は未保存の変更があることを表示する。
 この流れのどこかで守る約束のうち、複数のパッケージにまたがるものはここに、
 1 つのパッケージで閉じるものはそのディレクトリに置く。
 
-| 場所                                | 中身                                                         |
-| ----------------------------------- | ------------------------------------------------------------ |
-| `internal/domain/CLAUDE.md`         | `content_hash` の入力、解釈の結果の検査（epic / issue）      |
-| `internal/usecase/CLAUDE.md`        | 一覧の件数、解釈の入力、図のドラフト生成、LLM の上限、作成先 |
-| `internal/httpapi/CLAUDE.md`        | Gin ハンドラ、境界の DTO とエラー、Origin 検証               |
-| `internal/adapter/github/CLAUDE.md` | GitHub アダプタのページングなど、API を叩く側の縁            |
+| 場所                                | 中身                                                    |
+| ----------------------------------- | ------------------------------------------------------- |
+| `internal/domain/CLAUDE.md`         | `content_hash` の入力、解釈の結果の検査（epic / issue） |
+| `internal/usecase/CLAUDE.md`        | 一覧の件数、解釈の入力、LLM の上限、作成先              |
+| `internal/httpapi/CLAUDE.md`        | Gin ハンドラ、境界の DTO とエラー、Origin 検証          |
+| `internal/adapter/github/CLAUDE.md` | GitHub アダプタのページングなど、API を叩く側の縁       |
 
 ## シーンと画像の保存
 
@@ -166,9 +166,9 @@ UI は未保存の変更があることを表示する。
 - **LLM の呼び出しの失敗は打ち手で分ける**（ADR 0087）。打ち切り・拒否・上流の
   混雑は、アダプタが `port.ErrLLMTruncated` / `ErrLLMRefused` / `ErrLLMOverloaded`
   を名乗り、ユースケース層が自分の sentinel に写す。**写すのは `llmCallError` の
-  1 箇所で、解釈も図の生成もそこを通す。** **port の sentinel は `%v` で文言だけ
-  残し、入れ子にしない**（httpapi の表は「sentinel は入れ子にならない」前提）。
-  名乗らない失敗は `ErrLLMUnavailable` に落ち、元のエラーは `%w` のまま
+  1 箇所で、LLM を叩く経路はどれもそこを通す。** **port の sentinel は `%v` で
+  文言だけ残し、入れ子にしない**（httpapi の表は「sentinel は入れ子にならない」
+  前提）。名乗らない失敗は `ErrLLMUnavailable` に落ち、元のエラーは `%w` のまま
   （`context.Canceled` を辿るため）。**どれも再送しない。**
   - **時間切れ（`ErrLLMTimedOut`）は port を通らない**（ADR 0127）。1 回の上限を
     掛けたユースケース層が `ctx` の原因で見分け、実装の名乗りより先に決める。
@@ -248,10 +248,11 @@ UI は未保存の変更があることを表示する。
 - **`sync_runs` を二重に引き当てない。** `board_id` で引く経路しかなく、その board
   は `boardGuard` が先に引き当てている。二重にすると、片方を外したときにどちらが
   効いているのか分からなくなる。
-- **login の引き当ては最後にその login でログインした 1 人だけ**（ADR 0053）。
-  `etoki grants` / `etoki revoke` が login で相手を指す。`UpsertUser` が同じ login
-  （大文字小文字を無視）を持つ他の行から login を外し、DB も一意索引で同じ login を
-  2 行に持たせない。**行は消さない**（ID で指されている）。
+- **login を持つのは最後にその login でログインした 1 人だけ**（ADR 0053）。
+  `UpsertUser` が同じ login（大文字小文字を無視）を持つ他の行から login を外し、
+  DB も一意索引で同じ login を 2 行に持たせない。login で相手を引く口はもう無い
+  （ADR 0135）が、索引があるので外すのは止めない。止めると、改名で空いた login を
+  取った人のログインが索引に弾かれる。**行は消さない**（ID で指されている）。
 - **ボードの削除は run があっても拒まない**（ADR 0042）。拒むと、いちばん畳みたい
   ボード（作成先を間違えたまま 1 回作ってしまったボード）が永久に残る。代わりに、
   **失われるものを先に返す口を分けてある**（`BoardService.Deletion` /

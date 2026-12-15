@@ -1,12 +1,15 @@
 # 0053: login は最後にログインした 1 人に絞り、渡す前に相手を見せる
 
-ステータス: 一部置き換え（[ADR 0107](0107-no-board-sharing.md)）
+ステータス: 一部置き換え（[ADR 0107](0107-no-board-sharing.md) / [ADR 0135](0135-drop-mcp-authorization-server.md)）
 
 > **ADR 0107 で共有を外した。** 招待の前に引き当てた相手を見せること、招待で確かめた
 > 相手の ID も送ること（`invitee_changed`）は、もう効いていない。login の引き当てを
 > 最後にログインした 1 人に絞ることは生きている。`etoki claim` は
 > [ADR 0124](0124-no-board-owners.md) で外した。相手を見せて確かめる形は
 > `etoki revoke` に残っている。
+>
+> **ADR 0135 で `etoki revoke` も外し、login で相手を引く口は無くなった。** login を
+> 最後にログインした 1 行に保つ仕組み（`UpsertUser` と一意索引）は残っている。
 
 ## 文脈
 

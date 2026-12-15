@@ -13,9 +13,9 @@ Gin ハンドラと境界の防御（境界の DTO・エラーの写し方・Ori
   **列挙の型を足したら、そこの表にも足す。** 表に無い型は誰も見ていない（#275）。
 - **口のパスとメソッドも契約と router.go の両方にある。** ルーティングは生成しない
   （ADR 0011）ので、`routes_test.go` が `Routes()` と `api/openapi.yaml` の `paths` を
-  両方向から突き合わせる。**契約に載せない口（`/mcp` や RFC の形で返す OAuth の口）
-  は `routesOutsideContract` にメソッドと理由を書く。** パスだけで外すと、同じ
-  パスに足した別の口まで照合から外れる。理由が書けない口は契約に載せる側。
+  両方向から突き合わせる。**契約に載せない口（`/mcp`）は `routesOutsideContract` に
+  メソッドと理由を書く。** パスだけで外すと、同じパスに足した別の口まで照合から
+  外れる。理由が書けない口は契約に載せる側。
 - **エラー本文も `ErrorResponse` に揃える。** `gin.H{"error": ...}` を直に
   書かない。
 - **sentinel → (status, code) の写し替えは `internal/httpapi/errors.go` の表
@@ -88,26 +88,14 @@ Gin ハンドラと境界の防御（境界の DTO・エラーの写し方・Ori
   載せない規則も `/api` と同じにする。
 - **Host の検証は originGuard だけ。** SDK の `DisableLocalhostProtection` を
   戻さない。戻すと `ETOKI_ALLOWED_ORIGINS` で許したホストが `/mcp` だけで落ちる。
-- **認証ありの構成では Bearer で通す**（`requireBearer`、ADR 0076）。**画面の cookie
-  では通さない。** `resolveSession` が cookie から利用者を載せていても、リクエストの
-  ログに載せる利用者はトークンの持ち主で上書きする。**`/api` に Bearer を受けさせない。** 口ごとに「どちらで来たか」
-  の分岐が入る。
-- **OAuth の口（`/oauth/*`・`/.well-known/*`）は RFC の形で返す。** 誤りは
-  `ErrorResponse` ではなく `{error, error_description}` で、`errors.go` の表も引かない
-  （code が RFC の語彙で、画面のための契約ではない）。`api/openapi.yaml` にも載せない。
-  同意の画面が叩く `/api/oauth/*` は画面の契約なので、ふつうの約束に従う。
-- **`/oauth/authorize` に検証も書き込みも足さない。** 要求を包んで画面へ転送する
-  だけにしてある。足すと副作用を持つ GET が 2 つになり（下の「cross-site
-  リクエストの拒否」）、CIMD の取得（外向きの通信）をログインしていない誰でも
-  起こせる。検証は `/api/oauth/authorization` で行う。
-- **issuer と `/mcp` の URL は `baseURL` から組む。** ログインの `redirect_uri` と
-  同じ起点で、別々に組むと同じ構成で別のホストを指しうる。トークンは発行した
-  ときの `/mcp` の URL に結びつく（RFC 8707）ので、テストで実際の HTTP サーバーに
-  載せるときは PublicURL で起点を固定する。
-- **認可サーバーを組み立てていない構成の 503 は text/plain で返す**（上の
-  「エラー本文も `ErrorResponse` に揃える」の例外）。`/mcp` で SDK 自身が返すエラーが
-  text/plain で、`ErrorResponse` の code は画面のための列挙（ADR 0034）。画面は
-  `/mcp` を叩かないので、code を足すと読まれない文言が 1 つ増える。
+- **認証ありの構成では開かない**（ADR 0071 / 0135）。道具を組み立てずに 503 を
+  返す。**画面の cookie でも通さない。** `resolveSession` が cookie から利用者を
+  載せていても、`mcpEntrance` は認証の有無だけで決める。**`/api` に Bearer を
+  受けさせない。** 開くなら ADR 0135 の判断ごと見直す。
+- **503 は text/plain で返す**（上の「エラー本文も `ErrorResponse` に揃える」の
+  例外）。`/mcp` で SDK 自身が返すエラーが text/plain で、`ErrorResponse` の code は
+  画面のための列挙（ADR 0034）。画面は `/mcp` を叩かないので、code を足すと読まれ
+  ない文言が 1 つ増える。
 
 ## cross-site リクエストの拒否（ADR 0013）
 
@@ -136,6 +124,5 @@ Gin ハンドラと境界の防御（境界の DTO・エラーの写し方・Ori
 - **LLM や GitHub を呼ぶ口は、`requireAuth` のグループ（`router.go` の `api`）に
   置く。** 外に置くと、通す 1 人のほかにも費用のかかる呼び出しを起こせる。
 - **ログインの手前の口に書き込みを足すなら、窓の中の回数で縛る。** ログインの
-  開始（`AuthService.admitLoginStart`）と MCP のクライアントの登録
-  （`OAuthServer.admitRegistration`）が同じ形。縛らないと、叩かれた回数だけ表が
+  開始（`AuthService.admitLoginStart`）がその形。縛らないと、叩かれた回数だけ表が
   育つ（`MaxLoginStarts` の doc コメント）。

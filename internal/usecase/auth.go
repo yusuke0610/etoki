@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,8 +34,7 @@ const (
 	// MaxLoginStarts は StateTTL のあいだに始められるログインの回数
 	// （issue #147）。
 	//
-	// **ログインの開始は、「ログインしていなくても書き込みが起きる」口の 1 つ。**
-	// もう 1 つは MCP のクライアントの登録（MaxClientRegistrations、ADR 0076）。
+	// **ログインの開始は、「ログインしていなくても書き込みが起きる」口。**
 	// 1 回ごとに oauth_states へ 1 行入り、掃除は期限切れしか消さないので、
 	// 上限が無いと StateTTL のあいだ叩かれた回数だけ表が育つ。
 	//
@@ -66,12 +64,11 @@ type AuthService struct {
 	sessions port.SessionRepository
 	now      func() time.Time
 
-	// allowedSubjects はログインを通す利用者の、認証基盤での ID（Identity.Subject）。
+	// allowedSubject はログインを通す 1 人の、認証基盤での ID（Identity.Subject）。
 	//
-	// **照らすのはログインのときだけではない。** すでにあるセッション（Resolve）と
-	// MCP のトークン（FindAllowedUser）も同じ相手で照らす。通す相手を変えた日に、
-	// 外した人の入口が残らない。
-	allowedSubjects []string
+	// **照らすのはログインのときだけではない。** すでにあるセッション（Resolve）も
+	// 同じ相手で照らす。通す相手を変えた日に、外した人の入口が残らない。
+	allowedSubject string
 
 	// mu と loginStarts は StateTTL の窓の中で始まったログインの時刻。
 	//
@@ -94,24 +91,18 @@ func WithAuthClock(f func() time.Time) AuthServiceOption {
 
 // NewAuthService は AuthService を作る。
 //
-// allowedSubjects はログインを通す利用者の、認証基盤での ID（Identity.Subject）。
-// **空なら誰も通らない。** 空を設定の誤りとして弾くのは組み立て口
+// allowedSubject はログインを通す 1 人の、認証基盤での ID（Identity.Subject、
+// #492）。**空なら誰も通らない。** 空を設定の誤りとして弾くのは組み立て口
 // （etoki.NewAuthenticator）で、ここでは閉じる側に倒すだけにする。
-//
-// **組み立て口が渡すのは 1 人だけ**（#492）。ここで複数を受けるのは、2 人目の
-// ログインを要るテストが残っているため。MCP の許可が利用者ごとに分かれること
-// （ADR 0076）を見ている。共有（ADR 0017）は外し（ADR 0107）、ボードを所有者で
-// 絞ること（ADR 0016）も外した（ADR 0124）。残りの 1 つを畳むとき（#494）に
-// 1 人へ戻す。
 func NewAuthService(
-	provider port.IdentityProvider, sessions port.SessionRepository, allowedSubjects []string,
+	provider port.IdentityProvider, sessions port.SessionRepository, allowedSubject string,
 	opts ...AuthServiceOption,
 ) *AuthService {
 	s := &AuthService{
-		provider:        provider,
-		sessions:        sessions,
-		now:             time.Now,
-		allowedSubjects: slices.Clone(allowedSubjects),
+		provider:       provider,
+		sessions:       sessions,
+		now:            time.Now,
+		allowedSubject: allowedSubject,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -119,15 +110,12 @@ func NewAuthService(
 	return s
 }
 
-// Provider は認証基盤の識別子を返す。
-func (s *AuthService) Provider() string { return s.provider.Name() }
-
 // allows はその利用者をログインさせてよいかを返す。
 //
 // **認証基盤の名前も見る。** Subject は基盤の中でだけ一意なので、別の基盤の
 // 同じ番号を通さない。
 func (s *AuthService) allows(provider, subject string) bool {
-	return subject != "" && provider == s.provider.Name() && slices.Contains(s.allowedSubjects, subject)
+	return subject != "" && provider == s.provider.Name() && subject == s.allowedSubject
 }
 
 // Start は state を発行し、送り出す先の URL を返す。
@@ -276,8 +264,8 @@ func (s *AuthService) Complete(
 		return LoginResult{}, err
 	}
 
-	// **照らすのは利用者を作る前。** 断った相手を users に残すと、login で相手を
-	// 引く管理用のコマンド（`etoki grants` など、FindUserByLogin）に現れる。
+	// **照らすのは利用者を作る前。** 断った相手を users に残さない。誰も使わない
+	// 行が、断るたびに積もる。
 	if !s.allows(identity.Provider, identity.Subject) {
 		return LoginResult{}, fmt.Errorf("%w: %s user %q (id %s)",
 			ErrLoginNotAllowed, identity.Provider, identity.Login, identity.Subject)
@@ -327,20 +315,13 @@ func (s *AuthService) Resolve(ctx context.Context, token string) (*port.User, er
 		return nil, nil
 	}
 
-	return s.FindAllowedUser(ctx, session.UserID)
-}
-
-// FindAllowedUser は ID で利用者を引き、ログインを通す相手なら返す。
-//
-// 見つからない・通さない相手は (nil, nil)。呼び出し側が未ログインとして扱う。
-// セッション（Resolve）と MCP のトークンの持ち主を確かめるのに使う。どちらも
-// 発行した時点のログインで決まっているので、通す相手を変えたあとも残りうる。
-func (s *AuthService) FindAllowedUser(ctx context.Context, userID string) (*port.User, error) {
 	// セッションはあるのに利用者が消えている場合も未ログインとして扱う。
-	user, err := s.sessions.FindUser(ctx, userID)
+	user, err := s.sessions.FindUser(ctx, session.UserID)
 	if err != nil || user == nil {
 		return nil, err
 	}
+	// セッションは発行した時点のログインで決まっているので、通す相手を変えた
+	// あとも残りうる。ここでも照らす。
 	if !s.allows(user.Provider, user.Subject) {
 		return nil, nil
 	}

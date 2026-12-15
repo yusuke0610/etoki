@@ -1,12 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { installApi } from "./helpers/api";
-import {
-  authRequiredMock,
-  baseMock,
-  CONSENT_PATH,
-  withConnections,
-} from "./helpers/fixtures";
+import { authRequiredMock, baseMock } from "./helpers/fixtures";
 
 /**
  * ロゴ（ADR 0084）が、置いた 3 つの画面で、テーマの色に従って描けていること。
@@ -89,14 +84,6 @@ for (const colorScheme of ["light", "dark"] as const) {
       const heading = page.getByRole("heading", { level: 1 });
       await expect(heading).toHaveAccessibleName("etoki");
       await expectWordmark(page, heading, colorScheme);
-    });
-
-    test("MCP の同意の画面に描ける", async ({ page }) => {
-      await installApi(page, withConnections(baseMock()));
-      await page.goto(CONSENT_PATH);
-      await page.getByRole("button", { name: "許可する" }).waitFor();
-
-      await expectWordmark(page, page.locator(".consent-brand"), colorScheme);
     });
   });
 }

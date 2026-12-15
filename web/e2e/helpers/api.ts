@@ -14,10 +14,6 @@ import type {
   InterpretationResult,
   InterpretRequest,
   LoginResponse,
-  OAuthAuthorization,
-  OAuthDecision,
-  OAuthDecisionRequest,
-  OAuthGrant,
   Project,
   ProjectFieldsCheck,
   RepositoryList,
@@ -31,7 +27,6 @@ import type {
 import { installAnnotationRoutes } from "./routes/annotations";
 import { installBoardRoutes } from "./routes/boards";
 import { installGitHubRoutes } from "./routes/github";
-import { installOAuthRoutes } from "./routes/oauth";
 import { json } from "./routes/respond";
 import { installSessionRoutes } from "./routes/session";
 
@@ -226,25 +221,6 @@ export type ApiMock = {
     recordId: number;
     body: UnconfirmedResolutionRequest;
   }[];
-  /**
-   * MCP のクライアントへの許可（ADR 0076）。**無ければ扱えない構成**で、口は
-   * 503 を返す。有効にするときは capabilities の `mcpConnections` も立てる
-   * （`withConnections`）。
-   */
-  connections?: {
-    /** 同意の画面が読む、認可の要求。 */
-    authorization: Reply<OAuthAuthorization>;
-    /** 同意の画面が送ってきた要求（クエリ文字列）。届いた順に積む。 */
-    authorizationQueries: string[];
-    /** 返事への応答。 */
-    decision: Reply<OAuthDecision>;
-    /** 返事の本文。届いた順に積む。何を送ったかはここにしか現れない。 */
-    decisions: OAuthDecisionRequest[];
-    /** 自分の接続。取り消すと減る。 */
-    grants: OAuthGrant[];
-    /** 取り消した接続の ID。届いた順に積む。 */
-    revoked: string[];
-  };
 };
 
 /**
@@ -276,7 +252,6 @@ export async function installApi(page: Page, mock: ApiMock): Promise<ApiMock> {
   await installAnnotationRoutes(page, mock);
   await installSessionRoutes(page, mock);
   await installGitHubRoutes(page, mock);
-  await installOAuthRoutes(page, mock);
 
   return mock;
 }

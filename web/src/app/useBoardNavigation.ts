@@ -74,11 +74,6 @@ type Options = {
    * ボードを開かず、戻る / 進むも追わない。
    */
   signedIn: boolean;
-  /**
-   * MCP のクライアントへの同意の画面を出しているか（ADR 0076）。出しているあいだは
-   * URL のボードを開かず、URL も書き換えない。
-   */
-  consenting: boolean;
   showFailure: (failure: Failure) => void;
   /** ボードの一覧（`useBoardList`）。 */
   boardList: Pick<BoardListing, "reload" | "remove" | "clear">;
@@ -149,7 +144,6 @@ export type BoardNavigation = {
  */
 export function useBoardNavigation({
   signedIn,
-  consenting,
   showFailure,
   boardList,
   newBoard,
@@ -620,9 +614,7 @@ export function useBoardNavigation({
    * 来た場所へ戻れない。
    */
   useEffect(() => {
-    // 同意の画面ではボードを開かず、URL も書き換えない。書き換えると要求が
-    // URL から消え、読み込み直したときに何の画面だったのかが失われる。
-    if (!signedIn || openedFromUrl.current || consenting) return;
+    if (!signedIn || openedFromUrl.current) return;
     openedFromUrl.current = true;
 
     const initial = parseBoardLocation(window.location.search);
@@ -638,7 +630,7 @@ export function useBoardNavigation({
     // 自体なので、ここは外す（`useSession` の起動時の読み込みと同じ）。
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void open(initial.boardId, { mode: "replace", picking: initial.picking });
-  }, [consenting, open, showLocation, signedIn]);
+  }, [open, showLocation, signedIn]);
 
   /**
    * 戻る / 進むに追随する（ADR 0059）。

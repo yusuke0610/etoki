@@ -32,14 +32,6 @@ func TestLLMUsage_RealAdapterReportsTruncatedUsage(t *testing.T) {
 			_, err := interpret(t, svc, t.Context(), "board-1", "annot-1", nil)
 			return buf.String(), err
 		},
-		"図の生成": func(t *testing.T, client port.LLMClient) (string, error) {
-			buf, logger := captureLogs()
-			svc := usecase.NewDiagramService(
-				&fakeBoards{board: newBoard(interpretScene)}, client, newLimiter(),
-				usecase.WithDiagramLogger(logger))
-			_, err := generate(t, svc, t.Context(), "board-1", req("段取り"))
-			return buf.String(), err
-		},
 	}
 
 	for name, call := range callers {
