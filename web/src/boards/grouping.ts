@@ -27,7 +27,7 @@ export type BoardSection<T extends BoardSummary> = {
 };
 
 /** 作成先が未選択のボードをまとめる節の見出し。 */
-export const UNSELECTED_LABEL = "作成先が未選択";
+const UNSELECTED_LABEL = "作成先が未選択";
 
 /**
  * Project の表示名を組み立てる。
