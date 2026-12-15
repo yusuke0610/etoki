@@ -483,55 +483,81 @@ test.describe("シーンの保存", () => {
   // **押せないときも既定の動作は止める。** 「保存できなかった」の代わりに
   // ブラウザの保存ダイアログが出るのは、押せない理由を見せるどころではない。
   // 押せないあいだ（保存中）に押して確かめる。
-  test("押せないあいだに押しても、ブラウザの既定に落とさない", async ({ page }) => {
-    await installApi(page, baseMock());
-    await page.goto("/");
-    await openBoard(page, BOARD_NAME);
-    await drawRectangle(page);
+  //
+  // **修飾キーはブラウザが名乗るプラットフォームで選ぶ**（#584）。macOS では
+  // Excalidraw が ⌘ を修飾キーと読み、Ctrl+S は修飾なしの `s` として拾って伝播を
+  // 止めるので、Ctrl で投げると保存にもここの見張りにも届かない。**Mac を名乗る
+  // ブラウザでも回す。** CI は Linux なので、そうしないと Ctrl に戻されても緑の
+  // まま、macOS の手元でだけ落ちる。
+  for (const mac of [false, true]) {
+    test(`押せないあいだに押しても、ブラウザの既定に落とさない${mac ? "（Mac を名乗るブラウザ）" : ""}`, async ({
+      page,
+    }) => {
+      if (mac) {
+        // Excalidraw は読み込んだ時点の `navigator.platform` で修飾キーを決める
+        // ので、ページの script より先に差し替える。
+        await page.addInitScript(() => {
+          Object.defineProperty(Navigator.prototype, "platform", {
+            get: () => "MacIntel",
+          });
+        });
+      }
+      await installApi(page, baseMock());
+      await page.goto("/");
+      await openBoard(page, BOARD_NAME);
+      await drawRectangle(page);
+      // 手元の macOS では差し替えなくても Mac を名乗る。
+      const meta = await page.evaluate(() => /Mac/.test(navigator.platform));
+      expect(meta).toBe(mac || process.platform === "darwin");
 
-    let release = (): void => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
+      let release = (): void => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await holdSave(page, held);
+
+      const requests: string[] = [];
+      page.on("request", (req) => {
+        if (req.method() === "PUT") requests.push(req.url());
+      });
+
+      await page
+        .locator(".excalidraw canvas")
+        .first()
+        .press(meta ? "Meta+s" : "Control+s");
+      // 保存しているあいだ、右上の「絵解き」は「準備中…」と名乗る（#247）。
+      await expect(page.getByRole("button", { name: "準備中…" })).toBeVisible();
+
+      // 既定の動作が止まったかは、押した側で見るしかない。ブラウザの保存
+      // ダイアログは Playwright からは観測できない。
+      const prevented = await page.evaluate(async (meta) => {
+        let seen = false;
+        const watch = (e: KeyboardEvent) => {
+          if (e.key === "s") seen = e.defaultPrevented;
+        };
+        // **`keydown` の最後に見る。** 先に登録すると、保存側が
+        // preventDefault する前に読むことになる。
+        window.addEventListener("keydown", watch);
+        document.querySelector("canvas")?.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "s",
+            ctrlKey: !meta,
+            metaKey: meta,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        window.removeEventListener("keydown", watch);
+        return seen;
+      }, meta);
+
+      expect(prevented).toBe(true);
+      release();
+      await expect(page.getByText("未保存", { exact: true })).toBeHidden();
+      // 押せないあいだの 1 回は保存を重ねない。
+      expect(requests).toHaveLength(1);
     });
-    await holdSave(page, held);
-
-    const requests: string[] = [];
-    page.on("request", (req) => {
-      if (req.method() === "PUT") requests.push(req.url());
-    });
-
-    await page.locator(".excalidraw canvas").first().press("ControlOrMeta+s");
-    // 保存しているあいだ、右上の「絵解き」は「準備中…」と名乗る（#247）。
-    await expect(page.getByRole("button", { name: "準備中…" })).toBeVisible();
-
-    // 既定の動作が止まったかは、押した側で見るしかない。ブラウザの保存
-    // ダイアログは Playwright からは観測できない。
-    const prevented = await page.evaluate(async () => {
-      let seen = false;
-      const watch = (e: KeyboardEvent) => {
-        if (e.key === "s") seen = e.defaultPrevented;
-      };
-      // **`keydown` の最後に見る。** 先に登録すると、保存側が
-      // preventDefault する前に読むことになる。
-      window.addEventListener("keydown", watch);
-      document.querySelector("canvas")?.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "s",
-          ctrlKey: true,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-      window.removeEventListener("keydown", watch);
-      return seen;
-    });
-
-    expect(prevented).toBe(true);
-    release();
-    await expect(page.getByText("未保存", { exact: true })).toBeHidden();
-    // 押せないあいだの 1 回は保存を重ねない。
-    expect(requests).toHaveLength(1);
-  });
+  }
 
   // 保存中にもう一度押しても、2 本目を投げない（issue #145）。
   //
