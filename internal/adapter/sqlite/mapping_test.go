@@ -419,7 +419,7 @@ func TestListItemsByAnnotation_FoldsDatabaseIDByMax(t *testing.T) {
 }
 
 // 負の識別子は行として意味を持たないので DB でも作らせない。SaveRun を通らない
-// 保守 SQL にも効くことを見る（.claude/rules/validation-boundaries.md）。
+// 保守 SQL にも効くことを見る（.claude/rules/schema-invariants.md）。
 func TestSyncItems_RejectsNegativeDatabaseID(t *testing.T) {
 	t.Parallel()
 

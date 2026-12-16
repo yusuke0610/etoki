@@ -115,7 +115,7 @@ LOAD_ENV := set -a; [ -f $(ENV_FILE) ] && . ./$(ENV_FILE); set +a;
 .PHONY: help setup dev dev-api dev-web build build-api build-web build-fakeupstream start \
         try-fake fake-stack measure-llm dist image image-check \
         test test-go test-web test-scripts test-e2e test-e2e-stack lint lint-go lint-web lint-docs lint-fmt \
-        lint-nix lint-actions lint-sh fmt \
+        lint-nix lint-actions lint-sh lint-rules fmt \
         codegen codegen-go codegen-web migrate token-report mutate clean reset-db vulncheck
 
 help: ## ターゲット一覧を表示する
@@ -314,7 +314,7 @@ test-e2e-stack: build build-fakeupstream ## 実物の etoki と偽の GitHub / L
 	@# 往復できることだけを見る（ADR 0097）。
 	cd $(WEB_DIR) && bun run test:e2e-stack
 
-lint: lint-go lint-web lint-docs lint-fmt lint-nix lint-actions lint-sh ## Go / フロントエンド / Markdown / Nix / Actions / シェルと整形を検査する
+lint: lint-go lint-web lint-docs lint-fmt lint-nix lint-actions lint-sh lint-rules ## Go / フロントエンド / Markdown / Nix / Actions / シェルと整形と、自動で読まれる規約の字数を検査する
 
 lint-go:
 	golangci-lint run
@@ -354,6 +354,11 @@ lint-sh:
 	@# 既に入っている。scripts/ のシェルは make から呼ばれるが、通しの起動
 	@# （fake-stack.sh）は CI の e2e-stack でしか走らないので、同じくここで見る。
 	shellcheck .claude/skills/*/*.sh scripts/*.sh
+
+lint-rules:
+	@# 自動で読まれる規約（CLAUDE.md 群と .claude/rules/）の字数を、載る場面ごとに
+	@# 数えて上限で落とす（#406、ADR 0140）。上限の値はスクリプトの 1 か所だけに置く。
+	bun scripts/rules-budget.ts
 
 fmt: ## Go / フロントエンド / Markdown / Nix を整形する
 	golangci-lint fmt

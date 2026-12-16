@@ -16,7 +16,7 @@
   ページの外で描かれ、手元の書体で描かれる。外を指す参照も読まれずに欠ける。
   どちらも `web/src/app/logo.test.ts` が落とす。
 - **`Wordmark.tsx` の先頭の `/*!` は字形の出どころの表示。** 説明のコメントと
-  分けたまま残す（`web/CLAUDE.md` の「ツールチェーン上の非自明な設定」の
+  分けたまま残す（`.claude/rules/web-toolchain.md` の
   `thirdPartyNotices.ts`）。
 - **ファビコンの緑は `--brand-note` の写し。** 変えるなら両方変える。ずれは
   `web/src/app/logo.test.ts` が落とす。

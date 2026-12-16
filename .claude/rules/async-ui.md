@@ -1,6 +1,7 @@
 ---
 paths:
-  - "web/src/**"
+  - "web/src/**/*.ts"
+  - "web/src/**/*.tsx"
   # 「ラベルと E2E の文言も同じコミットで変える」は spec 側を触るときにも要る。
   - "web/e2e/**"
   - "web/e2e-stack/**"

@@ -126,7 +126,7 @@ func TestSetBoardPremise_TooLarge(t *testing.T) {
 // 上限ちょうどの背景は、エスケープの最悪の書き方で送っても読み込みの上限で
 // 落ちない。BMP の外の文字をサロゲートペアで書くと 1 文字が 12 バイトになり、
 // 照合用の編集前の背景も同じだけ載る。歯止めを小さく取ると、減らす必要の
-// ないものを「長すぎる」と弾く（.claude/rules/validation-boundaries.md）。
+// ないものを「長すぎる」と弾く（.claude/rules/backend-guards.md）。
 func TestSetBoardPremise_AtLimitWithWorstEscapesPasses(t *testing.T) {
 	t.Parallel()
 

@@ -14,8 +14,7 @@ React フロントエンドからなる。**1 人専用で、クラウドに載�
 ## 中核となる思想
 
 設計判断で迷ったらここに立ち返る。**正本は
-[README](README.md#中核となる思想)。** ここに置いてあるのは同じ 3 つの文と、
-実装に効く帰結。**文言を書き換えるなら README を直す。**
+[README](README.md#中核となる思想)。文言を書き換えるなら README を直す。**
 
 1. **ユーザーはブレスト中に構造を意識してはならない。** issue / epic といった
    概念をブレストフェーズに持ち込まない。
@@ -43,52 +42,41 @@ React フロントエンドからなる。**1 人専用で、クラウドに載�
 | `.github/pull_request_template.md` | PR 本文の雛形                                                            |
 | `internal/CLAUDE.md`               | 3 状態判定のデータフロー、保存と実行の記録、ボードの権限                 |
 | `internal/**/CLAUDE.md`            | パッケージで閉じる約束（一覧は `internal/CLAUDE.md`）                    |
-| `web/CLAUDE.md`                    | 画面をまたぐ約束、報告にブラウザの実行結果を添える、vite の設定          |
+| `web/CLAUDE.md`                    | 画面をまたぐ約束、報告にブラウザの実行結果を添える                       |
 | `web/**/CLAUDE.md`                 | 機能のディレクトリと E2E で閉じる約束（一覧は `web/CLAUDE.md`）          |
 | `api/CLAUDE.md`                    | OpenAPI が正本、生成器のバージョン                                       |
 | `.claude/rules/`                   | 複数のディレクトリやファイルの種類にまたがるテーマ（触ると読み込まれる） |
 | `.claude/skills/`                  | 手順のスキル。使いどころは各 `SKILL.md` の description                   |
 
-`CONTRIBUTING.md` だけは**ディレクトリに紐づかないので自動では読み込まれない**。
-**ブランチを切る前に読む。**
+`CONTRIBUTING.md` だけは**自動では読み込まれない。ブランチを切る前に読む。**
 
-**分割の判断基準は「どこを触るときに要るか」。** 片側だけを触るときにも要る
-規約（フロントとバックで一致させる定義など）は、遅延して読まれる場所に
-置かない。下の階層の `CLAUDE.md` を読み込むときは上の階層のものも一緒に
-読み込まれるので、**複数のディレクトリにまたがる約束は、それらに共通する上の
-階層に置く**（ADR 0111）。
+**分け方は「どこを触るときに要るか」。** 片側だけを触るときにも要る規約
+（フロントとバックで一致させる定義など）は遅延して読まれる場所に置かない。
+複数のディレクトリにまたがる約束は、共通する上の階層か、`paths` で対象を
+名指しした rules に置く（ADR 0111）。**自動で読まれる字数には場面ごとの上限が
+あり、`make lint` が数える**（`scripts/rules-budget.ts`、ADR 0140）。
 
 ## 開発コマンド
 
 [Nix](https://nixos.org/) 以外はインストール不要。**すべて `nix develop` の中で
-実行する。** README にグローバルインストールの手順を書かないこと。
+実行する。** README にグローバルインストールの手順を書かないこと。例外は GitHub を
+扱うスキルが使う `gh` で、ホストに入れる（ADR 0002 の追記）。
 
-例外は GitHub を扱うスキル（`/pr-review`・`/triage` など）が使う `gh` で、
-devShell に入れない。ホストに入れて `gh auth login` しておく（ADR 0002 の追記）。
+`make` は devShell の外や、`flake.nix` / `flake.lock` の違う作業ツリーの devShell
+から呼ばれると、`nix develop --command` で自分をやり直す。**`go test` や
+`bunx vitest` を直に叩く経路は包まれない。** その作業ツリーの devShell の中で
+実行する。
 
-`make` は devShell の外から呼ばれると `nix develop --command` で自分をやり直す
-ので、入り忘れても道具の無いまま走ることはない。別の作業ツリー（worktree）の
-devShell の中から呼ばれ、`flake.nix` か `flake.lock` が違うときもやり直す。
-**ただし `go test` や `bunx vitest` を直に叩く経路は包まれない。** そちらは
-従来どおり、その作業ツリーの devShell の中で実行する。
-
-**ターゲットの一覧と中身の正本は [`Makefile`](Makefile)**（`##` コメント。
-`make help` で一覧が出る）。ここには書き写さない。
-
-コミット前に通す検査と、`make test-e2e` を回す条件は `CONTRIBUTING.md` の
-「コミット前に通すもの」。
-
-Go の単体テストはパッケージとテスト名で絞る。フロントエンドと E2E の絞り方は
-`web/CLAUDE.md`。
+**ターゲットの一覧と中身の正本は [`Makefile`](Makefile)**（`make help`）。
+コミット前に通す検査と `make test-e2e` を回す条件は `CONTRIBUTING.md`。Go の
+単体テストはパッケージとテスト名で絞る（フロントと E2E は `web/CLAUDE.md`）。
 
 ```sh
 go test ./internal/domain/ -run TestComputeContentHash_NormalizesUnicode -v
-go test ./internal/adapter/sqlite/ -run TestSaveRun -v
 ```
 
-`.envrc` があるので、direnv を使っているなら `direnv allow` 一度で `cd` 時に
-devShell が有効になる（`nix develop` を毎回打たなくてよい）。direnv は任意で、
-サポートする導線はあくまで `nix develop`。
+`.envrc` があるので、direnv を使うなら `direnv allow` で `cd` 時に devShell が
+有効になる。サポートする導線はあくまで `nix develop`。
 
 ## アーキテクチャ
 
@@ -104,19 +92,14 @@ devShell が有効になる（`nix develop` を毎回打たなくてよい）。
 ### `internal/` の外に置いたもの
 
 `port/`（インターフェースと境界の DTO）と `etoki.go`（サーバーの組み立て口）は
-`internal/` の外にある。外のリポジトリが差し込めるように置いたが、**その約束は
-外した**（ADR 0001 の追記）。外から import できるだけで、互換は約束しない。
-ほかに `cmd/`（実行ファイル）と `migrations/`（SQL を埋め込むだけのパッケージ）
-がある。
+`internal/` の外にある。外から import できるだけで、**互換は約束しない**（ADR 0001
+の追記）。ほかに `cmd/`（実行ファイル）と `migrations/`（SQL を埋め込むだけ）。
+**置き場所は動かさない。** 移す日が来たら `port/` と `etoki.go` を一度に移す。
 
-**置き場所は動かさない。** いずれ `internal/` に移す日が来ても、`port/` と
-`etoki.go` は一度に移す（理由は ADR 0001 の追記）。
-
-約束のために作った形は、はがさずに残す。`port/` に足すものも同じ形にする:
+`port/` に足すものも、約束のために作った形に揃える:
 
 - `port/` は `internal/` に依存しない。境界 DTO を自前で持ち、ドメインモデル
-  との詰め替えはユースケース層が行う（例: `SyncRun.ContentHash` は
-  `domain.ContentHash` ではなく `string`）。
+  との詰め替えはユースケース層が行う（例: `SyncRun.ContentHash` は `string`）。
 - `etoki.New(Options)` は**リポジトリを引数で受け取る**。SQLite の配線を知って
   いるのは `cmd/etoki` だけ。
 
@@ -130,111 +113,82 @@ devShell が有効になる（`nix develop` を毎回打たなくてよい）。
 ### フロントとバックで一致させる必要がある定義
 
 **注釈の判定規則とメタデータの形が 2 箇所にある。片方だけ変えると壊れる。**
-
-| 実装       | 場所                                                                     |
-| ---------- | ------------------------------------------------------------------------ |
-| Go         | `internal/domain/scene.go` の `Element.isAnnotation` と `AnnotationMeta` |
-| TypeScript | `web/src/excalidraw/annotation.ts` の `isAnnotation` と `AnnotationMeta` |
+Go は `internal/domain/scene.go` の `Element.isAnnotation` と `AnnotationMeta`、
+TypeScript は `web/src/excalidraw/annotation.ts` の `isAnnotation` と
+`AnnotationMeta`。
 
 規則は「`type === "frame"` かつ `customData.etoki` を**メタデータとして読める形で**
 持つ」。読める形とは、オブジェクトで、`AnnotationMeta` のキーがどれも、無いか
-`null` か文字列であること。etoki が使わないキーは見ない。frame 単体を条件に
-すると、ブレスト中にユーザーが使った frame まで注釈と誤認する。**キーの有無だけを
-条件にしてもいけない。** `customData` は Excalidraw が要素ごとに持つ共有領域で
-他のツールも書けるので、`etoki` キーに `null` やオブジェクト以外、キーの型が違う
-オブジェクト（`{"granularity":5}`）が載りうる。どれも「メタデータが無い」と同じ
-扱いにする。
+`null` か文字列であること。etoki が使わないキーは見ない。**frame 単体も、キーの
+有無だけも条件にしない。** ブレスト中に使った frame や、他のツールが
+`customData` に載せた形の違う値（`null`、`{"granularity":5}` など）を注釈と誤認
+する。どれも「メタデータが無い」と同じ扱いにする。
 
-**判定対象は `testdata/annotation-rule.json` に置き、両方から読ませている。**
-`internal/domain/annotation_rule_test.go` と
-`web/src/excalidraw/annotationRule.test.ts` が同じファイルを読むので、片方の
-実装だけ規則を変えると落ちる。まとめられない代わりに、ずれたことに気づける
-形にしてある。**判定を変えるなら、まずこのファイルに case を足す。**
+**判定対象は `testdata/annotation-rule.json` に置き、両方から読ませている**
+（`internal/domain/annotation_rule_test.go` と
+`web/src/excalidraw/annotationRule.test.ts`）。**判定を変えるなら、まずこの
+ファイルに case を足す。**
 
 **貼った画像を「参照している」かの規則も 2 箇所にある**（ADR 0074）。Go は
 `internal/domain/scene.go` の `Scene.FileIDs`、TypeScript は
 `web/src/excalidraw/files.ts` の `referencedFileIds`。規則は「削除されていない
-要素の `fileId` が空でなければ参照している。要素の種類は見ない」（Excalidraw の
-直列化が保存する画像を選ぶ規則と同じ）。フロントはこれで送る画像を、サーバーは
-消す画像を決めるので、**ずれると送らなかった画像が欠けるか、送った画像が
-400 で弾かれる。** 判定対象は `testdata/file-reference-rule.json` に置き、
-`internal/domain/file_rule_test.go` と `web/src/excalidraw/fileReferenceRule.test.ts`
-が読む。
+要素の `fileId` が空でなければ参照している。要素の種類は見ない」。**ずれると
+送らなかった画像が欠けるか、送った画像が 400 で弾かれる。** 判定対象は
+`testdata/file-reference-rule.json`（`internal/domain/file_rule_test.go` と
+`web/src/excalidraw/fileReferenceRule.test.ts` が読む）。
 
-注釈の frame 自体は **Excalidraw のフレームツールで作らせる**。etoki は
-`customData` を付けるだけ。frame を自前で生成すると、境界にまたがる要素の
-帰属判定を自分で持つことになり、frame を選んだ理由が消える。
+注釈の frame は **Excalidraw のフレームツールで人に作らせる**。etoki は
+`customData` を付けるだけ。**frame を自前生成しない線に例外は無い**（ADR 0047）。
+ひな形（`web/src/excalidraw/template.ts`）も絵だけを置く。自前で作ると、境界に
+またがる要素の帰属を etoki が推測することになる。
 
-**frame を自前生成しない線に例外は無い**（ADR 0047）。ブレストの出発点になる
-ひな形（`web/src/excalidraw/template.ts`）も**絵だけを置き、frame は作らない**。
-frame と中身を同時に作るなら帰属を推測する場面は無い、という理屈は立つが、
-**条件つきになった時点で線は線でなくなる。** 囲むのは人のまま。
-
-**メタデータには粒度のほかに図の種別（`kind`）も載る**（ADR 0047）。載る先は
-人が引いた frame なので、選ぶ場所は注釈の詳細の「種別」（粒度の隣）。
-`content_hash` の入力にも解釈のプロンプトにも入る。**種別から図の読み方を導く
-実装を書かないこと。** 「シーケンス図だからこの矢印は呼び出しだ」と読み始めた
-時点で、座標から構造を推測しているのと変わらない（中核思想 2）。**プロンプトに
-書いても同じ。**
-
-**ひな形の選択と種別の選択を自動で結ばないこと**（中核思想 3）。「シーケンス図の
-ひな形で作ったのだから、囲んだらシーケンス図だろう」は etoki が勝手に決める
-ことで、ひな形をなぞらずに別の図を描く自由をその場で奪う。
+**メタデータには粒度のほかに図の種別（`kind`）も載る**（ADR 0047）。選ぶのは
+注釈の詳細で、`content_hash` の入力にも解釈のプロンプトにも入る。**種別から図の
+読み方を導く実装を書かない。プロンプトに書いても同じ**（中核思想 2）。**ひな形の
+選択と種別の選択を自動で結ばない**（中核思想 3）。
 
 ## 認証について
 
 **認証はループバックでだけ任意。** 設定しなければ手元で開発するための構成
-（ADR 0004・0108）で、既定で `127.0.0.1` にのみバインドする。この前提が崩れると
-何が壊れるかは ADR 0004 に列挙してある。**認証なしで、または https の公開 URL
-（`ETOKI_PUBLIC_URL`）なしでループバックの外にバインドしたら、`etoki.New` が起動を
-止める**（ADR 0105 / 0110）。警告に戻さないこと。
+（ADR 0004・0108）で、既定で `127.0.0.1` にのみバインドする。**認証なしで、または
+https の公開 URL（`ETOKI_PUBLIC_URL`）なしでループバックの外にバインドしたら、
+`etoki.New` が起動を止める**（ADR 0105 / 0110）。警告に戻さないこと。
 
-**ログインできるのは 1 人だけ**（ADR 0105）。通す相手は認証基盤の ID
-（`Identity.Subject`）で、`AuthService` がログインの完了とセッションの解決の
-2 箇所で照らす。照らす場所を認証基盤のアダプタに移さないこと（セッションが
-照らされなくなる）。
+**ログインできるのは 1 人だけ**（ADR 0105）。通す相手は `Identity.Subject` で、
+`AuthService` がログインの完了とセッションの解決の 2 箇所で照らす。照らす場所を
+認証基盤のアダプタに移さないこと（セッションが照らされなくなる）。
 
 GitHub App を設定するとログインを要求する（ADR 0015）。**ログインは誰であるかを
 決めるだけで、GitHub は認証の有無によらず PAT 1 本で叩く**（ADR 0106）。ログインで
 受け取った GitHub のトークンは、誰であるかを確かめたら捨てる。**保存も更新も
-しない。** 利用者ごとのトークンに戻すなら ADR 0106 の判断ごと見直す。
+しない**（利用者ごとのトークンに戻すなら ADR 0106 から見直す）。
 
 | 差し替える対象         | 継ぎ目                   |
 | ---------------------- | ------------------------ |
 | 誰であるかを決める基盤 | `port.IdentityProvider`  |
 | セッションの置き場所   | `port.SessionRepository` |
 
-- **ボードも LLM の上限もジョブも、利用者で分けない**（ADR 0124）。ログインを
-  通った 1 人が全部を見る。利用者をユースケース層へ運ぶ口は持たない。誰として
-  通ったかは、ルーターの中でリクエストのログに載せるだけ。
-
-配線（`cmd/etoki`）の約束:
-
-- **GitHub クライアントは `ETOKI_GITHUB_TOKEN` だけで組み立てる。** 認証の設定を
-  見て分岐しない。作成先の候補は PAT の持ち主が見えるリポジトリ（GraphQL）の
-  1 本で、App のインストール経由の経路は持たない（ADR 0106）。
+- **ボードも LLM の上限もジョブも、利用者で分けない**（ADR 0124）。利用者を
+  ユースケース層へ運ぶ口は持たない。誰として通ったかはリクエストのログに載せるだけ。
+- **GitHub クライアントは `ETOKI_GITHUB_TOKEN` だけで組み立てる**（`cmd/etoki`）。
+  認証の設定を見て分岐しない。App のインストール経由の経路は持たない（ADR 0106）。
 
 ボードの権限は `internal/CLAUDE.md`。Gin ハンドラの約束と Origin 検証は
 `internal/httpapi/CLAUDE.md`。
 
 ## 貢献の手順
 
-**ブランチ・コミット・PR 本文・レビュー対応・マージの正本は
-`CONTRIBUTING.md`。**
-**作業を始める前に読む。** ここには最低限だけ置く。
+**ブランチ・コミット・PR 本文・レビュー対応・マージの正本は `CONTRIBUTING.md`。**
 
 - **仕様の正本はマージまで issue、マージ後はコード。** 閉じた issue を仕様の
-  根拠にしない。文章の仕様書は作らない。
-- **必ず `main` を起点に `<prefix>/<短い説明>` でブランチを切る。`main` に直接
-  コミットしない。** `main` への反映は Pull Request 経由。
+  根拠にしない。
+- **`main` を起点に `<prefix>/<短い説明>` でブランチを切る。`main` に直接
+  コミットしない。**
 - コミットは Conventional Commits 形式（`feat(scope): 要約`）。要約は英語、本文は
   日本語で「なぜそうしたか」。常に緑のコミットにする。
 - **PR 本文は `.github/pull_request_template.md` の見出しに沿って埋める。**
-  該当しない節は消す。各節に何を書くかは `CONTRIBUTING.md`。
-- **マージの条件は変更の重さで分ける。** 軽い（文書・規約・テストだけ・
-  Dependabot の依存の更新だけ）は CI が緑、ふつうは full review の指摘が決着して CI が緑なら、
-  Claude がマージする。重い（GitHub への書き込み・マイグレーション・認証）は
-  仕上げてユーザーに渡す。条件は `CONTRIBUTING.md`。
+- **マージの条件は変更の重さで分ける。** 重い（GitHub への書き込み・
+  マイグレーション・認証）は仕上げてユーザーに渡す。
 
 ## 実装の進め方
 
@@ -242,23 +196,13 @@ GitHub App を設定するとログインを要求する（ADR 0015）。**ロ�
   から実装する。
 - 外部サービスに触れる部分はインターフェースを先に切り、テストではフェイク実装
   を使う。
-- Go は慣用的な書き方を優先する。一般的でない書き方をした箇所にはコメントで
-  理由を添える。
-- **設計判断を下したら `docs/adr/` に記録する。** 実装を読んでも分からない
-  「なぜそうしたか」だけを書く。索引は `docs/adr/README.md`。
+- Go は慣用的な書き方を優先する。一般的でない書き方には理由をコメントで添える。
+- **設計判断を下したら `docs/adr/` に記録する**（索引は `docs/adr/README.md`）。
 - 判断できないときは実装を止めて質問する。
-
-### 実装後のセルフレビュー
-
-実装が一段落したら、**コミット前に `/rv` を実行する。** 実行する条件は
-`CONTRIBUTING.md`、手順・観点・打ち切り条件は `.claude/skills/rv/SKILL.md`。
-
-### PR 作成後のレビュー対応
-
-**CodeRabbit のレビューは自動では付かない。** `@coderabbitai full review` で依頼
-して初めて付き、枠は 1 時間に 1 本。**PR を作ったセッションは自分で見回らず、
-見回りのセッションに渡す**（`/pr-watch` の「受け取り口」）。枠を取り合うと依頼が
-走らずに終わる。
+- **コミット前に `/rv` を実行する**（`.claude/skills/rv/SKILL.md`）。
+- **CodeRabbit のレビューは `@coderabbitai full review` で依頼して初めて付き、
+  枠は 1 時間に 1 本。** PR を作ったセッションは自分で見回らず、見回りのセッションに
+  渡す（`/pr-watch` の「受け取り口」）。
 
 ## スコープ外（このリポジトリに入れない）
 
@@ -266,14 +210,12 @@ GitHub App を設定するとログインを要求する（ADR 0015）。**ロ�
 - 特定クラウド基盤前提の実装（Bedrock / Vertex AI アダプタ等）
 - デプロイ先の構成、CI/CD のデプロイ部分（lint / test を回す CI と、イメージを作って
   GHCR に送る CI は可。ADR 0109）
-- 複数人で使うための仕組み。etoki は 1 人で使う前提で組む（ADR 0108）。いまある
-  仕組み（所有者、利用者ごとの上限など）は #491 の sub-issue で畳む
+- 複数人で使うための仕組み（ADR 0108）
 - Postgres 実装（インターフェースのみ用意）
 - GitHub → ボードへの逆方向同期
 - ボードのスナップショット / バージョニング
 - 差分の自動検知による自動再同期
 - draft issue へのラベル付与（GitHub の仕様上できない。識別が必要なら
   Projects v2 のカスタムフィールドを使う）
-- ボードの共有（招待・ロール）。ログインできるのは 1 人だけで、招待できる相手が
-  いない（ADR 0107）
+- ボードの共有（招待・ロール）。招待できる相手がいない（ADR 0107）
 - GitHub 側の権限を etoki に複製すること。必ず古くなる（ADR 0017）
