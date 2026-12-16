@@ -9,7 +9,7 @@
 // 上限に収まる、を約束にするため。
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { countChars } from "./token-report";
@@ -124,18 +124,33 @@ export function worstLoad(
 
 const fmt = (n: number): string => n.toLocaleString("en-US");
 
+/**
+ * `git ls-files -z` の出力を、いまディスクにあるファイルの一覧にする。
+ *
+ * - **NUL で割る。** 改行区切りだと、git は ASCII の外の文字を含むパスを引用符で
+ *   囲んでエスケープして返す（`core.quotePath`）。`.claude/rules/追加.md` が
+ *   `".claude/rules/..."` になり、rules の接頭辞に当たらず数えられない。
+ * - **消したファイルを落とす。** `--cached` はまだステージしていない削除の
+ *   パスも返すので、読みに行くと ENOENT で検査が止まる。読めないほかの理由
+ *   （権限など）は読む側で落ちるまま残す。
+ */
+export function listedFiles(out: string, exists: (p: string) => boolean): string[] {
+  return out.split("\0").filter((f) => f !== "" && exists(f));
+}
+
 function main(): void {
   // 数えるのは git が見るファイルだけ（まだコミットしていないものも含める）。
   // node_modules や生成物を場面に含めない。
-  const files = execFileSync(
-    "git",
-    ["ls-files", "--cached", "--others", "--exclude-standard"],
-    {
-      encoding: "utf8",
-    },
-  )
-    .split("\n")
-    .filter(Boolean);
+  const files = listedFiles(
+    execFileSync(
+      "git",
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+      {
+        encoding: "utf8",
+      },
+    ),
+    existsSync,
+  );
   const read = (p: string): string => readFileSync(p, "utf8");
 
   const claudeMds = new Map(

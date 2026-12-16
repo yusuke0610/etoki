@@ -10,6 +10,8 @@ paths:
   - "internal/**"
   - "web/src/**/*.ts"
   - "web/src/**/*.tsx"
+  # CSS の直しも、戻して落ちるかを確かめる対象。
+  - "web/src/**/*.css"
   # Go の実装は internal/ の外にもある（port/ と etoki.go、配線の cmd/）。
   - "port/**"
   - "etoki.go"

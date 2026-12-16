@@ -29,9 +29,10 @@ paths:
   E2E を契約の生成型で検査する、ADR 0012）と `allowImportingTsExtensions`
   （`web/build/` を拡張子つきで import する）。
 - **`web/build/thirdPartyNotices.ts`** — 同梱したもののライセンスの表示を
-  書き出す（ADR 0070）。**表示が欠けるとビルドが落ちる**ので、落ちたらメッセージが
-  指すファイルを直す。**ソースに第三者のものを写したら、そのファイルの先頭に
-  表示をブロックコメントで置き、`/*!` で始めるか `@license` を含める**（説明の
+  書き出す（ADR 0070）。**印の無い表示があるとビルドが落ちる**ので、落ちたら
+  メッセージが指すファイルを直す。**表示がまったく無いファイルには気づけない。**
+  **ソースに第三者のものを写したら、そのファイルの先頭に表示をブロック
+  コメントで置き、`/*!` で始めるか `@license` を含める**（説明の
   コメントとは分ける）。
 - **`web/src/excalidraw/assumptions.test.ts`** — `customData` が serialize と
   restore を越えて残るという、注釈設計の前提そのもの。落ちたら設計を見直す合図。
@@ -46,6 +47,8 @@ props で消せない UI に外から手を入れている箇所と、ライブ�
 **上げると黙って戻りうる**ので、落ちたらここを疑う。
 
 - フォントの家族が変わったら `web/build/fontNotices.ts` を直す。
+- 置き方の境目は Excalidraw の写し。`web/e2e/layout.spec.ts` の「置き方と
+  Excalidraw の判定が揃っている」で確かめる（`.claude/rules/styling-layout.md`）。
 - 自前の mermaid の入口を閉じている（ADR 0067）。落ちるのは
   `web/e2e/excalidrawMermaid.spec.ts` と `src/excalidraw/excalidrawMermaid.test.ts`。
 - メニューの入口（≡）の名前は `useMenuTriggerName` が付けている（#299）。

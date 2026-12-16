@@ -4,6 +4,10 @@ paths:
   # スキーマ）、境界の DTO。
   - "internal/usecase/**"
   - "internal/adapter/sqlite/**"
+  # 確定と未確定を分けて返す契約（`unconfirmedItems`）の境界。
+  - "internal/httpapi/annotation.go"
+  - "internal/httpapi/board.go"
+  - "internal/httpapi/resolution.go"
   # 始めた 1 件を取り消しで切らない、は書く側のアダプタでも要る。
   - "internal/adapter/github/**"
   - "migrations/**"
@@ -19,8 +23,9 @@ paths:
   `id` で決める**（同一時刻がありうる）。
 - **run の結末（`outcome`）は保存時に必ず決める（ADR 0043）。** `SaveRun` は
   ゼロ値を弾く。**読むときの NULL（記録していなかった頃の run）を成功に倒さない。**
-  理由（`error`）が入るのは `incomplete` のときだけで、`sync_runs` の CHECK も
-  4 象限すべて弾く。**3 状態は変わらない**（途中失敗でも `created`、ADR 0009）。
+  理由（`error`）が入るのは `incomplete` のときだけで、その食い違いは
+  `sync_runs` の CHECK も 4 象限すべて弾く。**3 状態は変わらない**（途中失敗
+  でも `created`、ADR 0009）。
   一覧には `lastRunOutcome` を別に出す。
 - **run の記録にリクエストの `ctx` をそのまま渡さない**（ADR 0051）。記録は
   `WithoutCancel` と上限つきで行い、GitHub への書き込みは次の 1 件の手前で `ctx` を
@@ -44,8 +49,9 @@ paths:
     返し、契約では `unconfirmedItems` として分ける（ADR 0046）。あとで同じ item に
     確定の記録が付いたものは返さない。**自動で GitHub に照合しにいかない。**
   - **開発者が GitHub を見た結果は行に書き足す**（`resolution` / `resolved_at`、
-    ADR 0126）。**行は消さない。** 書ける行と一覧に出す行は同じ条件
-    （`openUnconfirmed`）。在った作成の item は作成先で引いて確かめてから書く
+    ADR 0126）。在ったなら確定にし（作成なら item ID も埋める）、無かったなら
+    `confirmed = 0` のまま一覧から外す。**行は消さない。** 書ける行と一覧に
+    出す行は同じ条件（`openUnconfirmed`）。在った作成の item は作成先で引いて確かめてから書く
     （`ResolveUnconfirmed`）。
   - **3 状態は変わらない。** 確定が 1 件も無くても `created`。`uncreated` に戻すと
     もう一度作る操作が消せない重複を生む（ADR 0009 / 0056）。

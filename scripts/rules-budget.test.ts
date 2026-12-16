@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   ancestorClaudeMds,
+  listedFiles,
   loadFor,
   matches,
   parsePaths,
@@ -110,5 +111,18 @@ describe("worstLoad", () => {
   test("接頭辞の外のファイルは見ない", () => {
     const w = worstLoad(scene, ["internal/x.go"], claudeMds, rules);
     expect(w.total).toBe(0);
+  });
+});
+
+describe("listedFiles", () => {
+  test("NUL で割り、ASCII の外の文字を含むパスもそのまま返す", () => {
+    // 改行で割る実装に戻すと、1 つの文字列のまま返って落ちる。
+    const out = ".claude/rules/追加.md\0CLAUDE.md\0";
+    expect(listedFiles(out, () => true)).toEqual([".claude/rules/追加.md", "CLAUDE.md"]);
+  });
+
+  test("ディスクに無いパス（ステージしていない削除）は落とす", () => {
+    const out = "CLAUDE.md\0web/CLAUDE.md\0";
+    expect(listedFiles(out, (p) => p !== "web/CLAUDE.md")).toEqual(["CLAUDE.md"]);
   });
 });

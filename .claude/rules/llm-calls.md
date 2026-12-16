@@ -17,7 +17,8 @@ paths:
   **どれも再送しない。**
   - **時間切れ（`ErrLLMTimedOut`）は port を通らない**（ADR 0127）。上限を掛けた
     ユースケース層が `ctx` の原因で見分ける。**繋がったあとで切れた接続は
-    `port.ErrLLMOverloaded` を名乗る。** port に sentinel を足さない。
+    `port.ErrLLMOverloaded` を名乗る。** port に sentinel を足さない。繋がらない
+    失敗とこちらが切った失敗は名乗らない。
 - **対応づけをルールベースで推測しない**（ADR 0026）。タイトル一致で寄せない。
   前回ぶんを LLM に見せて解釈させ、決めるのは開発者。**LLM に見せるのは `p1` の
   ような短い ref で、node ID は復唱させない。** 解決は `domain.ParseInterpretation`
