@@ -9,7 +9,7 @@
 // 上限に収まる、を約束にするため。
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { countChars } from "./token-report";
@@ -138,6 +138,21 @@ export function listedFiles(out: string, exists: (p: string) => boolean): string
   return out.split("\0").filter((f) => f !== "" && exists(f));
 }
 
+/**
+ * ファイルがあるか。**無い（ENOENT）ときだけ false を返し、ほかの失敗は投げる。**
+ * `existsSync` は親ディレクトリを辿れない権限エラーでも false を返すので、
+ * 読めない規約を黙って数えずに通してしまう。
+ */
+export function onDisk(p: string, stat: (p: string) => unknown = statSync): boolean {
+  try {
+    stat(p);
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw e;
+  }
+}
+
 function main(): void {
   // 数えるのは git が見るファイルだけ（まだコミットしていないものも含める）。
   // node_modules や生成物を場面に含めない。
@@ -149,7 +164,7 @@ function main(): void {
         encoding: "utf8",
       },
     ),
-    existsSync,
+    (p) => onDisk(p),
   );
   const read = (p: string): string => readFileSync(p, "utf8");
 

@@ -5,6 +5,7 @@ import {
   listedFiles,
   loadFor,
   matches,
+  onDisk,
   parsePaths,
   type Rule,
   worstLoad,
@@ -124,5 +125,21 @@ describe("listedFiles", () => {
   test("ディスクに無いパス（ステージしていない削除）は落とす", () => {
     const out = "CLAUDE.md\0web/CLAUDE.md\0";
     expect(listedFiles(out, (p) => p !== "web/CLAUDE.md")).toEqual(["CLAUDE.md"]);
+  });
+});
+
+describe("onDisk", () => {
+  const failWith = (code: string) => () => {
+    throw Object.assign(new Error(code), { code });
+  };
+
+  test("無い（ENOENT）ときだけ false を返す", () => {
+    expect(onDisk("x", () => ({}))).toBe(true);
+    expect(onDisk("x", failWith("ENOENT"))).toBe(false);
+  });
+
+  test("権限エラーなど、ほかの失敗は投げる", () => {
+    // existsSync に戻すと false になり、読めない規約を数えずに通す。
+    expect(() => onDisk("x", failWith("EACCES"))).toThrow("EACCES");
   });
 });
