@@ -129,10 +129,14 @@ full review が終わってから書き直す。
      （`review が読んだのは …`）。
    - **返信があるときは返信だけを見る。** `triggered` のまま review が付いても、
      返信が変わるのを待つ。
-   - 返信も、印を持つ review も無ければ `返信待ち` のまま。指摘 0 件の full review
-     が review を付けずに終わったときもこの形になり、`status.sh` は見分けられない。
-     要約の `coveredCommitId` が動いたことでは読まない（下の「要約の `updated_at`
-     だけでは判定しない」と同じで、増分のレビューでも動く）。
+   - 返信も、印を持つ review も無いときは、**依頼のあとに書き換わった要約が
+     「No actionable comments were generated in the recent review.」の節
+     （`recent_review_status`）を持てば、指摘 0 件で走り終えたと読む**（#587 /
+     #588 は返信も review も付かず、要約だけがこの節に書き換わった）。走り終えた
+     時刻は要約が書き換わった時刻で、読んだ commit は 3 で見る。指摘を出した
+     レビューの要約はこの節を持たない。どちらも無ければ `返信待ち` のまま。
+     要約の `coveredCommitId` が動いたことだけでは読まない（下の「要約の
+     `updated_at` だけでは判定しない」と同じで、増分のレビューでも動く）。
 
 3. **走り終えたら、要約が読んだ commit を見る**（`読んだのは …`）。
    要約の「between A and B」の B が、full review が読んだ head。**B がいまの

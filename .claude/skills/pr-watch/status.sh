@@ -80,7 +80,8 @@ unresolved_threads() {
 #        何分後に空くかを添える）
 #   SUM  要約のコメント。最後に読んだ commit を添える。「between A and B」の B、
 #        それが無ければ `"coveredCommitId":"<sha>","kind":"reviewed"` の sha。
-#        どちらも無ければ「?」（読んだ head と言わない）
+#        どちらも無ければ「?」（読んだ head と言わない）。最後に、直近のレビューが
+#        指摘 0 件で終わった印を持つかを 1 / 0 で添える（下の no_actionable）
 #   SET  人が書いた、指摘を決着させたまとめ（印
 #        `<!-- etoki:findings-settled head=<40 桁の sha> -->` を持つもの）。書き手と、
 #        印に書かれた head を添える（無ければ「-」）。数えるのは PR の作者が書いた
@@ -93,9 +94,15 @@ unresolved_threads() {
 # updated_at の秒（epoch）を添える（要約と返信の書き換わりの前後を、date の
 # 実装の違いに頼らずに比べるため）。
 # --jq はページごとに掛かるので、ここでは行に落とすだけにし、判定は awk で行う。
-# $who / $b は jq の変数で、シェルに展開させてはいけない。
+#
+# no_actionable: 直近のレビューが指摘 0 件で終わったと要約が言う印。指摘 0 件の
+# full review は、依頼への返信も review も付けずに、要約だけを書き換えて終わる
+# ことがある（#587 / #588。要約にはこの節と読んだ commit だけが残る）。指摘を
+# 出したレビューの要約はこの節を持たない。節の中身ごと一致で見る。
+# $who / $b / $no_actionable は jq の変数で、シェルに展開させてはいけない。
 # shellcheck disable=SC2016
-classify='.[]
+classify='"<!-- recent_review_status_start -->\\s*No actionable comments were generated in the recent review\\.\\s*<!-- recent_review_status_end -->" as $no_actionable
+	| .[]
 	| (.user.login // "") as $who
 	| (.body // "") as $b
 	| (.updated_at | fromdateiso8601) as $ep
@@ -111,7 +118,7 @@ classify='.[]
 	    then "SUM\t\(.created_at)\t\(.updated_at)\t\(
 	      ($b | capture("between [0-9a-f]{40} and (?<h>[0-9a-f]{40})") | .h)
 	      // ($b | capture("\"coveredCommitId\":\"(?<h>[0-9a-f]{40})\",\"kind\":\"reviewed\"") | .h)
-	      // "?")\t\($ep)"
+	      // "?")\t\($ep)\t\(if ($b | test($no_actionable)) then 1 else 0 end)"
 	  elif ($b | test("Full review finished")) then "FIN\t\(.created_at)\t\(.updated_at)\t-\t\($ep)"
 	  elif ($b | test("rate limited|Action not completed"; "i"))
 	    then "LIM\t\(.created_at)\t\(.updated_at)\t\(($b | capture("available in (?<w>[0-9]+ [a-z]+)") | .w) // "?")\t\($ep)"
@@ -310,10 +317,10 @@ for pr in "${prs[@]}"; do
 
 	# 依頼のうち最後のもの、その後に来た最初の返信、要約、PR の作者が書いた最後の
 	# まとめを拾う。ISO 8601 の UTC 時刻なので、文字列の比較で前後が決まる。
-	read -r req_at reply reply_at reply_extra sum_at sum_sha reply_ep sum_ep rev_at set_at set_head < <(awk -F'\t' -v author="$pr_author" '
+	read -r req_at reply reply_at reply_extra sum_at sum_sha reply_ep sum_ep rev_at set_at set_head sum_noac < <(awk -F'\t' -v author="$pr_author" '
 		$1 == "REQ" { req = $2 }
 		$1 == "REV" { rev = $2 }
-		$1 == "SUM" { sum_at = $3; sum_sha = $4; sum_ep = $5 }
+		$1 == "SUM" { sum_at = $3; sum_sha = $4; sum_ep = $5; sum_noac = $6 }
 		$1 == "SET" && $4 == author { set = $2; set_head = $6 }
 		{ kind[NR] = $1; c[NR] = $2; u[NR] = $3; x[NR] = $4; e[NR] = $5 }
 		END {
@@ -322,12 +329,15 @@ for pr in "${prs[@]}"; do
 				if ((kind[i] == "FIN" || kind[i] == "RUN" || kind[i] == "LIM") && c[i] >= req) {
 					r = kind[i]; ra = u[i]; rx = x[i]; re = e[i]; gsub(/ /, "_", rx); break
 				}
-			print (req == "" ? "-" : req), r, ra, rx, (sum_at == "" ? "-" : sum_at), (sum_sha == "" ? "-" : sum_sha), re, sum_ep + 0, (rev == "" ? "-" : rev), (set == "" ? "-" : set), (set_head == "" ? "-" : set_head)
+			print (req == "" ? "-" : req), r, ra, rx, (sum_at == "" ? "-" : sum_at), (sum_sha == "" ? "-" : sum_sha), re, sum_ep + 0, (rev == "" ? "-" : rev), (set == "" ? "-" : set), (set_head == "" ? "-" : set_head), (sum_noac == "" ? 0 : sum_noac)
 		}' <<<"$events")
 
 	# 依頼への返信が無ければ、full review の本文を持つ review で、走り終えたかを見る
 	# （full_review_since）。返信があるときは返信だけを見る（今までどおり）。
 	# review で見たときは、その review が読んだ commit も控え、いまの head と比べる。
+	# review も無ければ、依頼のあとに書き換わった要約が「指摘 0 件で終わった」と
+	# 言うかで見る（no_actionable）。終わった時刻は要約を書き換えた時刻にする。
+	# 読んだ commit がいまの head かは、下で要約の commit と比べる。
 	rv_commit=""
 	if [ "$events_ok" = 1 ] && [ "$req_at" != "-" ] && [ "$reply" = "-" ]; then
 		if ! frv="$(full_review_since "$pr" "$req_at")"; then
@@ -336,6 +346,10 @@ for pr in "${prs[@]}"; do
 			reply="PART"
 		elif [ -n "$frv" ]; then
 			read -r reply reply_at rv_commit reply_ep <<<"$frv"
+		elif [ "$sum_noac" = 1 ] && [ "$sum_at" != "-" ] && [[ ! "$sum_at" < "$req_at" ]]; then
+			reply="FIN"
+			reply_at="$sum_at"
+			reply_ep="$sum_ep"
 		fi
 	fi
 
