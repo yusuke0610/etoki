@@ -279,6 +279,54 @@ func (s *CreationService) Create(
 	}
 	defer release()
 
+	// 確かめる → 書く → 記録する（#564）。**GitHub に書く前に、読めるものは全部
+	// 読み、確かめ終える。** draft issue は消せないので（ADR 0009）、書いたあとで
+	// 止まると作ったものが残る。確かめを足すなら prepareCreation の中に足す。
+	c, err := s.prepareCreation(ctx, boardID, annotationID, contentHash, baseRunID, in, overwrites)
+	if err != nil {
+		return nil, err
+	}
+
+	// 記録するのは保存済みシーンのハッシュ。状態判定の基準と同じものを残さないと、
+	// 次回の 3 状態判定が噛み合わない。
+	run := port.SyncRun{
+		BoardID:      boardID,
+		AnnotationID: annotationID,
+		ContentHash:  c.contentHash,
+		CreatedAt:    s.now(),
+	}
+
+	items, createErr := s.applyItems(ctx, c, run.CreatedAt)
+	return s.recordRun(ctx, run, items, createErr)
+}
+
+// checkedCreation は、書く前の確かめをすべて通った作成の入力（#564）。
+//
+// **作るのは prepareCreation だけ。** 書き込みの口（applyItems）はこれしか受け
+// 取らないので、確かめを通らずに GitHub へ書く経路は型の上で作れない。同じ
+// パッケージの中ではリテラルで組めてしまうので、組むのは prepareCreation に
+// 限る（テストも Create を通す）。
+type checkedCreation struct {
+	projectID string
+	// contentHash は照合を通った、保存済みシーンのいまのハッシュ。
+	contentHash string
+	in          domain.Interpretation
+	fields      projectFields
+	// parentTitles は parentItemId で指した GitHub の epic の、いまのタイトル
+	// （ADR 0134）。
+	parentTitles map[string]string
+}
+
+// prepareCreation は GitHub に書く前の確かめをすべて行い、書いてよい入力を返す。
+//
+// **順番に意味がある。** 入力だけで決まるもの（ハッシュ・最新の run・検査）を
+// 先に、GitHub を読むもの（フィールド・書き換えの確かめ・親のタイトル）を後に
+// 置く。親の照合は GitHub を読む前（ADR 0134）、書き換えの確かめは書き込みの
+// すぐ手前（ADR 0125）。どれかで止まったら何も書かない。
+func (s *CreationService) prepareCreation(
+	ctx context.Context, boardID, annotationID, contentHash string, baseRunID *int64,
+	in domain.Interpretation, overwrites Overwrites,
+) (*checkedCreation, error) {
 	// 作れるかどうかを最終的に決めるのは GitHub。ここで見るのはボードが在るか
 	// だけで、リポジトリの権限は複製しない（ADR 0017）。
 	acc, err := s.access(ctx, boardID)
@@ -385,16 +433,21 @@ func (s *CreationService) Create(
 		return nil, err
 	}
 
-	// 記録するのは保存済みシーンのハッシュ。状態判定の基準と同じものを残さないと、
-	// 次回の 3 状態判定が噛み合わない。
-	run := port.SyncRun{
-		BoardID:      boardID,
-		AnnotationID: annotationID,
-		ContentHash:  currentHash,
-		CreatedAt:    s.now(),
-	}
+	return &checkedCreation{
+		projectID:    projectID,
+		contentHash:  currentHash,
+		in:           in,
+		fields:       fields,
+		parentTitles: parentTitles,
+	}, nil
+}
 
-	items, createErr := s.applyItems(ctx, projectID, in, fields, parentTitles, run.CreatedAt)
+// recordRun は書き込みの結果を run として記録する。
+//
+// 途中で失敗しても、作れたところまでを記録してから createErr を返す（ADR 0009）。
+func (s *CreationService) recordRun(
+	ctx context.Context, run port.SyncRun, items []port.SyncItem, createErr error,
+) (*port.SyncRun, error) {
 	run.Items = items
 
 	// GitHub に何も変えていないなら記録するものが無い。手を付けた 1 件は、結果が
@@ -621,16 +674,18 @@ func draftVersion(d port.DraftIssue) string {
 // epic が確定していないと値を決められない。**epic のタイトルを書き換えたときも
 // この順序が効く。** 先に epic を書き換えてから子の Parent を張り直すので、
 // 同じ解釈に入っている子は新しいタイトルを指す。
+//
+// **受け取るのは確かめ終えた入力（checkedCreation）だけ**（#564）。
 func (s *CreationService) applyItems(
-	ctx context.Context, projectID string, in domain.Interpretation,
-	fields projectFields, existing map[string]string, now time.Time,
+	ctx context.Context, c *checkedCreation, now time.Time,
 ) ([]port.SyncItem, error) {
 	var created []port.SyncItem
+	projectID, in, fields := c.projectID, c.in, c.fields
 
 	// 親のタイトルを引くための表。このリクエストで作る（書き換える）epic は
 	// localID で、GitHub にある epic は item ID で引く（ADR 0134）。**表を分ける。**
 	// 1 つにまとめると、localID と item ID が同じ文字列のときに取り違える。
-	parents := parentTitles{byLocalID: make(map[string]string), byItemID: existing}
+	parents := parentTitles{byLocalID: make(map[string]string), byItemID: c.parentTitles}
 
 	for _, kind := range []domain.ItemKind{domain.KindEpic, domain.KindIssue} {
 		for _, item := range in.Items {
