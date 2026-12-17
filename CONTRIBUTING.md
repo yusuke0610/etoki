@@ -186,7 +186,7 @@ PR ごとの指摘の件数（[`docs/review-findings.md`](docs/review-findings.m
 
 | 重さ   | 当たるもの                                                                                                   | 条件                                | マージする人 |
 | ------ | ------------------------------------------------------------------------------------------------------------ | ----------------------------------- | ------------ |
-| 軽い   | 文書（`*.md`）、`.claude/` の規約とスキル、テストだけの変更、Dependabot の依存の更新（下）                   | CI が緑                             | Claude       |
+| 軽い   | 文書（`*.md`）、`.claude/` の規約とスキル、テストだけの変更、依存の更新だけの PR（Dependabot と web の、下） | CI が緑                             | Claude       |
 | ふつう | 軽いにも重いにも当たらないもの（アプリのコード、`.github/` のワークフローなど）                              | full review の指摘が決着し、CI が緑 | Claude       |
 | 重い   | GitHub に書き込む経路（作成・更新）、DB のマイグレーション、認証・セッション・トークン・OAuth・Origin の検証 | ふつうと同じ                        | ユーザー     |
 
@@ -216,6 +216,15 @@ PR を飛ばし、依頼しても「Review skipped」で終わる（#424）。�
 （`make codegen`）だけ。** 人がそれ以外の変更（アプリのコードの手直しなど）を
 足したら、重さはその変更で決める。ふつうか重いに当たれば、full review を
 通せないので Claude はマージせず、ユーザーに渡す。
+
+**人が出した web の依存の更新だけの PR も、Dependabot の PR と同じに扱う。**
+変えたのが `web/package.json` と `web/bun.lock`（と、その更新に要る生成物の作り
+直し）だけなら軽いで、確かめ方も `/land` の「Dependabot の PR」に揃える。
+`web/bun.lock` は CodeRabbit の対象から外してあり（`.coderabbit.yaml`）、lock だけの
+PR は full review を依頼しても「Review skipped」で終わる（#591）。ふつうのままだと、
+`bun audit fix` のような直しが通る道が無い。`flake.lock` や `go.mod` を上げる PR は
+full review が読める（`.coderabbit.yaml` が `**/*.lock` を戻している）ので、ふつうの
+まま。
 
 **なぜこの形か（2026-11-25）。** それまでは「最新の head に対する full review で
 指摘が 0 件」だけを条件にしていた。直して push するたびに full review をやり直し、
