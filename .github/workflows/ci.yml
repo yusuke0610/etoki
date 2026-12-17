@@ -13,8 +13,11 @@ on:
   schedule:
     - cron: "23 4 * * 1"
 
+# 定期実行は push と別の group にする。同じ main の ref なので、分けないと
+# 実行中に main へ push したとき週 1 の検査（vulncheck と web audit）が取り消され、
+# その週は脆弱性に気づく経路が抜ける（#592）。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'schedule' || 'run' }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

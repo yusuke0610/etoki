@@ -20,6 +20,11 @@ describe("parseAccepted", () => {
     ]);
   });
 
+  test("コメントと空行だけの一覧は、空として読む", () => {
+    expect(parseAccepted("")).toEqual([]);
+    expect(parseAccepted("# 見出し\n\n# 説明\n")).toEqual([]);
+  });
+
   test("CRLF の行も読む", () => {
     expect(parseAccepted(`${ok}\r\n`)).toHaveLength(1);
   });
@@ -80,8 +85,8 @@ describe("auditArgs", () => {
 });
 
 // 置いてある一覧そのものが読めること。形の崩れた行を足すと、週 1 の検査で初めて
-// 落ちるのではなく、make test で落ちる。
+// 落ちるのではなく、make test で落ちる。件数は見ない。最後の 1 件を消して空に
+// なった一覧も正しい（ADR 0142 の消す手順のあとに make test を落とさない）。
 test("リポジトリの受け入れの一覧が読める", () => {
-  const accepted = parseAccepted(readFileSync(ACCEPTED_PATH, "utf8"));
-  expect(accepted.length).toBeGreaterThan(0);
+  expect(() => parseAccepted(readFileSync(ACCEPTED_PATH, "utf8"))).not.toThrow();
 });
