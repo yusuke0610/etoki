@@ -140,6 +140,7 @@ Dependabot alerts が無効になっていたので成り立っていなかっ�
   入れない。** 脆弱性のデータベースを取りに行くので、差分と関係なく外で公開
   された日に落ちる。
 - **フロントの依存は Dependabot alerts に任せ、`bun audit` を CI に入れない。**
+  （ADR 0142 で改めた、下の追記）
   `@excalidraw/excalidraw` が固定している `nanoid` のように、こちらでは上げられ
   ない推移的依存があり、CI に入れると赤いまま固まって本当の知らせが埋もれる。
   範囲の中で上がるものは `bun audit fix` でロックファイルを更新する。
@@ -157,3 +158,11 @@ peerDependencies は `react: ^17.0.2 || ^18.2.0 || ^19.0.0` で、React 19 を�
 固定だった。** 固定と `.github/dependabot.yml` の `ignore`（React 系の major）を
 外し、React も major の更新 PR が出るようにした。Excalidraw を上げたときに組み合わせが
 崩れたら、それは更新 PR が落ちることで分かる。
+
+## 追記: `bun audit` を週 1 の定期実行に入れた（#573、ADR 0142）
+
+上の「フロントの依存は Dependabot alerts に任せる」は、**推移的依存については成り
+立っていなかった。** 依存グラフに載る npm のパッケージは直接依存だけで、推移的
+依存の advisory は alerts に出ない。週 1 の定期実行で `bun audit --production` を
+回し、受け入れたものを理由つきの一覧で外して、赤いまま固まらないようにした
+（[ADR 0142](0142-weekly-web-audit-with-accepted-list.md)）。

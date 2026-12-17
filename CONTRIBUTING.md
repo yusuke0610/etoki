@@ -256,13 +256,14 @@ linux/amd64 のイメージを作り、`make image-check` で確かめてから
 `check` と `e2e` と `e2e-stack` の 3 つで、並べて走る。E2E は lint / test の結果を
 使わないので、後ろで待たせない（#269）。
 
-| job         | ステップ                                          | 中身                                                                                                        |
-| ----------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `check`     | `nix flake check`                                 | Nix コードのフォーマット検査（[ADR 0002](docs/adr/0002-toolchain.md)）                                      |
-| `check`     | `setup` / `lint` / `test` / `build` / `vulncheck` | 手元と同じ `make` ターゲット                                                                                |
-| `check`     | `codegen drift`                                   | 生成物が `api/openapi.yaml` と一致し、コミットされていること                                                |
-| `e2e`       | `setup` / `e2e`                                   | 手元と同じ `make` ターゲット                                                                                |
-| `e2e-stack` | `setup` / `e2e-stack`                             | 手元と同じ `make` ターゲット。実物の etoki と偽の上流に繋ぐ（[ADR 0097](docs/adr/0097-stack-e2e-in-ci.md)） |
+| job         | ステップ                                          | 中身                                                                                                                                  |
+| ----------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`     | `nix flake check`                                 | Nix コードのフォーマット検査（[ADR 0002](docs/adr/0002-toolchain.md)）                                                                |
+| `check`     | `setup` / `lint` / `test` / `build` / `vulncheck` | 手元と同じ `make` ターゲット                                                                                                          |
+| `check`     | `codegen drift`                                   | 生成物が `api/openapi.yaml` と一致し、コミットされていること                                                                          |
+| `check`     | `web audit`（定期実行のときだけ）                 | `make audit-web`。受け入れていない web の依存の advisory で落とす（[ADR 0142](docs/adr/0142-weekly-web-audit-with-accepted-list.md)） |
+| `e2e`       | `setup` / `e2e`                                   | 手元と同じ `make` ターゲット                                                                                                          |
+| `e2e-stack` | `setup` / `e2e-stack`                             | 手元と同じ `make` ターゲット。実物の etoki と偽の上流に繋ぐ（[ADR 0097](docs/adr/0097-stack-e2e-in-ci.md)）                           |
 
 **CI は手元と同じ入口（`nix develop --command make …`）を通る。** CI 専用の
 セットアップ手順を持たないことで、「手元では通るが CI で落ちる」の原因を devShell の

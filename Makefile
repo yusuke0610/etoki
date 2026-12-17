@@ -116,7 +116,7 @@ LOAD_ENV := set -a; [ -f $(ENV_FILE) ] && . ./$(ENV_FILE); set +a;
         try-fake fake-stack measure-llm dist image image-check \
         test test-go test-web test-scripts test-e2e test-e2e-stack lint lint-go lint-web lint-docs lint-fmt \
         lint-nix lint-actions lint-sh lint-rules fmt \
-        codegen codegen-go codegen-web migrate token-report mutate clean reset-db vulncheck
+        codegen codegen-go codegen-web migrate token-report mutate clean reset-db vulncheck audit-web
 
 help: ## ターゲット一覧を表示する
 	@echo "使い方: make <target>"
@@ -380,6 +380,12 @@ vulncheck: ## 依存と Go ツールチェーンの既知の脆弱性を調べ�
 	@# Go 本体の脆弱性もここで拾う。flake.lock の Go は Dependabot の
 	@# security updates の対象にならない。
 	govulncheck ./...
+
+audit-web: ## 画面に同梱される web の依存の advisory を調べ、受け入れたものを外して落とす（通信する）
+	@# vulncheck と同じ理由で lint / test には入れない。CI では週 1 の定期実行で
+	@# だけ回す（#573）。PR ごとに回すと、差分と関係なく外で公開された日に落ちる。
+	@# 受け入れた advisory は .github/bun-audit-accepted.tsv に、基準は ADR 0142。
+	bun scripts/web-audit.ts
 
 migrate: ## マイグレーションを適用する
 	ETOKI_DB_PATH="$(DB_PATH)" go run ./cmd/etoki migrate
