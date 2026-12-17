@@ -44,8 +44,7 @@ export default defineConfig({
   // 実装ではなくマシンの都合で落ちるのを避ける。1 にするとランナー（4 vCPU）が
   // 遊んだまま全件を直列に回し、CI の 8 割が E2E 待ちになっていた（#269）。
   // 同じ大きさの手元では、2 にしても 1 のときに無かった失敗や flaky は
-  // 出なかった（手元の環境だけで落ちる 1 件は 1 でも同じく落ちる）。4 では
-  // flaky が出た。
+  // 出なかった。4 では flaky が出た。
   // 上げるなら、retries に吸われて緑のまま延びていないかを CI のログで見てから。
   workers: process.env.CI ? 2 : undefined,
 
@@ -57,6 +56,15 @@ export default defineConfig({
     baseURL,
     trace: "on-first-retry",
     screenshot: "only-on-failure",
+    launchOptions: {
+      // **ブラウザのロケールを UTF-8 に固定する。** ロケールの無い環境（POSIX）の
+      // Linux では、Chromium が日本語のファイル名を扱えず、書き出しの
+      // `download` 属性の名前を捨てて `download` で保存する。ボード名が
+      // ファイル名に出ることを見る spec（`transfer.spec.ts`）が、手元でだけ
+      // 落ちていた。CI のランナーは `C.UTF-8` なので、そちらに揃える。
+      // `LANG` では `LC_ALL=C` を置いた環境で上書きされるので `LC_ALL` で渡す。
+      env: { ...process.env, LC_ALL: "C.UTF-8" },
+    },
   },
 
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
