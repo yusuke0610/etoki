@@ -1,0 +1,13 @@
+# 受け入れた web の依存の advisory（#573、ADR 0142）。
+# make audit-web がこれを読み、bun audit --production から外す（scripts/web-audit.ts）。
+# 1 行 1 件。タブで区切って「GHSA の ID・パッケージ・受け入れた日・理由」。
+# 載せてよいのは、宣言した範囲の中では上げられず（bun audit fix で直らない）、
+# etoki の画面からその経路に届かないか、届いても advisory の条件を満たさないと言えるものだけ。
+# 上流が直して範囲の中で上がるようになったら、上げてから行を消す。
+GHSA-238p-pmpm-9mq7	katex	2026-12-17	mermaid が ^0.16 を指定（@excalidraw/excalidraw → @excalidraw/mermaid-to-excalidraw → mermaid）。mermaid を描く Excalidraw の入口は閉じ（ADR 0067）、etoki の mermaid の口は外した（ADR 0137）。残るのは本人が開発者ツールで開く経路だけ
+GHSA-r5fr-rjxr-66jc	lodash-es	2026-12-17	mermaid の構文解析（chevrotain 11.0.3）が 4.17.21 を指定。katex と同じく mermaid の経路で、画面からは届かない（ADR 0067 / 0137）
+GHSA-xxjr-mmjv-4gpg	lodash-es	2026-12-17	GHSA-r5fr-rjxr-66jc と同じ経路（chevrotain 11.0.3 が 4.17.21 を指定）
+GHSA-mwcw-c2x4-8c55	nanoid	2026-12-17	@excalidraw/excalidraw 0.18.1 が 3.3.3 を指定。本体の呼び出しは nanoid() と nanoid(40) だけで、整数でない大きさを渡さない。4.0.2 は @excalidraw/mermaid-to-excalidraw の指定で、mermaid の経路（ADR 0067 / 0137）
+GHSA-28wg-ghj8-5hjv	nanoid	2026-12-17	負の大きさで非安全な生成器が止まらない件。@excalidraw/excalidraw 0.18.1 は nanoid（安全な生成器）を固定の大きさで呼ぶだけで、nanoid/non-secure を使わない。4.0.2 は mermaid の経路
+GHSA-2v37-7h3g-55p8	nanoid	2026-12-17	自前の生成器（customAlphabet など）が止まらない件。@excalidraw/excalidraw 0.18.1 は自前の生成器を作らない。4.0.2 は mermaid の経路
+GHSA-xwg4-73v4-xw9w	nanoid	2026-12-17	大きさの整数のあふれ。@excalidraw/excalidraw 0.18.1 が渡す大きさは既定と 40 の固定で、外から入らない。4.0.2 は mermaid の経路
