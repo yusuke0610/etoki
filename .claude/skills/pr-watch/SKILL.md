@@ -31,8 +31,8 @@ does not receive automatic reviews」と「Trigger review」の欄を出した�
 `@coderabbitai review` はマージの条件にならない（`CONTRIBUTING.md`「マージ」）
 ので、依頼するのは常に full review。
 
-**軽い PR（文書・規約とスキル・テストだけ）と Dependabot の PR には依頼しない。**
-軽い PR は条件が CI だけで、枠を使っても条件は変わらない。Dependabot の PR は
+**軽い PR（文書・規約とスキル・テストだけ、人が出した web の依存の更新だけ）と
+Dependabot の PR には依頼しない。** 軽い PR は条件が CI だけで、枠を使っても条件は変わらない。Dependabot の PR は
 CodeRabbit が飛ばし、依頼しても「Review skipped」で終わる（#424）。軽いのは
 Dependabot の PR のうち依存の更新と生成物の作り直しだけのもの。人がほかの変更を
 足したものは、足した変更の重さで決める。ふつうか重いに当たれば、full review を
