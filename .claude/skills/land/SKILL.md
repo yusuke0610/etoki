@@ -224,6 +224,11 @@ git fetch origin main && git branch -r --contains <merge_commit_sha>   # origin/
 軽い）。CodeRabbit は bot の PR を飛ばし、`@coderabbitai full review` を依頼しても
 「Review skipped」で終わる（#424）。**依頼しない。**
 
+**人が出した web の依存の更新だけの PR（`web/package.json` と `web/bun.lock`、
+それに要る生成物の作り直しだけ）も、この節で見る**（`CONTRIBUTING.md`「マージ」）。
+`web/bun.lock` は CodeRabbit の対象外で、full review が「Review skipped」で終わる
+（#591）。
+
 見るのは 2 つ。ほかの条件（base・`mergeable`・CI がいまの main とのマージ結果で
 走っている・表に載っている）はほかの PR と同じ。
 
