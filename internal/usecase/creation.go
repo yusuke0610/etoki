@@ -668,75 +668,88 @@ func draftVersion(d port.DraftIssue) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// applyItems は epic を先に、次に issue を作る（または書き換える）。
+// applyItems は確かめ終えた項目を、書く順に 1 件ずつ作る（または書き換える）。
 //
-// 順序に意味がある。issue の親フィールドには epic のタイトルを入れるため、
-// epic が確定していないと値を決められない。**epic のタイトルを書き換えたときも
-// この順序が効く。** 先に epic を書き換えてから子の Parent を張り直すので、
-// 同じ解釈に入っている子は新しいタイトルを指す。
-//
-// **受け取るのは確かめ終えた入力（checkedCreation）だけ**（#564）。
+// **受け取るのは確かめ終えた入力（checkedCreation）だけ**（#564）。その先の
+// 書き込み（applyOne / writeDraftIssue / setFields）も同じ値を受け取り、作成先と
+// フィールドを素の値で渡せる口を作らない（#593）。
 func (s *CreationService) applyItems(
 	ctx context.Context, c *checkedCreation, now time.Time,
 ) ([]port.SyncItem, error) {
 	var created []port.SyncItem
-	projectID, in, fields := c.projectID, c.in, c.fields
 
 	// 親のタイトルを引くための表。このリクエストで作る（書き換える）epic は
 	// localID で、GitHub にある epic は item ID で引く（ADR 0134）。**表を分ける。**
 	// 1 つにまとめると、localID と item ID が同じ文字列のときに取り違える。
 	parents := parentTitles{byLocalID: make(map[string]string), byItemID: c.parentTitles}
 
-	for _, kind := range []domain.ItemKind{domain.KindEpic, domain.KindIssue} {
-		for _, item := range in.Items {
-			if item.Kind != kind {
-				continue
-			}
-
-			// リクエストが切れたら、次の 1 件には手を付けない（ADR 0051）。
-			// GitHub クライアントも切れた ctx では失敗するはずだが、止めるかどうかを
-			// 差し替え可能な実装（port.GitHubClient）任せにしない。
-			if err := ctx.Err(); err != nil {
-				return created, fmt.Errorf("%w: %w", ErrCreationIncomplete, err)
-			}
-
-			// **始めた 1 件は取り消しから切り離して最後まで待つ**（ADR 0051）。
-			// 書き込みの途中で切ると、GitHub が受理したのに応答だけが失われ、
-			// 作った ID が分からないまま記録できない。応答を失ったあとで Project の
-			// 中から照合して回収する形は採らない。同じタイトルの item を当てにする
-			// ことになり、確実に 1 件に決まらない。
-			writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), itemWriteTimeout)
-			saved, err := s.applyOne(writeCtx, projectID, item, fields, parents, now)
-			cancelWrite()
-			if err != nil {
-				// **手を付けた 1 件は、結果が分からなくても記録する**（ADR 0056）。
-				// draft issue そのものは書けていてフィールド設定で失敗した、という
-				// 並びもあれば、GitHub が受理したのに応答だけを失った並びもある。
-				// 捨てると GitHub 側は変わったのに履歴は古いままになり、次の
-				// 3 状態判定が実物と食い違う（ADR 0009 / 0026）。**最初の 1 件で
-				// これが起きると、捨てた場合は run ごと残らない。**
-				//
-				// **例外は、draft issue の書き込みを受理していないと言い切れる
-				// とき**（ADR 0056 の追記、#438）。GitHub に何も無いので、記録すると
-				// 「届いたか分からない」と出て送り直せなくなる。理由は run の error に
-				// 残る（ADR 0043）。言い切れるかは実装が `port.ErrNotAccepted` を
-				// 名乗るかで決まり、名乗らなければ記録する側に倒れる。**書き込みの
-				// あとのフィールド設定で断られたものは記録する。** draft issue は
-				// もう変わっている。
-				if saved.Confirmed || !errors.Is(err, port.ErrNotAccepted) {
-					created = append(created, saved)
-				}
-				return created, fmt.Errorf("%w: %w", ErrCreationIncomplete, err)
-			}
-
-			if item.Kind == domain.KindEpic {
-				parents.byLocalID[item.LocalID] = item.Title
-			}
-			created = append(created, saved)
+	for _, item := range writeOrder(c.in.Items) {
+		// リクエストが切れたら、次の 1 件には手を付けない（ADR 0051）。
+		// GitHub クライアントも切れた ctx では失敗するはずだが、止めるかどうかを
+		// 差し替え可能な実装（port.GitHubClient）任せにしない。
+		if err := ctx.Err(); err != nil {
+			return created, fmt.Errorf("%w: %w", ErrCreationIncomplete, err)
 		}
+
+		// **始めた 1 件は取り消しから切り離して最後まで待つ**（ADR 0051）。
+		// 書き込みの途中で切ると、GitHub が受理したのに応答だけが失われ、
+		// 作った ID が分からないまま記録できない。応答を失ったあとで Project の
+		// 中から照合して回収する形は採らない。同じタイトルの item を当てにする
+		// ことになり、確実に 1 件に決まらない。
+		writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), itemWriteTimeout)
+		saved, err := s.applyOne(writeCtx, c, item, parents, now)
+		cancelWrite()
+		if err != nil {
+			if recordsFailedWrite(saved, err) {
+				created = append(created, saved)
+			}
+			return created, fmt.Errorf("%w: %w", ErrCreationIncomplete, err)
+		}
+
+		if item.Kind == domain.KindEpic {
+			parents.byLocalID[item.LocalID] = item.Title
+		}
+		created = append(created, saved)
 	}
 
 	return created, nil
+}
+
+// writeOrder は項目を書く順に並べる。epic を先に、次に issue。同じ種別の中は
+// 解釈の順のまま。
+//
+// 順序に意味がある。issue の親フィールドには epic のタイトルを入れるため、
+// epic が確定していないと値を決められない。**epic のタイトルを書き換えたときも
+// この順序が効く。** 先に epic を書き換えてから子の Parent を張り直すので、
+// 同じ解釈に入っている子は新しいタイトルを指す。
+func writeOrder(items []domain.InterpretedItem) []domain.InterpretedItem {
+	ordered := make([]domain.InterpretedItem, 0, len(items))
+	for _, kind := range []domain.ItemKind{domain.KindEpic, domain.KindIssue} {
+		for _, item := range items {
+			if item.Kind == kind {
+				ordered = append(ordered, item)
+			}
+		}
+	}
+	return ordered
+}
+
+// recordsFailedWrite は、書き込みに失敗した 1 件を記録に載せるかを返す。
+//
+// **手を付けた 1 件は、結果が分からなくても記録する**（ADR 0056）。draft issue
+// そのものは書けていてフィールド設定で失敗した、という並びもあれば、GitHub が
+// 受理したのに応答だけを失った並びもある。捨てると GitHub 側は変わったのに履歴は
+// 古いままになり、次の 3 状態判定が実物と食い違う（ADR 0009 / 0026）。**最初の
+// 1 件でこれが起きると、捨てた場合は run ごと残らない。**
+//
+// **例外は、draft issue の書き込みを受理していないと言い切れるとき**（ADR 0056 の
+// 追記、#438）。GitHub に何も無いので、記録すると「届いたか分からない」と出て
+// 送り直せなくなる。理由は run の error に残る（ADR 0043）。言い切れるかは実装が
+// `port.ErrNotAccepted` を名乗るかで決まり、名乗らなければ記録する側に倒れる。
+// **書き込みのあとのフィールド設定で断られたものは記録する**（Confirmed が true）。
+// draft issue はもう変わっている。
+func recordsFailedWrite(saved port.SyncItem, err error) bool {
+	return saved.Confirmed || !errors.Is(err, port.ErrNotAccepted)
 }
 
 // parentTitles は子の Parent に書く epic のタイトルを引く表。
@@ -772,15 +785,10 @@ func (p parentTitles) of(item domain.InterpretedItem) (title string, ok bool, er
 }
 
 // applyOne は draft issue を 1 件作るか書き換え、種別と親を設定し直す。
-//
-// **種別と親は更新でも張り直す。** 手直しで kind を変えられるし（ADR 0024）、
-// 親の epic のタイトルが変われば子の Parent 値は古くなる。作成時と同じ経路を
-// 通しておけば、片方だけ古いフィールドが残らない。
 func (s *CreationService) applyOne(
 	ctx context.Context,
-	projectID string,
+	c *checkedCreation,
 	item domain.InterpretedItem,
-	fields projectFields,
 	parents parentTitles,
 	now time.Time,
 ) (port.SyncItem, error) {
@@ -803,9 +811,8 @@ func (s *CreationService) applyOne(
 		CreatedAt: now,
 	}
 
-	ref, action, err := s.writeDraftIssue(ctx, projectID, item)
-	itemID := ref.ItemID
-	saved.ItemID = itemID
+	ref, action, err := s.writeDraftIssue(ctx, c, item)
+	saved.ItemID = ref.ItemID
 	saved.ItemDatabaseID = ref.DatabaseID
 	saved.Action = action
 	if err != nil {
@@ -814,8 +821,8 @@ func (s *CreationService) applyOne(
 		// **分からない側に倒す**（Confirmed は false のまま）。余分な記録は開発者が
 		// run を見れば分かるが、記録の無い draft issue は GitHub を直接見るしか
 		// ない（ADR 0009）。応答から受理していないと言い切れるときは、実装が
-		// `port.ErrNotAccepted` を名乗り、applyItems が記録から外す（ADR 0056 の
-		// 追記、#438）。名乗り損ねた実装はこちら（記録する側）に落ちる。
+		// `port.ErrNotAccepted` を名乗り、applyItems が記録から外す
+		// （recordsFailedWrite）。名乗り損ねた実装はこちら（記録する側）に落ちる。
 		return saved, err
 	}
 
@@ -824,56 +831,78 @@ func (s *CreationService) applyOne(
 	// （ADR 0009 / 0026）。
 	saved.Confirmed = true
 
-	optionID := fields.epicOptionID
-	if item.Kind == domain.KindIssue {
-		optionID = fields.issueOptionID
+	if err := s.setFields(ctx, c, saved.ItemID, item, action, parents); err != nil {
+		return saved, err
 	}
-	if err := s.github.SetItemFieldValue(ctx, projectID, itemID,
-		port.FieldValue{FieldID: fields.kindID, OptionID: &optionID}); err != nil {
-		return saved, fmt.Errorf("set kind on %q: %w", item.Title, err)
+
+	// **設定し終えた印を付けるのはここだけ**（ADR 0139）。フィールドの設定を
+	// 足すなら setFields に足す。分岐ごとに印を付けると、片方に足し忘れたまま
+	// set を記録する。
+	saved.Fields = port.FieldsSet
+	return saved, nil
+}
+
+// setFields は書いた draft issue に種別と親を設定し直す。
+//
+// **種別と親は更新でも張り直す。** 手直しで kind を変えられるし（ADR 0024）、
+// 親の epic のタイトルが変われば子の Parent 値は古くなる。作成時と同じ経路を
+// 通しておけば、片方だけ古いフィールドが残らない。
+func (s *CreationService) setFields(
+	ctx context.Context,
+	c *checkedCreation,
+	itemID string,
+	item domain.InterpretedItem,
+	action port.SyncAction,
+	parents parentTitles,
+) error {
+	optionID := c.fields.epicOptionID
+	if item.Kind == domain.KindIssue {
+		optionID = c.fields.issueOptionID
+	}
+	if err := s.github.SetItemFieldValue(ctx, c.projectID, itemID,
+		port.FieldValue{FieldID: c.fields.kindID, OptionID: &optionID}); err != nil {
+		return fmt.Errorf("set kind on %q: %w", item.Title, err)
 	}
 
 	title, hasParent, err := parents.of(item)
 	if err != nil {
-		return saved, err
+		return err
 	}
-	if !hasParent {
-		// 子だったものが top-level（または epic）に変わったら、GitHub 側に
-		// 残っている Parent 値を消す。放っておくと、親を外したはずの item が
-		// 古い epic にぶら下がったままになる。**新規作成では消さない。**
-		// 空のフィールドをわざわざ空で上書きする往復が増えるだけ。
-		if action == port.ActionUpdated {
-			empty := ""
-			if err := s.github.SetItemFieldValue(ctx, projectID, itemID,
-				port.FieldValue{FieldID: fields.parentID, Text: &empty}); err != nil {
-				return saved, fmt.Errorf("clear parent on %q: %w", item.Title, err)
-			}
+	if hasParent {
+		// 親は epic のタイトルで指す。draft issue は native な親子関係を持てない
+		// ため、Text フィールドによる手作りの外部キーになる（ADR 0006）。
+		if err := s.github.SetItemFieldValue(ctx, c.projectID, itemID,
+			port.FieldValue{FieldID: c.fields.parentID, Text: &title}); err != nil {
+			return fmt.Errorf("set parent on %q: %w", item.Title, err)
 		}
-		saved.Fields = port.FieldsSet
-		return saved, nil
+		return nil
 	}
 
-	// 親は epic のタイトルで指す。draft issue は native な親子関係を持てない
-	// ため、Text フィールドによる手作りの外部キーになる（ADR 0006）。
-	if err := s.github.SetItemFieldValue(ctx, projectID, itemID,
-		port.FieldValue{FieldID: fields.parentID, Text: &title}); err != nil {
-		return saved, fmt.Errorf("set parent on %q: %w", item.Title, err)
+	// 子だったものが top-level（または epic）に変わったら、GitHub 側に
+	// 残っている Parent 値を消す。放っておくと、親を外したはずの item が
+	// 古い epic にぶら下がったままになる。**新規作成では消さない。**
+	// 空のフィールドをわざわざ空で上書きする往復が増えるだけ。
+	if action != port.ActionUpdated {
+		return nil
 	}
-
-	saved.Fields = port.FieldsSet
-	return saved, nil
+	empty := ""
+	if err := s.github.SetItemFieldValue(ctx, c.projectID, itemID,
+		port.FieldValue{FieldID: c.fields.parentID, Text: &empty}); err != nil {
+		return fmt.Errorf("clear parent on %q: %w", item.Title, err)
+	}
+	return nil
 }
 
 // writeDraftIssue は draft issue を作るか書き換え、その item を指す手掛かりを返す。
 //
 // 分岐はここだけ。呼び出し側は「作った」か「書き換えた」かを Action で受け取る。
 func (s *CreationService) writeDraftIssue(
-	ctx context.Context, projectID string, item domain.InterpretedItem,
+	ctx context.Context, c *checkedCreation, item domain.InterpretedItem,
 ) (port.ProjectItemRef, port.SyncAction, error) {
 	draft := port.DraftIssue{Title: item.Title, Body: item.Body}
 
 	if item.PreviousItemID == nil {
-		ref, err := s.github.CreateDraftIssue(ctx, projectID, draft)
+		ref, err := s.github.CreateDraftIssue(ctx, c.projectID, draft)
 		if err != nil {
 			// **失敗しても Action は返す。** 何をしようとしたのかは分かって
 			// いて、それが記録の読み手にとっての手掛かりになる（ADR 0056）。
