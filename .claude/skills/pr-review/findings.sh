@@ -62,3 +62,20 @@ if [ -z "${threads//[[:space:]]/}" ]; then
 else
 	echo "$threads"
 fi
+
+# 本文にだけ載る指摘（diff の外、nitpick、Additional comments）。スレッドが無いので
+# 上には出ない（#601）。最後の full review の本文から、AI 向けの指示文・実行の情報・
+# タグを落として出す。
+body="$(gh api --paginate "repos/$nwo/pulls/$pr/reviews?per_page=100" \
+	--jq '.[] | select(.user.login == "coderabbitai[bot]") | (.body // "")
+	      | select(test("by CodeRabbit for review status -->")) | @base64' |
+	tail -n 1 | base64 -d |
+	perl -0777 -pe '
+	    s{<!-- ai-agent-prompt:start -->.*?<!-- ai-agent-prompt:end -->}{}gs;
+	    s{<details>\s*<summary>(?:(?!</summary>).)*Prompt to fix all issues.*}{}gs;
+	    s{<h6>.*}{}gs;
+	    s{<!--.*?-->|<[^>]+>|&nbsp;}{}gs;
+	    s{\n\s*\n+}{\n}gs;')"
+if [ -n "${body//[[:space:]]/}" ]; then
+	printf '\n=== 最後の full review の本文（決着済みのものも出る） ===\n%s\n' "$body"
+fi
