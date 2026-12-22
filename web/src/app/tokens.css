@@ -25,7 +25,6 @@
    * ここまで薄くすると、部品の輪郭が地に溶ける。
    */
   --color-control-border: #d6d6d6;
-  --color-surface-muted: #fafafa;
   --color-surface-sunken: #f2f2f7;
   --color-surface-cool: #eef1f4;
   --color-hover: #f5f5f5;
@@ -125,7 +124,6 @@
   --text-base: 14px;
   --text-lg: 15px;
   --text-xl: 18px;
-  --text-2xl: 24px;
 
   /*
    * 角丸は Excalidraw の 2 段（`--border-radius-md` .375rem /
@@ -195,7 +193,6 @@
   --color-border: #3d3d45;
   --color-border-subtle: #33333b;
   --color-control-border: #4a4a53;
-  --color-surface-muted: #1c1c21;
   --color-surface-sunken: #121212;
   --color-surface-cool: #2b2b33;
   --color-hover: #2e2e36;

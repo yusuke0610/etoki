@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, boardsApi } from "../api/boards";
 import type { BoardListEntry } from "../api/types";
 import { useBoardList } from "./useBoardList";
+import { deferred } from "../app/testDeferred";
 
 /**
  * ボードの一覧（#230 で `App` から切り出し）。
@@ -12,16 +13,6 @@ import { useBoardList } from "./useBoardList";
  * 読み直す（#200）ので、改名や削除の引き直しと並走する。上書きすると件数が
  * 巻き戻る。
  */
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 const entry = (id: string): BoardListEntry => ({
   id,

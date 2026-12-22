@@ -10,6 +10,7 @@ import type {
 } from "../../api/types";
 import { useExclusion } from "../exclusion";
 import { useCreation } from "./useCreation";
+import { deferred } from "../../app/testDeferred";
 
 /**
  * 解釈結果から draft issue を作る（#146 で `BoardPage` から切り出し）。
@@ -28,14 +29,6 @@ import { useCreation } from "./useCreation";
  * 作成先の固定は run の有無で決まる（ADR 0014）ので、伝えないと開き直すまで
  * 「作成先を変更」が押せたまま残り、押した先で 409 になる。
  */
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
 
 const interpretation: Interpretation = { summary: "s", contentHash: "h", items: [] };
 

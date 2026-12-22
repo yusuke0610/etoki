@@ -18,6 +18,7 @@ import type {
 } from "../api/types";
 import type { NewBoardFlow } from "../boards/useNewBoardFlow";
 import { useBoardNavigation } from "./useBoardNavigation";
+import { deferred } from "./testDeferred";
 
 /**
  * ボードを画面に出す導線（#347 で `App` から切り出し）。
@@ -31,16 +32,6 @@ import { useBoardNavigation } from "./useBoardNavigation";
  * 履歴を積んだか置き換えたかは `history.length` の増え方で見る。積むと 1 増え、
  * 置き換えると増えない。
  */
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 const target: BoardTarget = {
   repositoryOwner: "acme",
