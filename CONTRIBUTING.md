@@ -176,8 +176,6 @@ UI を触ったならスクリーンショットを添える。`make test-e2e` �
 [`.claude/rules/`](.claude/rules/) か、1 つのディレクトリで閉じるならそのディレクトリの
 `CLAUDE.md` へ還す**（[ADR 0033](docs/adr/0033-review-derived-rules.md) /
 [0111](docs/adr/0111-split-claude-md-by-directory.md)）。
-PR ごとの指摘の件数（[`docs/review-findings.md`](docs/review-findings.md)）は、
-2026-11-25 に記録を止めた。
 
 ## マージ
 
@@ -195,11 +193,10 @@ PR ごとの指摘の件数（[`docs/review-findings.md`](docs/review-findings.m
 マイグレーションは本番の DB に起動のたびに当たる。Claude は仕上げてユーザーに
 渡す。**条件を満たさない PR も、Claude はマージしない。**
 
-**「full review の指摘が決着した」は、次のどちらか。**
-
-- いまの head を読んだ full review で、指摘が 0 件だった。
-- full review の指摘を全部決着させ（未解決のスレッドが 0）、そのあとにまとめの
-  コメントを残した。
+**「full review の指摘が決着した」は、指摘を全部決着させ（未解決のスレッドが 0）、
+そのあとに、いまの head を名指ししたまとめのコメントを残したこと。** 指摘が 0 件
+でも、読んだことを示すためにまとめを残す
+（[ADR 0143](docs/adr/0143-one-way-to-settle-a-review.md)）。
 
 **決着させるための直しを push しても、full review は依頼し直さない。** 依頼し
 直すのは、full review のあとに直し以外の変更を積んだとき（直した範囲が指摘より
