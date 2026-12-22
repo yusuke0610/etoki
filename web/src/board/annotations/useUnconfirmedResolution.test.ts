@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, boardsApi } from "../../api/boards";
 import { useUnconfirmedResolution } from "./useUnconfirmedResolution";
+import { deferred } from "../../app/testDeferred";
 
 /**
  * 届いたか分からない書き込みを、確かめた結果で解く（ADR 0126）。
@@ -11,16 +12,6 @@ import { useUnconfirmedResolution } from "./useUnconfirmedResolution";
  * こと（取り直しが失敗しても押すと 404 になる行を残さない）。同じ行の二重押しで
  * 2 回送らないこと。
  */
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 // 引いてある実行の履歴を捨てる口。記録を解いたら古くなる。
 const discard = vi.fn();

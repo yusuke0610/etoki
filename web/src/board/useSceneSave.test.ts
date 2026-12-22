@@ -12,6 +12,7 @@ import { SAVE_BATCH_CHARS } from "../excalidraw/files";
 import type { NotifyOptions } from "../notification/types";
 import type { Exclusion } from "./exclusion";
 import { SAVE_FAILED, useSceneSave } from "./useSceneSave";
+import { deferred } from "../app/testDeferred";
 
 /**
  * シーンの保存（#146 で `BoardPage` から切り出し）。
@@ -22,14 +23,6 @@ import { SAVE_FAILED, useSceneSave } from "./useSceneSave";
  * 取り違えると、毎回送り直すか、送らなかった画像が欠ける。どれも画面の見た目
  * では気づけない。
  */
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
 
 const image = (id: string, fileId: string) => ({
   id,

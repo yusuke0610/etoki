@@ -23,6 +23,7 @@ import {
   board,
   unselectedBoard,
 } from "./helpers/fixtures";
+import { expectApart } from "./helpers/geometry";
 
 /**
  * 画面の幅に合わせた置き方（#199、`web/src/board/layout.ts`）。
@@ -68,20 +69,6 @@ async function horizontalScrollers(page: Page): Promise<string[]> {
     }
     return found;
   });
-}
-
-/** 2 つの要素の矩形が重なっていないこと。 */
-async function expectApart(a: Locator, b: Locator): Promise<void> {
-  const [boxA, boxB] = await Promise.all([a.boundingBox(), b.boundingBox()]);
-  if (boxA === null || boxB === null) throw new Error("見えていない要素は比べられない");
-  const overlap =
-    boxA.x < boxB.x + boxB.width &&
-    boxB.x < boxA.x + boxA.width &&
-    boxA.y < boxB.y + boxB.height &&
-    boxB.y < boxA.y + boxA.height;
-  expect(overlap, `${JSON.stringify(boxA)} と ${JSON.stringify(boxB)} が重なる`).toBe(
-    false,
-  );
 }
 
 /** 保存に失敗させて、画面全体の通知（ADR 0058）を出す。 */

@@ -13,6 +13,7 @@ import type {
 import { exportAnnotationImage, imageDigest } from "../../excalidraw/image";
 import { JOB_POLL_MAX_FAILURES } from "../jobPolling";
 import { useInterpretations } from "./useInterpretations";
+import { deferred } from "../../app/testDeferred";
 
 // 画像の書き出しは canvas が要るので jsdom では動かない（`web/e2e/CLAUDE.md`）。
 // ここで見るのは、書き出した画像がそのまま解釈に渡ることと、保存のあとに
@@ -30,14 +31,6 @@ vi.mock("../../excalidraw/image", async (importOriginal) => ({
  * 消さないこと、解釈をサーバーのジョブとして走らせ、画面を離れても止めないこと、
  * 開き直したら走っているジョブを画面に戻すこと（ADR 0085）。
  */
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
 
 const annotation = (id: string, granularity: AnnotationStatus["granularity"]) =>
   ({

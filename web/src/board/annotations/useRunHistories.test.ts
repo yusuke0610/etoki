@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, boardsApi } from "../../api/boards";
 import type { SyncRun } from "../../api/types";
 import { useRunHistories } from "./useRunHistories";
+import { deferred } from "../../app/testDeferred";
 
 /**
  * 実行の履歴を押したときだけ引く（#146 で `BoardPage` から切り出し）。
@@ -12,16 +13,6 @@ import { useRunHistories } from "./useRunHistories";
  * 増えるので、そのとき走っていた読み込みの応答は 1 件足りない。入れると、
  * 作ったばかりの run が抜けた履歴が残る。
  */
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 const run = (id: number): SyncRun => ({
   id,
