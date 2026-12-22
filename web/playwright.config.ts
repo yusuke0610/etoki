@@ -71,7 +71,17 @@ export default defineConfig({
 
   webServer: {
     // host は vite.config.ts が 127.0.0.1 に固定している。ポートだけ上書きする。
-    command: `bun run dev --port ${port}`,
+    //
+    // **Vite のロックを外す（`--bypass-lock`、#598）。** Vite 8.4 から、同じ
+    // プロジェクトの dev サーバーが動いていると 2 つめは起動を止める。ポートが
+    // 違っても同じものとみなすので、`make dev` を立てたまま E2E を回せなくなる。
+    // 終わった Vite がゾンビとして残る数秒のあいだも生きていると読むので、続けて
+    // 回す（`make mutate`）と次の回が起動の失敗で落ちる。E2E は自分のポートで
+    // 立て、埋まっていれば `strictPort` で落ちるので、ロックが防ぐものは残らない。
+    // `make dev` とは依存の事前バンドル（`node_modules/.vite`）を共有したまま
+    // 走る（8.3 まではずっとこの形）。**`make dev` には渡さない。** 2 つめの
+    // `make dev` を止めるのはロックの役目として残す。
+    command: `bun run dev --port ${port} --bypass-lock`,
     // **既に動いているサーバーは使わず、手元でも毎回立てる**（上の `port` の
     // 理由）。立ち上げに数秒かかるが、何を検査したのか分からない速さより、
     // 毎回自分のコードを見るほうを採る。
