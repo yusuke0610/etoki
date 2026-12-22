@@ -92,7 +92,7 @@ GitHub への読み書きは認証の有無によらず ETOKI_GITHUB_TOKEN の P
 `
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:]); err != nil {
 		reportFailure(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -114,7 +114,7 @@ func reportFailure(w io.Writer, err error) {
 	_, _ = fmt.Fprintf(w, "etoki: %v\n", err)
 }
 
-func run() error {
+func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -139,10 +139,14 @@ func run() error {
 
 	// サブコマンドは手で読む。どれもフラグを取らないので、flag パッケージを
 	// 持ち込むほどのものが無い。
-	args := os.Args[1:]
 	switch {
 	case len(args) == 0:
 		return serve(ctx)
+	// どのサブコマンドも引数を取らない。黙って捨てると `migrate --help` のように
+	// 実行しないつもりの呼び出しが DB を書き換えて成功するので、走らせる前に断る。
+	case len(args) > 1 && (args[0] == "migrate" || args[0] == "version"):
+		fmt.Fprint(os.Stderr, usage)
+		return fmt.Errorf("command %q takes no arguments, got %q", args[0], args[1:])
 	case args[0] == "migrate":
 		return migrate(ctx)
 	case args[0] == "version":
