@@ -138,6 +138,11 @@ direnv allow
 | `ETOKI_GITHUB_KIND_FIELD`        | `Kind`                      | 種別のカスタムフィールド名                                         |
 | `ETOKI_GITHUB_PARENT_FIELD`      | `Parent`                    | 親のカスタムフィールド名                                           |
 
+既定の `claude-opus-5-6` は、Anthropic が入力と出力を 30 日保持することを条件に
+しています。**データを保持しない契約（zero data retention）の組織では、絵解きが
+400 で失敗することがあります。** その場合は、契約で使えるモデルを
+`ETOKI_LLM_MODEL` に指定してください（1 つ前の既定は `claude-opus-5`）。
+
 解釈は LLM を叩くので課金を伴います。**上限はプロセス全体で効きます**
 （ADR 0044 / 0124）。既定で効くのは同時実行だけで、
 回数の上限は `ETOKI_LLM_RATE_LIMIT` を設定したときだけ効きます。妥当な回数は
