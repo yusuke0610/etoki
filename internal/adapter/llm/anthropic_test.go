@@ -446,8 +446,8 @@ func TestNew_RejectsUnknownEffort(t *testing.T) {
 
 // 思考を切る設定は、手元の LLM と互換のプロキシに向けたときだけ受ける（ADR 0104）。
 //
-//   - Anthropic の接続先では断る。claude-opus-5 は明示的に切ると、本文にタグが
-//     混ざることがある（apiRequest のコメント）。
+//   - Anthropic の接続先では断る。claude-opus-5-6 は切れず、送ると 400 が返る
+//     （apiRequest のコメント）。
 //   - 知らない値も断る。読めない値を既定（送らない）に倒すと、切ったつもりの
 //     思考が黙って残る。
 //

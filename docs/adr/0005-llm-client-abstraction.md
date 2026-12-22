@@ -35,7 +35,7 @@ type LLMClient interface {
 - エンドポイント: `POST {ETOKI_LLM_BASE_URL}/v1/messages`
 - ヘッダ: `x-api-key`, `anthropic-version: 2023-06-01`
 - 画像: `{"type":"image","source":{"type":"base64","media_type":"image/png","data":...}}`
-- 既定モデル: `claude-opus-5`（`ETOKI_LLM_MODEL` で差し替え）
+- 既定モデル: `claude-opus-5`（`ETOKI_LLM_MODEL` で差し替え。下の追記で改めた）
 
 SDK は `go.mod` に入れず、標準の `net/http` だけで実装する。
 
@@ -48,3 +48,18 @@ SDK は `go.mod` に入れず、標準の `net/http` だけで実装する。
 - 「HTTP エンドポイントしか知らない」という当初の抽象は、厳密には
   「Anthropic Messages API 互換のエンドポイントしか知らない」に狭まった。
   この差は明示しておく。
+
+## 追記（2026-12-23）: 既定モデルを `claude-opus-5-6` にする
+
+本物の LLM で測って比べてから既定を決め直すとしていた（#505）が、測る前に替える。
+
+- **測定が課金を伴って保留のままで、待つあいだ古いほうが既定に残る。** 5.6 は
+  100 万トークンあたり入力 $4・出力 $20 で、`claude-opus-5`（$5・$25）より安い
+  （2026-12-23 時点の Anthropic の料金）。
+- **送るリクエストは変えなくてよい。** 5.6 が断る項目（思考の無効化、ツールの強制、
+  途中のターンの書き換え）を、既定の構成では送っていない。
+- **effort は送らないまま**（ADR 0121）。既定の段階は `high` から `medium` に下がる。
+  浅いと分かったら `ETOKI_LLM_EFFORT` で上げられる。
+
+**絵解きの質は、まだ確かめていない。** #505 の測定で 1 つ前の既定と比べ、劣るなら
+戻す。

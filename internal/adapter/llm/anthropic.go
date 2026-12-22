@@ -36,10 +36,10 @@ const (
 	// DefaultBaseURL は Messages API のホスト。
 	DefaultBaseURL = "https://" + anthropicHost
 	// DefaultModel は既定のモデル（ADR 0005）。
-	DefaultModel = "claude-opus-5"
+	DefaultModel = "claude-opus-5-6"
 	// DefaultMaxTokens は 1 回の応答で許す上限。
 	//
-	// claude-opus-5 は thinking が既定で有効で、max_tokens は思考と本文の
+	// claude-opus-5-6 は thinking が常に有効で、max_tokens は思考と本文の
 	// 合計に効く。注釈 1 つ分の JSON には十分だが、思考のぶんの余裕を見て
 	// 本文の見積もりより大きく取っている。
 	DefaultMaxTokens = 16000
@@ -254,8 +254,8 @@ func keepKeyWithinOrigin(hc *http.Client) *http.Client {
 // **知らない値は断る。** 読めない値を既定（送らない）に倒すと、切ったつもりの
 // 思考が黙って残る。
 //
-// **Anthropic の接続先では断る。** claude-opus-5 は明示的に思考を切ると、本文に
-// <thinking> タグが混ざることがある（apiRequest のコメント）。見分けられるのは
+// **Anthropic の接続先では断る。** claude-opus-5-6 は思考を切れず、切ろうとすると
+// 400 が返る（apiRequest のコメント）。見分けられるのは
 // 接続先のホスト名までで、その先が Anthropic へ転送するプロキシかどうかは
 // 分からない。ホスト名は大文字小文字を区別せず、末尾の点も同じ名前として見る。
 func thinkingFor(setting, host string) (*thinkingParam, error) {
@@ -265,8 +265,8 @@ func thinkingFor(setting, host string) (*thinkingParam, error) {
 	case ThinkingDisabled:
 		if strings.EqualFold(strings.TrimSuffix(host, "."), anthropicHost) {
 			return nil, fmt.Errorf("etoki: llm thinking %q is not accepted for %s: "+
-				"claude models may mix thinking tags into the text when thinking is disabled explicitly",
-				setting, anthropicHost)
+				"thinking cannot be disabled on current claude models; lower it with %s instead",
+				setting, anthropicHost, envEffort)
 		}
 		return &thinkingParam{Type: ThinkingDisabled}, nil
 	default:
@@ -529,10 +529,10 @@ func truncate(s string, n int) string {
 
 // apiRequest は POST /v1/messages のリクエストボディ。
 //
-// thinking は既定では送らない。claude-opus-5 は既定で有効であり、明示的に無効化
-// すると本文に <thinking> タグが混ざることがある。JSON を読み取るこの用途では
-// 致命的。送るのは Config.Thinking を設定したときだけで、Anthropic の接続先では
-// New が断る（ADR 0104）。
+// thinking は既定では送らない。claude-opus-5-6 は常に有効で、無効化を送ると 400 が
+// 返る。1 つ前の世代の claude-opus-5 は切れるが、本文に <thinking> タグが混ざる
+// ことがあり、JSON を読み取るこの用途では致命的。送るのは Config.Thinking を設定
+// したときだけで、Anthropic の接続先では New が断る（ADR 0104）。
 type apiRequest struct {
 	Model     string         `json:"model"`
 	MaxTokens int            `json:"max_tokens"`
