@@ -122,7 +122,7 @@ direnv allow
 | `ETOKI_LOG_FORMAT`               | `text`                      | ログの形（`text` / `json`）。`json` は 1 行 1 JSON                 |
 | `ETOKI_LLM_BASE_URL`             | `https://api.anthropic.com` | LLM のエンドポイント。鍵を設定しているなら http はループバックだけ |
 | `ETOKI_LLM_API_KEY`              | （なし）                    | LLM の API キー。認証不要なら未設定でよい                          |
-| `ETOKI_LLM_MODEL`                | `claude-opus-5`             | モデル ID                                                          |
+| `ETOKI_LLM_MODEL`                | `claude-opus-5-6`           | モデル ID                                                          |
 | `ETOKI_LLM_TIMEOUT`              | `5m`                        | LLM の 1 回の呼び出しを待つ上限                                    |
 | `ETOKI_LLM_THINKING`             | （なし）                    | `disabled` で思考を切らせる。Anthropic の接続先では使えない        |
 | `ETOKI_LLM_EFFORT`               | （なし）                    | 思考の深さ（`low`〜`max`）。未設定なら送らずモデルの既定に任せる   |
@@ -137,6 +137,11 @@ direnv allow
 | `ETOKI_PUBLIC_URL`               | （なし）                    | 外から開く URL のオリジン。ループバックの外では必須で https に限る |
 | `ETOKI_GITHUB_KIND_FIELD`        | `Kind`                      | 種別のカスタムフィールド名                                         |
 | `ETOKI_GITHUB_PARENT_FIELD`      | `Parent`                    | 親のカスタムフィールド名                                           |
+
+既定の `claude-opus-5-6` は、Anthropic が入力と出力を 30 日保持することを条件に
+しています。**データを保持しない契約（zero data retention）の組織では、絵解きが
+400 で失敗することがあります。** その場合は、契約で使えるモデルを
+`ETOKI_LLM_MODEL` に指定してください（1 つ前の既定は `claude-opus-5`）。
 
 解釈は LLM を叩くので課金を伴います。**上限はプロセス全体で効きます**
 （ADR 0044 / 0124）。既定で効くのは同時実行だけで、
@@ -335,8 +340,8 @@ systemd は `systemctl edit ollama.service` で開いた drop-in に、`[Service
 
 **思考に対応したモデルは、頼まなくても思考します。** 短い答えにも思考のぶんの
 時間とトークンがかかります。etoki は既定では `thinking` を送らず、思考するかは
-モデルに任せます（Anthropic のモデルは、明示的に切ると本文にタグが混ざることが
-あるため）。手元の LLM で思考を切らせるには次を設定します。
+モデルに任せます（Anthropic の既定のモデルは思考を切れず、切る指示を送ると
+エラーになるため）。手元の LLM で思考を切らせるには次を設定します。
 
 ```sh
 export ETOKI_LLM_THINKING=disabled

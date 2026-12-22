@@ -59,7 +59,7 @@ comments_jq='.[] | .user.login as $who | (.body // "") as $b
 	        // ($b | capture("\"coveredCommitId\":\"(?<h>[0-9a-f]{40})\",\"kind\":\"reviewed\"") | .h)
 	        // "?"):\($b | test("recent_review_status_start -->\\s*No actionable comments were generated"))"]
 	    elif ($b | test("Full review finished")) then ["FIN", "-"]
-	    elif ($b | test("rate limited|Action not completed"; "i")) then
+	    elif ($b | test("rate limited|review limit is|Action not completed"; "i")) then
 	      ["LIM", (($b | capture("available in (?<w>[0-9]+ [a-z]+)") | .w | gsub(" "; "_")) // "?")]
 	    elif ($b | test("Full review triggered|Actions? performed"; "i")) then ["RUN", "-"]
 	    else empty end

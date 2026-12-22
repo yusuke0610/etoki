@@ -82,10 +82,10 @@ ETOKI_ADDR ?= 127.0.0.1:8080
 FAKE_ADDR ?= 127.0.0.1:8090
 
 # make measure-llm で本物の LLM に絵解きさせる組と、etoki を立てる先（#505）。
-# 既定は既定のモデルの見直しで比べる 2 つのモデルと 2 つの effort。default は
+# 既定は、いまの既定のモデルと 1 つ前の既定のモデルを、2 つの effort で比べる。default は
 # effort を送らない（モデルの既定）。手元の try-fake や make dev と並べて回せるよう、
 # 立てる先は分けてある。
-MEASURE_MODELS ?= claude-opus-5 claude-opus-5-5
+MEASURE_MODELS ?= claude-opus-5 claude-opus-5-6
 MEASURE_EFFORTS ?= medium high
 MEASURE_REPEAT ?= 2
 MEASURE_ADDR ?= 127.0.0.1:8095
