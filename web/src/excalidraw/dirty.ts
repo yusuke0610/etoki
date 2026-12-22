@@ -36,6 +36,9 @@ const SEPARATE_SIGNATURE_FIELDS: ReadonlySet<string> = new Set([
  * **`content_hash` とは別物。** あちらは 3 状態の判定用で文字と矢印のつなぎ方
  * しか見ないが、こちらは「保存すべき変更があるか」を見る。保存はシーン全体を書くので、図形を
  * 動かしただけでも未保存にする必要がある。揃えてはならない。
+ *
+ * **「元に戻す」のあとに未保存が残ることがあるが、ここで吸収しない。** Excalidraw が
+ * version を上げて書き戻すため。保存させる向きの食い違いなので、失うものは無い。
  */
 export function sceneSignature(
   elements: readonly SceneElement[],
