@@ -168,33 +168,7 @@ func (r *MappingRepository) ListLatestRunsByBoard(ctx context.Context, boardID s
 	}
 	defer func() { _ = rows.Close() }()
 
-	var (
-		runs []port.SyncRun
-		ids  []int64
-	)
-	for rows.Next() {
-		run, err := scanRun(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scan sync_run: %w", err)
-		}
-		runs = append(runs, run)
-		ids = append(ids, run.ID)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate sync_runs: %w", err)
-	}
-
-	// items は run ごとに引かず 1 クエリでまとめて取る。注釈数だけクエリが
-	// 増えるのを避けるため。
-	items, err := r.itemsByRunIDs(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	for i := range runs {
-		runs[i].Items = items[runs[i].ID]
-	}
-
-	return runs, nil
+	return r.readRunsWithItems(ctx, rows)
 }
 
 // ListRunsByAnnotation はその注釈の run を新しい順で Items 込みに返す。
@@ -221,6 +195,12 @@ func (r *MappingRepository) ListRunsByAnnotation(
 	}
 	defer func() { _ = rows.Close() }()
 
+	return r.readRunsWithItems(ctx, rows)
+}
+
+// readRunsWithItems は runColumns の行を読み切り、items を付けて行の順で返す。
+// rows を閉じるのは呼び出し側。
+func (r *MappingRepository) readRunsWithItems(ctx context.Context, rows *sql.Rows) ([]port.SyncRun, error) {
 	var (
 		runs []port.SyncRun
 		ids  []int64
@@ -237,8 +217,8 @@ func (r *MappingRepository) ListRunsByAnnotation(
 		return nil, fmt.Errorf("iterate sync_runs: %w", err)
 	}
 
-	// items は run ごとに引かず 1 クエリでまとめて取る（ListLatestRunsByBoard と
-	// 同じ理由）。
+	// items は run ごとに引かず 1 クエリでまとめて取る。run の数だけクエリが
+	// 増えるのを避けるため。
 	items, err := r.itemsByRunIDs(ctx, ids)
 	if err != nil {
 		return nil, err
@@ -474,23 +454,7 @@ func (r *MappingRepository) ListUnconfirmedItemsByBoard(
 	}
 	defer func() { _ = rows.Close() }()
 
-	byAnnotation := make(map[string][]port.SyncItem)
-
-	for rows.Next() {
-		var annotationID string
-
-		it, err := scanItem(rows, &annotationID)
-		if err != nil {
-			return nil, err
-		}
-
-		byAnnotation[annotationID] = append(byAnnotation[annotationID], it)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate unconfirmed sync_items: %w", err)
-	}
-
-	return byAnnotation, nil
+	return readItemsByAnnotation(rows)
 }
 
 // ResolveUnconfirmedItem は届いたか分からない書き込み 1 件に、開発者が確かめた
@@ -584,6 +548,12 @@ func (r *MappingRepository) listFoldedItems(
 	}
 	defer func() { _ = rows.Close() }()
 
+	return readItemsByAnnotation(rows)
+}
+
+// readItemsByAnnotation は itemColumns と annotation_element_id の行を読み切り、
+// 注釈ごとに行の順で束ねて返す。rows を閉じるのは呼び出し側。
+func readItemsByAnnotation(rows *sql.Rows) (map[string][]port.SyncItem, error) {
 	byAnnotation := make(map[string][]port.SyncItem)
 
 	for rows.Next() {
