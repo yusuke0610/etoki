@@ -5,6 +5,7 @@ import type { AnnotationStatus } from "../api/types";
 import type { AnnotationMeta } from "../excalidraw/annotation";
 import type { InterpretOptions } from "./annotations/useInterpretations";
 import { useEkidoki } from "./useEkidoki";
+import { deferred } from "../app/testDeferred";
 
 /**
  * 「絵解き」の流れ（#370 で BoardPage から切り出し、ADR 0077）。
@@ -15,14 +16,6 @@ import { useEkidoki } from "./useEkidoki";
  * 注釈の詳細が開いた瞬間に閉じる。E2E では保存と取り直しの届く順を決め
  * きれないので、待つあいだに変わる経路はここで押さえる。
  */
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
 
 const annotation = (id: string) =>
   ({

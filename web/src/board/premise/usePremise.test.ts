@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, boardsApi } from "../../api/boards";
 import type { BoardDetail, BoardWithFiles } from "../../api/types";
 import { usePremise } from "./usePremise";
+import { deferred } from "../../app/testDeferred";
 
 /**
  * ボードの背景の編集（ADR 0093）。
@@ -11,14 +12,6 @@ import { usePremise } from "./usePremise";
  * **書きかけを黙って失わないこと**と、**先に保存した人の背景を黙って上書き
  * しないこと**を固定する。
  */
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
 
 const board: BoardDetail = {
   id: "b1",

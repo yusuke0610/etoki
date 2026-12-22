@@ -5,6 +5,7 @@ import { ApiError, boardsApi, githubApi } from "../api/boards";
 import { targetProjectMissingFailure } from "../api/errorMessage";
 import type { BoardDeletion, BoardDetail, Project } from "../api/types";
 import { useBoardDeletion, useRename, useTargetRefresh } from "./useBoardManagement";
+import { deferred } from "../app/testDeferred";
 
 /**
  * ボードそのものの管理（改名・削除・作成先の名前の取り直し）。#146 で
@@ -13,14 +14,6 @@ import { useBoardDeletion, useRename, useTargetRefresh } from "./useBoardManagem
  * **削除は取り消せない**（ADR 0042）。失われるものを見せる前に確認を出さない
  * こと、確認を経ずに消さないことを固定する。
  */
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
 
 const board: BoardDetail = {
   id: "b1",

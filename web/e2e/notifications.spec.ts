@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { holdSave, installApi } from "./helpers/api";
 import { summarize } from "./helpers/boardData";
@@ -14,6 +14,7 @@ import {
   saveScene,
 } from "./helpers/board";
 import { BOARD_ID, BOARD_NAME, baseMock, board } from "./helpers/fixtures";
+import { expectApart } from "./helpers/geometry";
 
 const OTHER_NAME = "課金まわりのブレスト";
 const OTHER_ID = "board-other";
@@ -28,20 +29,6 @@ function twoBoards() {
   mock.annotations[other.id] = [];
 
   return mock;
-}
-
-/** 2 つの要素の矩形が重ならないこと。 */
-async function expectApart(a: Locator, b: Locator): Promise<void> {
-  const [boxA, boxB] = await Promise.all([a.boundingBox(), b.boundingBox()]);
-  if (boxA === null || boxB === null) throw new Error("見えていない要素は比べられない");
-  const overlap =
-    boxA.x < boxB.x + boxB.width &&
-    boxB.x < boxA.x + boxA.width &&
-    boxA.y < boxB.y + boxB.height &&
-    boxB.y < boxA.y + boxA.height;
-  expect(overlap, `${JSON.stringify(boxA)} と ${JSON.stringify(boxB)} が重なる`).toBe(
-    false,
-  );
 }
 
 /**

@@ -9,6 +9,7 @@ import type { SceneElement } from "../excalidraw/annotation";
 import { readSceneFile, type ImportedScene } from "../excalidraw/transfer";
 import type { Exclusion } from "./exclusion";
 import { useBoardTransfer } from "./useBoardTransfer";
+import { deferred } from "../app/testDeferred";
 
 // `loadFromBlob` は Blob の読み取りと Excalidraw の復元が要り、jsdom では動かない
 // （`transfer.test.ts`）。読むところだけ差し替え、詰め替えは実物を通す。実物を
@@ -25,16 +26,6 @@ vi.mock("../excalidraw/transfer", async (importOriginal) => ({
  * 描き足しを確認なしで捨てない（読んでから訊く、ADR 0021）。読めなかったら
  * キャンバスに触らない。
  */
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 const imported = (patch: Partial<ImportedScene> = {}): ImportedScene => ({
   elements: [
