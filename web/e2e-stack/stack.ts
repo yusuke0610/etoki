@@ -36,8 +36,33 @@ export { expect };
  *
  * ページではなくブラウザの文脈で見る。2 つのタブを開く spec のぶんも拾う。
  * **止めずに記録する。** 外へ出られる環境では取れてしまい、画面は普通に描ける。
+ *
+ * **etoki が付ける CSP が、画面のどれかを止めていないことも見る**（ADR 0144）。
+ * `make dev` とモックの E2E には付かないので、止まっていることに気づけるのは
+ * ここだけ。止める相手が居る spec は `blockedByCSP` に、止まるはずの指令を渡す。
  */
-export const test = base.extend<{ staysInside: void }>({
+export const test = base.extend<{
+  staysInside: void;
+  blockedByCSP: string[];
+  respectsCSP: void;
+}>({
+  blockedByCSP: [[], { option: true }],
+  respectsCSP: [
+    async ({ context, blockedByCSP }, use) => {
+      const blocked: string[] = [];
+      context.on("console", (message) => {
+        // 違反の文は、止めた指令を引用符に入れて名乗る（引用符は文によって違う）。
+        // 文が変わって読めなくなったら、止まるはずの csp.spec.ts が落ちる。
+        const directive = /Content Security Policy directive:? ["']([\w-]+)/.exec(
+          message.text(),
+        );
+        if (directive?.[1] !== undefined) blocked.push(directive[1]);
+      });
+      await use();
+      expect([...new Set(blocked)].sort(), "CSP が止めた指令").toEqual(blockedByCSP);
+    },
+    { auto: true },
+  ],
   staysInside: [
     async ({ context, baseURL }, use) => {
       if (baseURL === undefined) throw new Error("baseURL が設定されていない");

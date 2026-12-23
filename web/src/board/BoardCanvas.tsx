@@ -6,6 +6,7 @@ import { canvasMermaidPasteFailure } from "../api/errorMessage";
 import { ErrorBoundary } from "../app/ErrorBoundary";
 import type { Theme } from "../app/theme";
 import type { AnnotationBox } from "../excalidraw/annotationOverlay";
+import { validateEmbeddable } from "../excalidraw/embeddable";
 import { isMaybeMermaidDefinition } from "../excalidraw/excalidrawMermaid";
 import { AnnotationOverlay } from "./annotations/AnnotationOverlay";
 import type { BoardErrorHandler } from "./useBoardNotify";
@@ -122,6 +123,7 @@ export function BoardCanvas({
         // 項目はこれでは消えないので、`board.css` で隠している。
         aiEnabled={false}
         onPaste={handlePaste}
+        validateEmbeddable={validateEmbeddable}
         renderTopRightUI={renderTopRightUI}
       >
         {children}

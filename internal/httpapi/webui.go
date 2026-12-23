@@ -102,8 +102,17 @@ func newWebUI(dir string) gin.HandlerFunc {
 	}
 }
 
+// webUICSP は画面の応答に付ける CSP。指令ごとの理由は setWebUIHeaders。
+const webUICSP = "script-src 'self'; form-action 'none'; frame-ancestors 'none'"
+
 // setWebUIHeaders は画面の応答に付ける守りのヘッダを置く（issue #147）。
 //
+//   - script-src 'self': 自分が配ったファイルのスクリプトだけを動かす（ADR 0144）。
+//     キャンバスは、要素に載った HTML を iframe の中に描く。その HTML は取り込んだ
+//     ファイルや貼り付けで外から入る。iframe は中身がインラインなので、この指令が
+//     引き継がれて止まる。
+//   - form-action 'none': その HTML に置いたフォームから、入力を外へ送らせない。
+//     etoki の画面にページごと送るフォームは無い。
 //   - frame-ancestors 'none': どのページからも iframe で埋め込ませない。
 //     **認証を設定していない構成では cookie が要らない**ので、埋め込まれた
 //     時点で etoki の API もそのまま通る（Origin は自分自身になるため、
@@ -112,14 +121,13 @@ func newWebUI(dir string) gin.HandlerFunc {
 //   - nosniff: 配るのは自分がビルドした成果物だけだが、Content-Type を
 //     推測させる理由も無い。
 //
-// **CSP はこの 1 指令だけにする。** script-src のような指令まで置くと、
-// Vite が配る画面（make dev）と etoki が配る画面（make start）で通る / 通らないが
-// 分かれる。埋め込みの禁止は配信元に依らない。
+// **make dev に効くのは frame-ancestors だけ**（web/vite.config.ts）。残りで画面が
+// 壊れていないことは、etoki が配る画面を開く make test-e2e-stack が見る。
 //
 // X-Frame-Options は置かない。frame-ancestors を解さないブラウザ向けの
 // 重複で、同じ判断を 2 つのヘッダに書くと片方だけ変わる。
 func setWebUIHeaders(c *gin.Context) {
-	c.Header("Content-Security-Policy", "frame-ancestors 'none'")
+	c.Header("Content-Security-Policy", webUICSP)
 	c.Header("X-Content-Type-Options", "nosniff")
 }
 

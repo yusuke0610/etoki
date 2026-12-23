@@ -101,7 +101,8 @@ func TestWebUI_ServesAssets(t *testing.T) {
 	}
 }
 
-// 画面は iframe に埋め込ませない（issue #147）。
+// 画面は iframe に埋め込ませず（issue #147）、自分が配ったものでないスクリプトと、
+// ページごと送るフォームを止める（ADR 0144）。
 //
 // **認証を設定していない構成では cookie が要らない。** 埋め込まれた時点で
 // etoki の API もそのまま通る（Origin は自分自身になるので ADR 0013 の検証も
@@ -109,7 +110,7 @@ func TestWebUI_ServesAssets(t *testing.T) {
 //
 // **index.html だけでなく asset にも掛かることを見る。** index だけに置く
 // 実装は、ここが 2 件になっていないと素通りする。
-func TestWebUI_ForbidsFraming(t *testing.T) {
+func TestWebUI_SetsSecurityHeaders(t *testing.T) {
 	t.Parallel()
 
 	r := newWebRouter(t, newWebDir(t))
@@ -122,8 +123,9 @@ func TestWebUI_ForbidsFraming(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 			}
-			if got := rec.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
-				t.Errorf("Content-Security-Policy = %q, want %q", got, "frame-ancestors 'none'")
+			const csp = "script-src 'self'; form-action 'none'; frame-ancestors 'none'"
+			if got := rec.Header().Get("Content-Security-Policy"); got != csp {
+				t.Errorf("Content-Security-Policy = %q, want %q", got, csp)
 			}
 			if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 				t.Errorf("X-Content-Type-Options = %q, want %q", got, "nosniff")

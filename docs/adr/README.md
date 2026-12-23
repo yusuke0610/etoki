@@ -130,3 +130,4 @@
 | [0140](0140-cap-auto-loaded-rules-per-scene.md)                  | 自動で読まれる規約に場面ごとの上限を置き、lint で守る                                | 採用                               |
 | [0142](0142-weekly-web-audit-with-accepted-list.md)              | web の依存の advisory は週 1 の `bun audit` で知り、受け入れたものは一覧で外す       | 採用                               |
 | [0143](0143-one-way-to-settle-a-review.md)                       | full review の決着は、いまの head を名指ししたまとめ 1 通りにし、PR のスキルを縮める | 採用                               |
+| [0144](0144-stop-scripts-inside-the-canvas.md)                   | etoki が配る画面の CSP で、キャンバスに入った HTML のスクリプトを止める              | 採用                               |
