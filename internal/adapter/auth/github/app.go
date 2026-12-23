@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yusuke0610/etoki/internal/baseurl"
 	"github.com/yusuke0610/etoki/port"
 )
 
@@ -124,6 +125,8 @@ func New(cfg Config) (*Provider, error) {
 	if p.http == nil {
 		p.http = &http.Client{Timeout: defaultTimeout}
 	}
+	// トークン交換は本文に client_secret を、利用者の取得はヘッダにトークンを載せる。
+	p.http = baseurl.KeepWithinOrigin("github auth", p.http)
 
 	return p, nil
 }

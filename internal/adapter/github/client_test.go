@@ -624,3 +624,43 @@ func TestGraphQLForbiddenIsSentinel(t *testing.T) {
 		t.Fatalf("CanWriteProject() = %v, want port.ErrForbidden", err)
 	}
 }
+
+// PAT を持つクライアントが、リダイレクトの検査（baseurl.KeepWithinOrigin）を
+// 通していること。同じホストの http への移動は net/http が止めないので、通し
+// 忘れると PAT が平文で出る。
+func TestNew_DoesNotCarryTokenAcrossRedirect(t *testing.T) {
+	t.Parallel()
+
+	var sent []string
+	c, err := github.New(github.Config{
+		BaseURL: "https://api.example.test",
+		Token:   testToken,
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			sent = append(sent, r.URL.String())
+			return &http.Response{
+				StatusCode: http.StatusPermanentRedirect,
+				Header:     http.Header{"Location": {"http://api.example.test/graphql"}},
+				Body:       http.NoBody,
+				Request:    r,
+			}, nil
+		})},
+	})
+	if err != nil {
+		t.Fatalf("New() = %v", err)
+	}
+
+	_, err = c.ListRepositories(t.Context())
+	if err == nil {
+		t.Fatal("ListRepositories() = nil, want error")
+	}
+	if strings.Contains(err.Error(), testToken) {
+		t.Errorf("error leaks the token: %v", err)
+	}
+	if len(sent) != 1 {
+		t.Errorf("sent = %v, want 最初の 1 回だけ", sent)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
