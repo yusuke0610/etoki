@@ -48,6 +48,9 @@ type sceneIndex struct {
 	// byID は要素の ID から引く。**削除済みも入れる。** 同じ ID の要素が並ぶ
 	// シーンもありうるので、1 つに絞らない。
 	byID map[string][]int
+	// live は要素の ID から、削除されていない要素を引く。同じ ID が並ぶなら最後の
+	// もの。矢印の端ごとに引くので、byID から探さず、先に 1 つに決めておく。
+	live map[string]int
 	// byFrame は frameId から、削除されていない要素を引く。
 	byFrame map[string][]int
 	// textsByContainer は containerId から、削除されていないテキストを引く。
@@ -57,6 +60,7 @@ type sceneIndex struct {
 func newSceneIndex(elements []Element) sceneIndex {
 	idx := sceneIndex{
 		byID:             make(map[string][]int, len(elements)),
+		live:             make(map[string]int, len(elements)),
 		byFrame:          make(map[string][]int),
 		textsByContainer: make(map[string][]int),
 	}
@@ -66,6 +70,7 @@ func newSceneIndex(elements []Element) sceneIndex {
 		if e.IsDeleted {
 			continue
 		}
+		idx.live[e.ID] = i
 		if e.FrameID != nil {
 			idx.byFrame[*e.FrameID] = append(idx.byFrame[*e.FrameID], i)
 		}
@@ -566,12 +571,11 @@ func (s Scene) boundArrows(annotationID string) []boundArrow {
 
 // element は ID で、削除されていない要素を引く。同じ ID が並ぶなら最後のもの。
 func (s Scene) element(id string) (Element, bool) {
-	for _, i := range slices.Backward(s.index.byID[id]) {
-		if e := s.Elements[i]; !e.IsDeleted {
-			return e, true
-		}
+	i, ok := s.index.live[id]
+	if !ok {
+		return Element{}, false
 	}
-	return Element{}, false
+	return s.Elements[i], true
 }
 
 // label は図形に紐づくテキスト（折り返す前の文字）を返す。無ければ空文字。

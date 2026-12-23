@@ -151,6 +151,25 @@ func TestAnnotationConnections_IgnoresDeleted(t *testing.T) {
 	}
 }
 
+// 結び先と同じ ID の要素が並ぶなら、削除されていないもののうち最後を読む。
+// 保存の口は ID の重なりを弾かないので、どれを読むかが決まっていないと、同じ
+// シーンのハッシュが版によって変わる。
+func TestAnnotationConnections_DuplicatedTargetID(t *testing.T) {
+	t.Parallel()
+
+	note := func(text, extra string) string {
+		return `{"id":"n","type":"text","text":"` + text + `","frameId":"annot-1"` + extra + `}`
+	}
+	s := scene(t, annotFrame, webBox, webLabel,
+		note("最初", ""), note("最後", ""), note("削除済み", `,"isDeleted":true`),
+		arrow("a1", "w", "n", "", "arrow", ""))
+
+	got := s.AnnotationConnections("annot-1")
+	if len(got) != 1 || got[0].To.Name != "最後" {
+		t.Errorf("AnnotationConnections() = %+v, want 終点の名前が「最後」", got)
+	}
+}
+
 // 囲みの外の矢印と、入れ子の frame の中の矢印は返さない（childTexts と同じ 1 段）。
 func TestAnnotationConnections_OnlyArrowsDirectlyInFrame(t *testing.T) {
 	t.Parallel()

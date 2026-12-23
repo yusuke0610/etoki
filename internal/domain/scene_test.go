@@ -509,20 +509,26 @@ func TestAnnotationTexts_KeepsElementOrder(t *testing.T) {
 }
 
 // 注釈ごとの読み取りが、シーン全体を辿り直さないこと。辿り直すと、かかる時間が
-// 「注釈の数 × 要素の数」になる。このシーン（約 3 MB）で数分かかり、そのあいだ
+// 「注釈の数 × 要素の数」になる。このシーン（約 9 MB）で数分かかり、そのあいだ
 // ボードの一覧が返らない。いまは 1 秒かからないので、遅い CI でも上限に届かない。
 func TestAnnotationReads_DoNotScanWholeScene(t *testing.T) {
 	t.Parallel()
 
 	const (
 		n     = 20_000
-		limit = 20 * time.Second
+		limit = 5 * time.Second
 	)
-	elements := make([]string, 0, 2*n)
+	elements := make([]string, 0, 7*n+1)
 	for i := range n {
 		elements = append(elements,
 			fmt.Sprintf(`{"id":"a%d","type":"frame","name":"n","customData":{"etoki":{}}}`, i),
-			fmt.Sprintf(`{"id":"w%d","type":"arrow","frameId":"a%d","startBinding":{"elementId":"a%d"}}`, i, i, i))
+			fmt.Sprintf(`{"id":"w%d","type":"arrow","frameId":"a%d","startBinding":{"elementId":"a%d"},"endBinding":{"elementId":"t"}}`, i, i, i))
+	}
+	// 矢印の結び先と同じ ID の、削除された要素を並べる。端を引くたびにこの並びを
+	// 辿る形でも、かかる時間は同じだけ伸びる。
+	elements = append(elements, `{"id":"t","type":"rectangle"}`)
+	for range 5 * n {
+		elements = append(elements, `{"id":"t","type":"rectangle","isDeleted":true}`)
 	}
 	s := scene(t, elements...)
 	annotations := s.Annotations()
