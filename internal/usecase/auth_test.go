@@ -39,9 +39,8 @@ func (f *fakeProvider) Exchange(_ context.Context, code, _ string) (port.Identit
 // fakeSessions は port.SessionRepository のメモリ実装。
 type fakeSessions struct {
 	mu       sync.Mutex
-	users    map[string]port.User       // id -> user
-	sessions map[string]port.Session    // tokenHash -> session
-	states   map[string]port.OAuthState // state -> 保存した内容
+	users    map[string]port.User    // id -> user
+	sessions map[string]port.Session // tokenHash -> session
 	seq      int
 }
 
@@ -49,7 +48,6 @@ func newFakeSessions() *fakeSessions {
 	return &fakeSessions{
 		users:    map[string]port.User{},
 		sessions: map[string]port.Session{},
-		states:   map[string]port.OAuthState{},
 	}
 }
 
@@ -141,27 +139,6 @@ func (f *fakeSessions) DeleteOtherSessions(
 	return deleted, nil
 }
 
-func (f *fakeSessions) SaveState(_ context.Context, st port.OAuthState) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.states[st.State] = st
-	return nil
-}
-
-func (f *fakeSessions) ConsumeState(
-	_ context.Context, state string, now time.Time,
-) (*port.OAuthState, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	saved, ok := f.states[state]
-	delete(f.states, state)
-	if !ok || !saved.ExpiresAt.After(now) {
-		return nil, nil
-	}
-	return &saved, nil
-}
-
 // allowedSubject はログインを通す相手。defaultProvider の利用者と同じ。
 const allowedSubject = "42"
 
@@ -185,19 +162,16 @@ func TestStartAndComplete(t *testing.T) {
 	provider, sessions := defaultProvider(), newFakeSessions()
 	svc := newAuthService(t, provider, sessions)
 
-	if _, err := svc.Start(t.Context(), "http://127.0.0.1:5173/api/auth/callback", ""); err != nil {
+	authorizeURL, pending, err := svc.Start("http://127.0.0.1:5173/api/auth/callback", "")
+	if err != nil {
 		t.Fatalf("Start() = %v", err)
 	}
-
-	var state string
-	for s := range sessions.states {
-		state = s
-	}
-	if state == "" {
-		t.Fatal("state が保存されていない")
+	// 持たせる state と送り出す state が違うと、戻ってきても照合できない。
+	if pending.State == "" || !strings.Contains(authorizeURL, "state="+pending.State+"&") {
+		t.Fatalf("state = %q が送り出す先に載っていない: %s", pending.State, authorizeURL)
 	}
 
-	result, err := svc.Complete(t.Context(), "code-1", state, "http://127.0.0.1:5173/api/auth/callback")
+	result, err := svc.Complete(t.Context(), "code-1", &pending, "http://127.0.0.1:5173/api/auth/callback")
 	if err != nil {
 		t.Fatalf("Complete() = %v", err)
 	}
@@ -219,90 +193,59 @@ func TestStartAndComplete(t *testing.T) {
 	}
 }
 
-// ログインの開始には回数の上限がある（issue #147）。
-//
-// **ログインしていなくても書き込みが起きる口。** 1 回ごとに state が 1 つ保存
-// され、掃除は期限切れしか消さないので、上限が無いと窓のあいだ叩かれた回数だけ
-// 表が育つ。
-//
-// **断ったぶんを保存していないことまで見る。** 上限を state の保存より後ろで
-// 見る実装は、エラーの検査だけでは素通りする。守ろうとしている当のものが
-// 増えている。
-func TestStart_LimitsLoginStarts(t *testing.T) {
+// state は毎回違う。同じ値を配ると、他人の始めたログインの戻りと見分けられない。
+func TestStart_IssuesDistinctStates(t *testing.T) {
 	t.Parallel()
 
-	sessions := newFakeSessions()
-	now := authNow
-	svc := usecase.NewAuthService(defaultProvider(), sessions, allowedSubject,
-		usecase.WithAuthClock(func() time.Time { return now }))
+	svc := newAuthService(t, defaultProvider(), newFakeSessions())
 
-	for i := range usecase.MaxLoginStarts {
-		if _, err := svc.Start(t.Context(), "", ""); err != nil {
-			t.Fatalf("%d 回目の Start() = %v", i+1, err)
+	seen := map[string]bool{}
+	for range 100 {
+		state := startLogin(t, svc).State
+		if seen[state] {
+			t.Fatalf("同じ state を 2 度発行している: %q", state)
 		}
-	}
-
-	saved := len(sessions.states)
-	if _, err := svc.Start(t.Context(), "", ""); !errors.Is(err, usecase.ErrRateLimited) {
-		t.Fatalf("上限を超えた Start() = %v, want ErrRateLimited", err)
-	}
-	if len(sessions.states) != saved {
-		t.Errorf("断ったのに state が増えている: %d -> %d", saved, len(sessions.states))
-	}
-
-	// 窓（StateTTL）を出れば通る。**上限は永久に閉じるものではない。**
-	now = authNow.Add(usecase.StateTTL + time.Second)
-	if _, err := svc.Start(t.Context(), "", ""); err != nil {
-		t.Errorf("窓を出たあとの Start() = %v, want nil", err)
+		seen[state] = true
 	}
 }
 
-// state は単回使用。使い回せると CSRF 対策にならない。
-func TestComplete_RejectsReusedState(t *testing.T) {
+// このブラウザで始めていない戻りは通さない。**認証基盤も叩かせない。**
+func TestComplete_RejectsLoginNotStartedHere(t *testing.T) {
 	t.Parallel()
 
 	provider, sessions := defaultProvider(), newFakeSessions()
 	svc := newAuthService(t, provider, sessions)
 
-	if _, err := svc.Start(t.Context(), "http://127.0.0.1/api/auth/callback", ""); err != nil {
-		t.Fatalf("Start() = %v", err)
-	}
-	var state string
-	for s := range sessions.states {
-		state = s
-	}
-
-	if _, err := svc.Complete(t.Context(), "code-1", state, ""); err != nil {
-		t.Fatalf("1 回目の Complete() = %v", err)
-	}
-	if _, err := svc.Complete(t.Context(), "code-1", state, ""); !errors.Is(err, usecase.ErrInvalidInput) {
-		t.Fatalf("2 回目の Complete() = %v, want ErrInvalidInput", err)
-	}
-}
-
-func TestComplete_RejectsUnknownState(t *testing.T) {
-	t.Parallel()
-
-	svc := newAuthService(t, defaultProvider(), newFakeSessions())
-
-	_, err := svc.Complete(t.Context(), "code-1", "never-issued", "")
+	_, err := svc.Complete(t.Context(), "code-1", nil, "")
 	if !errors.Is(err, usecase.ErrInvalidInput) {
 		t.Fatalf("Complete() = %v, want ErrInvalidInput", err)
 	}
+	if provider.exchangeCode != "" {
+		t.Errorf("照合する前に Exchange している: %q", provider.exchangeCode)
+	}
+	if len(sessions.sessions) != 0 {
+		t.Errorf("セッションを張っている: %+v", sessions.sessions)
+	}
 }
 
-// state が通らないリクエストで認証基盤を叩かせない。
-func TestComplete_DoesNotExchangeWithBadState(t *testing.T) {
+// 戻り先はブラウザから戻った値なので、もう一度検証する。始めたときの検証だけに
+// 頼ると、書き換えた cookie でログインの直後に外のサイトへ送り出せる。
+func TestComplete_RejectsTamperedReturnTo(t *testing.T) {
 	t.Parallel()
 
-	provider := defaultProvider()
-	svc := newAuthService(t, provider, newFakeSessions())
+	provider, sessions := defaultProvider(), newFakeSessions()
+	svc := newAuthService(t, provider, sessions)
 
-	if _, err := svc.Complete(t.Context(), "code-1", "bogus", ""); err == nil {
-		t.Fatal("Complete() = nil, want error")
+	pending := startLogin(t, svc)
+	pending.ReturnTo = "https://evil.example/"
+
+	if result, err := svc.Complete(t.Context(), "code-1", &pending, ""); !errors.Is(
+		err, usecase.ErrInvalidInput,
+	) {
+		t.Fatalf("Complete() = (%+v, %v), want ErrInvalidInput", result, err)
 	}
-	if provider.exchangeCode != "" {
-		t.Errorf("state を照合する前に Exchange している: %q", provider.exchangeCode)
+	if len(sessions.sessions) != 0 {
+		t.Errorf("セッションを張っている: %+v", sessions.sessions)
 	}
 }
 
@@ -312,14 +255,8 @@ func TestResolve(t *testing.T) {
 	provider, sessions := defaultProvider(), newFakeSessions()
 	svc := newAuthService(t, provider, sessions)
 
-	if _, err := svc.Start(t.Context(), "", ""); err != nil {
-		t.Fatalf("Start() = %v", err)
-	}
-	var state string
-	for s := range sessions.states {
-		state = s
-	}
-	result, err := svc.Complete(t.Context(), "code-1", state, "")
+	pending := startLogin(t, svc)
+	result, err := svc.Complete(t.Context(), "code-1", &pending, "")
 	if err != nil {
 		t.Fatalf("Complete() = %v", err)
 	}
@@ -359,20 +296,15 @@ func TestResolve_IgnoresUnknownToken(t *testing.T) {
 // ログインを通す相手（#492）
 // ---------------------------------------------------------------------------
 
-// startedState はログインを始め、保存された state を返す。
-func startedState(t *testing.T, svc *usecase.AuthService, sessions *fakeSessions) string {
+// startLogin はログインを始め、ブラウザに持たせるものを返す。
+func startLogin(t *testing.T, svc *usecase.AuthService) usecase.PendingLogin {
 	t.Helper()
 
-	if _, err := svc.Start(t.Context(), "", ""); err != nil {
+	_, pending, err := svc.Start("", "")
+	if err != nil {
 		t.Fatalf("Start() = %v", err)
 	}
-	sessions.mu.Lock()
-	defer sessions.mu.Unlock()
-	for s := range sessions.states {
-		return s
-	}
-	t.Fatal("state が保存されていない")
-	return ""
+	return pending
 }
 
 // 通す相手でなければ断る。**断った相手について何も書かないことまで見る。**
@@ -394,7 +326,8 @@ func TestComplete_RejectsUserNotAllowed(t *testing.T) {
 			provider.identity = identity
 			svc := newAuthService(t, provider, sessions)
 
-			_, err := svc.Complete(t.Context(), "code-1", startedState(t, svc, sessions), "")
+			pending := startLogin(t, svc)
+			_, err := svc.Complete(t.Context(), "code-1", &pending, "")
 			if !errors.Is(err, usecase.ErrLoginNotAllowed) {
 				t.Fatalf("Complete() = %v, want ErrLoginNotAllowed", err)
 			}
@@ -435,7 +368,8 @@ func TestComplete_RejectsEveryoneWithoutAllowedSubject(t *testing.T) {
 			svc := usecase.NewAuthService(provider, sessions, tc.allowed,
 				usecase.WithAuthClock(func() time.Time { return authNow }))
 
-			_, err := svc.Complete(t.Context(), "code-1", startedState(t, svc, sessions), "")
+			pending := startLogin(t, svc)
+			_, err := svc.Complete(t.Context(), "code-1", &pending, "")
 			if !errors.Is(err, usecase.ErrLoginNotAllowed) {
 				t.Fatalf("Complete() = %v, want ErrLoginNotAllowed", err)
 			}
@@ -455,7 +389,8 @@ func TestResolve_IgnoresSessionOfUserNoLongerAllowed(t *testing.T) {
 	provider, sessions := defaultProvider(), newFakeSessions()
 	before := newAuthService(t, provider, sessions)
 
-	result, err := before.Complete(t.Context(), "code-1", startedState(t, before, sessions), "")
+	pending := startLogin(t, before)
+	result, err := before.Complete(t.Context(), "code-1", &pending, "")
 	if err != nil {
 		t.Fatalf("Complete() = %v", err)
 	}
@@ -479,7 +414,8 @@ func TestResolve_IgnoresSessionOfMissingUser(t *testing.T) {
 	provider, sessions := defaultProvider(), newFakeSessions()
 	svc := newAuthService(t, provider, sessions)
 
-	result, err := svc.Complete(t.Context(), "code-1", startedState(t, svc, sessions), "")
+	pending := startLogin(t, svc)
+	result, err := svc.Complete(t.Context(), "code-1", &pending, "")
 	if err != nil {
 		t.Fatalf("Complete() = %v", err)
 	}
@@ -510,6 +446,8 @@ func TestSanitizeReturnTo(t *testing.T) {
 		// フラグメントは捨てる。ブラウザは Location のフラグメントを送って
 		// こないので、持ち回っても届かない。
 		{"フラグメントは落とす", "/?board=b#frame", "/?board=b"},
+		{"日本語のパス", "/絵", "/%E7%B5%B5"},
+		{"上限ちょうど", "/" + strings.Repeat("a", usecase.MaxReturnToBytes-1), "/" + strings.Repeat("a", usecase.MaxReturnToBytes-1)},
 	}
 	for _, tc := range allowed {
 		t.Run(tc.name, func(t *testing.T) {
@@ -521,6 +459,11 @@ func TestSanitizeReturnTo(t *testing.T) {
 			}
 			if got != tc.want {
 				t.Errorf("SanitizeReturnTo(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+			// Start と Complete の 2 回通る。2 回目で変わると、始めたときに
+			// 通した戻り先へ戻れない。
+			if again, err := usecase.SanitizeReturnTo(got); err != nil || again != got {
+				t.Errorf("2 回目の SanitizeReturnTo(%q) = (%q, %v), want 変わらない", got, again, err)
 			}
 		})
 	}
@@ -537,6 +480,9 @@ func TestSanitizeReturnTo(t *testing.T) {
 		{"スキームだけ", "javascript:alert(1)"},
 		{"パスで始まらない", "board-1"},
 		{"壊れた URL", "/%zz"},
+		{"長すぎる", "/" + strings.Repeat("a", usecase.MaxReturnToBytes)},
+		// 受け取った長さは上限の内側で、整えると超える。
+		{"整えると長すぎる", "/" + strings.Repeat("絵", usecase.MaxReturnToBytes/6)},
 	}
 	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {
@@ -555,21 +501,18 @@ func TestSanitizeReturnTo(t *testing.T) {
 	}
 }
 
-// 弾いた戻り先では state を発行しない。発行してしまうと、400 を返した分だけ
-// 表が育つ。
+// 弾いた戻り先ではログインを始めない。
 func TestStart_RejectsForeignReturnTo(t *testing.T) {
 	t.Parallel()
 
-	provider, sessions := defaultProvider(), newFakeSessions()
-	svc := newAuthService(t, provider, sessions)
+	svc := newAuthService(t, defaultProvider(), newFakeSessions())
 
-	if _, err := svc.Start(t.Context(), "", "https://evil.example/"); !errors.Is(
-		err, usecase.ErrInvalidInput,
-	) {
+	authorizeURL, pending, err := svc.Start("", "https://evil.example/")
+	if !errors.Is(err, usecase.ErrInvalidInput) {
 		t.Fatalf("Start() = %v, want ErrInvalidInput", err)
 	}
-	if len(sessions.states) != 0 {
-		t.Errorf("弾いたのに state を保存している: %v", sessions.states)
+	if authorizeURL != "" || pending != (usecase.PendingLogin{}) {
+		t.Errorf("弾いたのに始めている: %q %+v", authorizeURL, pending)
 	}
 }
 
@@ -578,18 +521,14 @@ func TestStart_RejectsForeignReturnTo(t *testing.T) {
 func TestComplete_CarriesReturnTo(t *testing.T) {
 	t.Parallel()
 
-	provider, sessions := defaultProvider(), newFakeSessions()
-	svc := newAuthService(t, provider, sessions)
+	svc := newAuthService(t, defaultProvider(), newFakeSessions())
 
-	if _, err := svc.Start(t.Context(), "", "/?board=board-1"); err != nil {
+	_, pending, err := svc.Start("", "/?board=board-1")
+	if err != nil {
 		t.Fatalf("Start() = %v", err)
 	}
-	var state string
-	for s := range sessions.states {
-		state = s
-	}
 
-	result, err := svc.Complete(t.Context(), "code-1", state, "")
+	result, err := svc.Complete(t.Context(), "code-1", &pending, "")
 	if err != nil {
 		t.Fatalf("Complete() = %v", err)
 	}
@@ -606,7 +545,8 @@ func TestComplete_CarriesReturnTo(t *testing.T) {
 func signIn(t *testing.T, svc *usecase.AuthService, sessions *fakeSessions) string {
 	t.Helper()
 
-	result, err := svc.Complete(t.Context(), "code-1", startedState(t, svc, sessions), "")
+	pending := startLogin(t, svc)
+	result, err := svc.Complete(t.Context(), "code-1", &pending, "")
 	if err != nil {
 		t.Fatalf("Complete() = %v", err)
 	}

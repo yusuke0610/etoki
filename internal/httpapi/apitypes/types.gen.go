@@ -1287,13 +1287,13 @@ type ItemKind string
 
 // LoginRequest ログイン開始のリクエストボディ。**省略できる。**
 //
-// 戻り先は state と一緒にサーバーが持ち、コールバックの URL には載せない
-// （ADR 0059）。載せると、認可基盤から戻ってきた URL の中身が戻り先を
-// 決めることになり、オープンリダイレクトを塞ぐ責任が毎回の照合に移る。
+// 戻り先は state と一緒に cookie に持たせ、コールバックの URL には載せない
+// （ADR 0059 / 0145）。載せると、認可基盤から戻ってきた URL の中身が戻り先を
+// 決めることになる。
 type LoginRequest struct {
 	// ReturnTo ログイン後に戻す先。**自オリジンの相対パスだけ**（`/` で始まり
-	// `//` では始まらない）。それ以外は 400 で弾く。省略と空文字は
-	// 「`/` に戻す」。
+	// `//` では始まらない）。それ以外と、長すぎるもの（cookie に
+	// 載らない）は 400 で弾く。省略と空文字は「`/` に戻す」。
 	ReturnTo *string `json:"returnTo,omitempty"`
 }
 
@@ -1682,9 +1682,6 @@ type RequestTooLarge = ErrorResponse
 
 // SceneTooLarge 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。
 type SceneTooLarge = ErrorResponse
-
-// TooManyLoginStarts 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。
-type TooManyLoginStarts = ErrorResponse
 
 // TooManyRequests 失敗したときの本文。打ち手は `code` で分け、`error` は手掛かりに留める。
 type TooManyRequests = ErrorResponse
