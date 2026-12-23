@@ -446,8 +446,9 @@ func TestLogin_PendingCookieIsHardened(t *testing.T) {
 			deps, _, _ := newAuthDeps(t, &stubProvider{})
 			deps.PublicURL = publicURL
 			r := httpapi.NewRouter(deps)
-			// ブラウザは 4096 バイトを超える cookie を黙って捨てる。いちばん長い
-			// 戻り先でも収まることを見る。
+			// 戻るときは、始めたログインすべての cookie が一緒に送られる。いちばん
+			// 長い戻り先で 10 個並べても、プロキシのヘッダの上限に多い 8 KB に
+			// 収まることを見る。
 			longest := "/" + strings.Repeat("a", usecase.MaxReturnToBytes-1)
 			_, login := startLogin(t, r, map[string]string{"returnTo": longest})
 
@@ -466,8 +467,8 @@ func TestLogin_PendingCookieIsHardened(t *testing.T) {
 			if login.MaxAge != int(usecase.StateTTL.Seconds()) {
 				t.Errorf("MaxAge = %d, want StateTTL", login.MaxAge)
 			}
-			if len(login.Raw) > 4096 {
-				t.Errorf("cookie が %d バイトある, want 4096 以下", len(login.Raw))
+			if sent := 10 * len(login.Name+"="+login.Value+"; "); sent > 8<<10 {
+				t.Errorf("10 個並べた cookie が %d バイトある, want 8 KB 以下", sent)
 			}
 		})
 	}

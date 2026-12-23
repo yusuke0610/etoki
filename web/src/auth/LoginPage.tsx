@@ -3,7 +3,12 @@ import { useCallback, useEffect, useState } from "react";
 import { authApi } from "../api/boards";
 import { describeFailure, type Failure } from "../api/errorMessage";
 import { ErrorNotice } from "../app/ErrorNotice";
-import { parseLoginReturn, withoutLoginReturn } from "../app/location";
+import {
+  boardLocationUrl,
+  parseBoardLocation,
+  parseLoginReturn,
+  withoutLoginReturn,
+} from "../app/location";
 import { Wordmark } from "../app/Wordmark";
 
 /**
@@ -81,8 +86,11 @@ export function LoginPage() {
       //
       // **戻り先はサーバーが cookie に持たせる**（state と一緒、ADR 0145）。認可の
       // 往復の URL には載らない。自オリジン以外は 400 で弾かれる。
+      //
+      // **渡すのは etoki が読む分だけ。** ほかから付いてきた param まで渡すと、
+      // それが長いだけで弾かれ（cookie に載せるので上限がある）、ログインできない。
       const { authorizeUrl } = await authApi.start(
-        window.location.pathname + window.location.search,
+        boardLocationUrl(parseBoardLocation(window.location.search)),
       );
       window.location.assign(authorizeUrl);
     } catch (e) {
