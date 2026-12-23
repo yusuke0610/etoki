@@ -28,6 +28,9 @@ import { FAKE_ADDR } from "./addresses";
 
 export { expect };
 
+/** CSP の違反を、画面の中から `respectsCSP` へ渡す口。 */
+type ReportsCSPViolation = { reportCSPViolation: (directive: string) => Promise<void> };
+
 /**
  * spec が使う `test`。**どの spec でも、配信元の外へ出た通信が無いことを見る**
  * （#114）。ビルドした画面を etoki が配る構成でしか、配り漏れたフォントを外の
@@ -50,13 +53,17 @@ export const test = base.extend<{
   respectsCSP: [
     async ({ context, blockedByCSP }, use) => {
       const blocked: string[] = [];
-      context.on("console", (message) => {
-        // 違反の文は、止めた指令を引用符に入れて名乗る（引用符は文によって違う）。
-        // 文が変わって読めなくなったら、止まるはずの csp.spec.ts が落ちる。
-        const directive = /Content Security Policy directive:? ["']([\w-]+)/.exec(
-          message.text(),
-        );
-        if (directive?.[1] !== undefined) blocked.push(directive[1]);
+      await context.exposeBinding("reportCSPViolation", (_source, directive: string) => {
+        blocked.push(directive);
+      });
+      // **コンソールの文ではなく、ブラウザのイベントで受ける。** eval と WebAssembly の
+      // 違反は例外として投げられ、呼んだ側が捕まえればコンソールには何も出ない。
+      // 指令は、文書で決めた名前（script-src）に丸める。
+      await context.addInitScript(() => {
+        document.addEventListener("securitypolicyviolation", (event) => {
+          const report = (window as unknown as ReportsCSPViolation).reportCSPViolation;
+          void report(event.effectiveDirective.replace(/-(elem|attr)$/, ""));
+        });
       });
       await use();
       expect([...new Set(blocked)].sort(), "CSP が止めた指令").toEqual(blockedByCSP);
