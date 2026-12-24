@@ -26,6 +26,7 @@ import { BoardCanvas } from "./BoardCanvas";
 import { BoardContext } from "./BoardContext";
 import { BoardMenu } from "./BoardMenu";
 import { BoardStatus } from "./BoardStatus";
+import { returnLostFocusToCanvas } from "./canvasFocus";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { AnnotationsTabContent } from "./PanelTabContents";
 import { PremiseDialog } from "./premise/PremiseDialog";
@@ -579,6 +580,13 @@ export function BoardPage({
     ? "保存してから作成先を変更できます"
     : exclusive.reasonFor("changeTarget");
 
+  // 右上の「保存」。押したボタンは消えるので、終わったら焦点をキャンバスへ戻す
+  // （`returnLostFocusToCanvas`、#616）。⌘/Ctrl+S は焦点を動かさないので要らない。
+  const saveFromButton = useCallback(async () => {
+    await save();
+    returnLostFocusToCanvas(canvasFrame.current);
+  }, [save]);
+
   // 右上に出す。ボード名・未保存・「保存」・「絵解き」（`BoardStatus`）。**描くたびに
   // 作り直さない**（ADR 0065）。依存にはプリミティブと、同一性の保たれた関数だけを置く。
   const topRightUI = useMemo(
@@ -590,7 +598,7 @@ export function BoardPage({
         renaming={renaming}
         onRename={() => void rename()}
         dirty={dirty}
-        onSave={() => void save()}
+        onSave={() => void saveFromButton()}
         onEkidoki={() => void startEkidoki()}
         canSave={canSave}
         saveBlocked={saveBlocked}
@@ -604,7 +612,7 @@ export function BoardPage({
       renaming,
       rename,
       dirty,
-      save,
+      saveFromButton,
       startEkidoki,
       canSave,
       saveBlocked,
