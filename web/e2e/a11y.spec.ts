@@ -1184,6 +1184,37 @@ for (const colorScheme of ["light", "dark"] as const) {
 }
 
 /**
+ * `expectNoAxeViolations` が、フェードの途中の色を測らないこと。
+ *
+ * 通知は 150ms かけて現れる。待たずに掛けると、薄いままのボタンを
+ * コントラスト不足と読む。CI で 100 回に 1 回ほど落ち、`retries` に吸われて緑の
+ * まま 2 か月残っていた。**フェードを引き延ばして、待たなければ必ず落ちる形に
+ * する。** 元の長さのままでは、待つのをやめてもほとんどの回が通る。
+ */
+test("現れる途中の通知は、出そろってから axe に掛ける", async ({ page }) => {
+  const mock = baseMock();
+  mock.saveSceneError = {
+    status: 500,
+    body: { code: "internal", error: "internal error" },
+  };
+  await openBoardWithMock(page, mock);
+  await page.addStyleTag({
+    content: ".notification { animation-duration: 3s !important; }",
+  });
+  await drawRectangle(page);
+  await saveScene(page);
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("保存できませんでした");
+  // フェードを外したり名前を変えたりすると、待つものが無くなって何も見ない
+  // テストになる。まだ動いていることを先に確かめる。
+  expect(
+    await alert.evaluate((el) => el.getAnimations().map((a) => a.playState)),
+  ).toEqual(["running"]);
+
+  await expectNoAxeViolations(page);
+});
+
+/**
  * キャンバスの中に置いた etoki の部品が、etoki の色を読んでいるか（ADR 0065）。
  *
  * **axe では見えない。** ライブラリの層に重なっていて背景が決まらないので、
