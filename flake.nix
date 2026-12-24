@@ -112,7 +112,17 @@
               # flake.lock の外側で起きるため、固定が効かなくなる。web の
               # @playwright/test は、ここで渡すブラウザ（playwright-driver）と
               # 同じバージョンに固定しておく必要がある（ADR 0012）。
-              export PLAYWRIGHT_BROWSERS_PATH="${pkgs.playwright-driver.browsers}"
+              #
+              # E2E が使うのは Chromium だけなので、Firefox と WebKit は外す。
+              # 全部入りは 2 倍以上の量を落とし、使わない WebKit の取得の失敗で CI が
+              # 落ちたこともある。**`browsers-chromium` に替えない。** headless の
+              # 起動に要る chromium-headless-shell が入っておらず、E2E が起動しない。
+              export PLAYWRIGHT_BROWSERS_PATH="${
+                pkgs.playwright-driver.selectBrowsers {
+                  withFirefox = false;
+                  withWebkit = false;
+                }
+              }"
               export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
               # 対話的に入ったときだけ挨拶する。Makefile は devShell の外から

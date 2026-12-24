@@ -12,7 +12,7 @@ import { FAKE_ADDR, STACK_ADDR } from "./e2e-stack/addresses";
  * 落とす（`eslint.config.js`）。混ぜると、どちらの約束を見ているテストなのかが
  * 読めなくなる。
  *
- * ブラウザは devShell（`playwright-driver.browsers`）が提供する。
+ * ブラウザは devShell（nixpkgs の `playwright-driver`）が提供する。
  */
 const baseURL = `http://${STACK_ADDR}`;
 
