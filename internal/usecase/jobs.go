@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -24,6 +25,15 @@ var ErrJobNotFound = errors.New("etoki: job not found")
 // 結果はメモリだけに持つ。誰も取りに来ない結果が溜まり続けないよう、終わった
 // 時刻から数えて捨てる。走っている間は数えない。
 const DefaultJobRetention = time.Hour
+
+// MaxFinishedJobs は、同じ組（jobRequest.group）で残しておく成功したジョブの数
+// （ADR 0147）。
+//
+// 画面は受け取ったあともジョブを捨てない（開き直したときに戻すため）ので、数を
+// 絞らないと、引き直すたびに保持の期限まで溜まる。画面が並べて見せる件数
+// （web の MAX_INTERPRETATIONS）と揃えてある。ずれても壊れないが、開き直す前後で
+// 選べる結果の数が変わる。
+const MaxFinishedJobs = 5
 
 // jobTimeoutMargin は、ジョブのうち LLM の呼び出しの外で使ってよい時間の合計
 // （ADR 0104）。応答の解析、再送の本文の組み立て、結果の保存がここに入る。
@@ -72,6 +82,10 @@ type Job[In, R any] struct {
 	Input In
 	// Result は Status が JobSucceeded のときだけ入る。
 	Result *R
+	// Outdated は、始めたときの入力がいまとは違うか。Status が JobSucceeded の
+	// ときだけ意味を持つ。**置き場（jobTable）は入れない。** いまの入力を知って
+	// いるのは種類ごとの口（InterpretationJobs）なので、返すときにそちらが入れる。
+	Outdated bool
 	// Err は Status が JobFailed のときだけ入る。写し替えは呼び出し側（HTTP）が
 	// sentinel で行う。
 	Err error
@@ -164,6 +178,8 @@ type jobTable[In, R any] struct {
 	// 同じ入力のジョブが 2 つ走る。
 	mu   sync.Mutex
 	jobs map[string]*jobEntry[In, R]
+	// finished は終わったジョブの通し番号（jobEntry.finishedSeq）。
+	finished int
 }
 
 // jobEntry は jobTable の中の 1 件。外へは Job のコピーで返す。
@@ -171,11 +187,16 @@ type jobEntry[In, R any] struct {
 	boardID string
 	// key は同じ入力かを見る鍵。**中身まで入れる。** 同じ注釈 ID でも、保存で
 	// 内容が変われば別の入力。
-	key        string
+	key string
+	// group は、残す数を一緒に数える組（jobRequest.group）。
+	group      string
 	attrs      []any
 	job        Job[In, R]
 	finishedAt time.Time
-	cancel     context.CancelFunc
+	// finishedSeq は終わった順。時刻は同じ値が並びうるので、どれが古いかは
+	// こちらで決める。
+	finishedSeq int
+	cancel      context.CancelFunc
 }
 
 // jobRequest は始めるジョブ 1 件ぶん。prepare が揃える。
@@ -183,6 +204,9 @@ type jobRequest[In, R any] struct {
 	input In
 	// key は同じ入力かを見る鍵（jobEntry.key）。
 	key string
+	// group は、終わったジョブを残す数を一緒に数える組。解釈なら注釈の ID。
+	// key と違い、保存で内容が変わっても同じ。
+	group string
 	// attrs はログでこのジョブを名指す属性。
 	attrs []any
 	// run は枠を取ったあとに、リクエストから切り離した ctx で呼ばれる。
@@ -246,6 +270,7 @@ func (t *jobTable[In, R]) start(
 	e := &jobEntry[In, R]{
 		boardID: boardID,
 		key:     req.key,
+		group:   req.group,
 		attrs:   req.attrs,
 		job: Job[In, R]{
 			ID:        randomJobID(),
@@ -295,6 +320,8 @@ func (t *jobTable[In, R]) finish(e *jobEntry[In, R], result R, err error) {
 	defer t.mu.Unlock()
 
 	e.finishedAt = t.now()
+	t.finished++
+	e.finishedSeq = t.finished
 	if err != nil {
 		e.job.Status = JobFailed
 		e.job.Err = err
@@ -306,6 +333,29 @@ func (t *jobTable[In, R]) finish(e *jobEntry[In, R], result R, err error) {
 	}
 	e.job.Status = JobSucceeded
 	e.job.Result = &result
+	t.trim(e.boardID, e.group)
+}
+
+// trim は同じ組の成功したジョブを MaxFinishedJobs 件まで残し、先に終わったもの
+// から捨てる。鍵を握って呼ぶ。
+//
+// **始めた順ではなく終わった順で決める。** 始めた順だと、時間のかかったジョブが
+// 終わった瞬間に捨てられ、払った結果を誰も受け取れない。**失敗は数えない。** 失敗が
+// 続いただけで、払って得た結果が押し出される。
+func (t *jobTable[In, R]) trim(boardID, group string) {
+	var done []*jobEntry[In, R]
+	for _, e := range t.jobs {
+		if e.boardID == boardID && e.group == group && e.job.Status == JobSucceeded {
+			done = append(done, e)
+		}
+	}
+	if len(done) <= MaxFinishedJobs {
+		return
+	}
+	slices.SortFunc(done, func(a, b *jobEntry[In, R]) int { return cmp.Compare(b.finishedSeq, a.finishedSeq) })
+	for _, e := range done[MaxFinishedJobs:] {
+		delete(t.jobs, e.job.ID)
+	}
 }
 
 // logFailure は失敗を残す。リクエストに結びつかないので、HTTP 層の記録は通らない。
@@ -373,7 +423,7 @@ func (t *jobTable[In, R]) list(boardID string) []Job[In, R] {
 // discard はジョブを要らないものとして捨てる。
 //
 // 走っていれば止める（ctx が切れ、アダプタが応じれば枠が戻る）。終わっていれば
-// 結果を捨てるだけ。**どちらも同じ操作にしてある。** 画面が結果を受け取り終えた
+// 結果を捨てるだけ。**どちらも同じ操作にしてある。** 画面が結果を要らなくなった
 // ときも、利用者が取り消したときも、言いたいことは「このジョブはもう要らない」で
 // 同じ。
 func (t *jobTable[In, R]) discard(boardID, jobID string) error {

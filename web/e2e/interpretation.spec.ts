@@ -47,8 +47,8 @@ test.describe("解釈と作成", () => {
 
     mock.interpretJobRunning = false;
     await expect(detail.getByRole("button", { name: "GitHub に作成する" })).toBeVisible();
-    // 受け取り終えたジョブは捨てる。
-    await expect.poll(() => mock.jobDiscards.length).toBe(1);
+    // 受け取ってもジョブは捨てない（ADR 0147）。もう一度開き直しても結果が出る。
+    expect(mock.jobDiscards).toHaveLength(0);
   });
 
   // 走っている絵解きは、押した人が止められる（#330）。止めないと上限まで枠を

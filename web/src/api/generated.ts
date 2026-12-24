@@ -679,9 +679,12 @@ export interface paths {
         };
         /**
          * 解釈のジョブを返す
-         * @description ボードを開き直したとき、走っている解釈と、終わっているが受け取って
-         *     いない解釈を知るための口（ADR 0085）。始めた順。**結果は含めない。**
-         *     取るのは `getInterpretationJob`。
+         * @description ボードを開き直したとき、走っている解釈と、終わった解釈を知るための口
+         *     （ADR 0085）。始めた順。**結果は含めない。** 取るのは
+         *     `getInterpretationJob`。
+         *
+         *     終わったジョブは、受け取ったあとも残る（ADR 0147）。成功したものは注釈
+         *     ごとに新しい数件まで、どれも終わってから一定の時間まで。
          *
          *     このボードのジョブを、始めた利用者によらず返す（ADR 0124）。
          */
@@ -718,7 +721,7 @@ export interface paths {
         post?: never;
         /**
          * 解釈のジョブを要らないものとして捨てる
-         * @description 走っていれば止める。終わっていれば結果を捨てる。**取り消しと受け取り済みを
+         * @description 走っていれば止める。終わっていれば結果を捨てる。**取り消しと結果の破棄を
          *     同じ操作にしてある。** どちらも言いたいことは「このジョブはもう要らない」で
          *     同じ（ADR 0085）。捨てたジョブは `getInterpretationJob` でも
          *     `listInterpretationJobs` でも出ない。
@@ -1838,10 +1841,26 @@ export interface components {
              *     と同じ作り方で、保存のあとにそちらと比べる（ADR 0123）。
              */
             interpretationInput: string;
+            /**
+             * @description このジョブが読んだ画像の要約（ADR 0147）。画像なしで読んだなら省略する。
+             *     値に意味は無く、等しいかだけを見る。画面がいまのキャンバスから書き出した
+             *     画像の要約と比べる。サーバーは画像がいまの絵と同じかを確かめられない
+             *     （ADR 0018）。
+             */
+            imageDigest?: string;
             /** @enum {string} */
             status: "running" | "succeeded" | "failed";
             /** Format: date-time */
             startedAt: string;
+            /**
+             * @description いまの絵の結果としては使えないか（ADR 0147）。`status` が `succeeded` の
+             *     ときだけ意味を持ち、ほかでは false。
+             *
+             *     true になるのは、保存で `interpretationInput` が変わったか、解釈のあとに
+             *     この注釈の run が記録されたとき。後者はそのまま作成しても 409
+             *     （`creation_conflict`）で止まる。**画像が変わったかは見ていない。**
+             */
+            outdated: boolean;
             result?: components["schemas"]["InterpretationResult"];
             error?: components["schemas"]["ErrorResponse"];
         };

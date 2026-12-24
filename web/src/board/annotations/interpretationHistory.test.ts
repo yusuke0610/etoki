@@ -17,7 +17,9 @@ import {
   interpretationOrderLabel,
   keepUnchanged,
   MAX_INTERPRETATIONS,
+  hasUsableResult,
   recordCreated,
+  restoreInterpretations,
   selectedInterpretation,
   sameBasis,
   selectInterpretation,
@@ -43,6 +45,7 @@ function run(
 ): InterpretationRun {
   return {
     id,
+    jobId: `job-${id}`,
     at: `2026-08-26T0${id}:00:00.000Z`,
     granularity,
     result: interpretation(`要約 ${id}`),
@@ -303,8 +306,7 @@ describe("入力が同じか", () => {
     expect(sameBasis(textOnly, BASIS)).toBe(false);
   });
 
-  // 開き直して戻したジョブは、どの画像を送ったかを知らない。書き出せなかった
-  // いまの画像も知らない。どちらも同じと読まない。
+  // 書き出せなかった画像は、何だったかを知らない。同じと読まない。
   it("どちらかの画像を知らなければ、同じとは読まない", () => {
     expect(sameBasis({ input: "in-1" }, { input: "in-1" })).toBe(false);
     expect(sameBasis({ input: "in-1" }, BASIS)).toBe(false);
@@ -419,5 +421,76 @@ describe("保存のあとに残すもの", () => {
       failure,
     );
     expect(keepUnchanged(onlyFailure, BASIS).state).toBeUndefined();
+  });
+});
+
+// 開き直したとき、サーバーに残っていた結果を戻す（ADR 0147）。
+describe("restoreInterpretations", () => {
+  it("新しい順に並べ、いちばん新しいものを選ぶ", () => {
+    const state = restoreInterpretations(undefined, [run(3), run(2), run(1)]);
+
+    expect(state.runs.map((r) => r.id)).toEqual([3, 2, 1]);
+    expect(state.selectedId).toBe(3);
+    expect(state.running).toBe(false);
+  });
+
+  // 引くのを待つあいだに絵解き始めたもの。止めると、押した操作が消える。
+  it("開いてから絵解いた結果の後ろに置き、選択と走っているものには触らない", () => {
+    const running = trackJob(
+      startInterpretation(addInterpretation(emptyInterpretation, run(9))),
+      "job-10",
+      BASIS,
+    );
+
+    const state = restoreInterpretations(running, [run(2), run(1)]);
+
+    expect(state.runs.map((r) => r.id)).toEqual([9, 2, 1]);
+    expect(state.selectedId).toBe(9);
+    expect(state.running).toBe(true);
+    expect(state.jobId).toBe("job-10");
+  });
+
+  it("上限を超えるぶんは古いほうから落とし、同じジョブは重ねない", () => {
+    const now = addInterpretation(emptyInterpretation, run(6));
+    const older = [6, 5, 4, 3, 2, 1].map((n) => run(n));
+
+    expect(restoreInterpretations(now, older).runs.map((r) => r.id)).toEqual([
+      6, 5, 4, 3, 2,
+    ]);
+  });
+});
+
+describe("hasUsableResult", () => {
+  const withBase = (id: number, baseRunId?: number): InterpretationRun => ({
+    ...run(id),
+    result: { ...interpretation(`要約 ${id}`), baseRunId },
+  });
+
+  it("結果が無ければ false、まだ作っていなければ true", () => {
+    expect(hasUsableResult(undefined)).toBe(false);
+    expect(hasUsableResult(startInterpretation(undefined))).toBe(false);
+    expect(hasUsableResult(addInterpretation(undefined, run(1)))).toBe(true);
+  });
+
+  // 作ったあと、それより前に読んだ結果は作成に使えない（ADR 0122）。
+  it("作成したあとは、その run を読んで絵解き直した結果だけを数える", () => {
+    let state = addInterpretation(undefined, withBase(1));
+    state = addInterpretation(state, withBase(2));
+    state = recordCreated(state, 1, createdRun([], 7));
+    expect(hasUsableResult(state)).toBe(false);
+
+    expect(hasUsableResult(addInterpretation(state, withBase(3, 7)))).toBe(true);
+    expect(hasUsableResult(addInterpretation(state, withBase(3, 6)))).toBe(false);
+  });
+});
+
+// 一致したと分かった結果に「違うかもしれない」を残さない（ADR 0147）。
+describe("保存のあとに残した結果の印", () => {
+  it("いまの画像と一致したら外す", () => {
+    const marked = { ...run(1), mayDiffer: true };
+    const kept = keepUnchanged(addInterpretation(emptyInterpretation, marked), BASIS);
+
+    expect(kept.state?.runs).toHaveLength(1);
+    expect(kept.state?.runs[0]?.mayDiffer).toBeUndefined();
   });
 });

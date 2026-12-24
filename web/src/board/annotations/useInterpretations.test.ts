@@ -58,6 +58,7 @@ const job = (
   interpretationInput: "input-a1",
   status,
   startedAt: "2026-10-19T09:00:00Z",
+  outdated: false,
   ...rest,
 });
 
@@ -65,7 +66,11 @@ const done = (id: string, summary: string) =>
   job(id, "succeeded", { result: result(summary) });
 
 const image: AnnotationImage = { mediaType: "image/png", data: "AAAA" };
-const api = {} as ExcalidrawImperativeAPI;
+const api = {
+  getAppState: () => ({ isLoading: false }),
+} as unknown as ExcalidrawImperativeAPI;
+/** `image` を送ったジョブが名乗る要約。計算は本物を使う。 */
+const digest = (await imageDigest(image)) ?? "";
 
 /** ジョブを見に行く間隔を詰めて、待たずに済ませる。 */
 const poll = 1;
@@ -174,7 +179,8 @@ describe("useInterpretations", () => {
     expect(hook.current.states.a1?.failure?.message).toMatch(/^絵解きできませんでした/);
   });
 
-  it("受け取り終えたジョブは、サーバーに捨てさせる", async () => {
+  // 捨てると、開き直したときに払った結果が消える（ADR 0147）。
+  it("結果を受け取っても、サーバーのジョブは捨てない。時刻はサーバーのものを出す", async () => {
     const s = stubApi();
     s.interpret.mockResolvedValue(job("j1", "running"));
     s.getJob.mockResolvedValue(done("j1", "一つ目"));
@@ -182,7 +188,8 @@ describe("useInterpretations", () => {
 
     await act(() => hook.current.interpret("a1"));
 
-    expect(s.discard).toHaveBeenCalledWith("b1", "j1");
+    expect(hook.current.states.a1?.runs[0]?.at).toBe("2026-10-19T09:00:00Z");
+    expect(s.discard).not.toHaveBeenCalled();
   });
 
   it("ジョブが失敗したら、リクエストの失敗と同じ文言で出す。受け取り済みとして捨てる", async () => {
@@ -376,7 +383,7 @@ describe("useInterpretations", () => {
     const s = stubApi();
     s.list.mockResolvedValue([job("j1", "running")]);
     s.getJob.mockResolvedValue(job("j1", "running"));
-    const { result: hook } = render();
+    const { result: hook } = render(undefined, { api });
 
     await waitFor(() => expect(hook.current.states.a1?.jobId).toBe("j1"));
     await act(() => hook.current.cancel("a1"));
@@ -573,7 +580,7 @@ describe("useInterpretations", () => {
     const finish = deferred<InterpretationJob>();
     s.list.mockResolvedValue([job("j1", "running")]);
     s.getJob.mockReturnValue(finish.promise);
-    const { result: hook } = render([annotation("a1", "issue")]);
+    const { result: hook } = render([annotation("a1", "issue")], { api });
 
     await waitFor(() => expect(hook.current.states.a1?.running).toBe(true));
     finish.resolve(done("j1", "戻ってきた"));
@@ -583,16 +590,6 @@ describe("useInterpretations", () => {
     expect(hook.current.states.a1?.runs[0]?.result.summary).toBe("戻ってきた");
     expect(hook.current.states.a1?.runs[0]?.granularity).toBe("issue");
     expect(s.interpret).not.toHaveBeenCalled();
-  });
-
-  it("開き直したとき、終わっていて受け取っていない結果も積む", async () => {
-    const s = stubApi();
-    s.list.mockResolvedValue([job("j1", "succeeded")]);
-    s.getJob.mockResolvedValue(done("j1", "離れているあいだに終わった"));
-    const { result: hook } = render();
-
-    await waitFor(() => expect(hook.current.states.a1?.runs).toHaveLength(1));
-    expect(s.discard).toHaveBeenCalledWith("b1", "j1");
   });
 
   it("使えない構成では、開いてもジョブを引かない", async () => {
@@ -641,6 +638,8 @@ describe("useInterpretations", () => {
 
     expect(hook.current.states.a1?.runs[0]?.created).toEqual([created]);
     expect(hook.current.states).not.toHaveProperty("a2");
+    // 作成した結果は開き直しても戻さないので、サーバーのジョブも捨てる（ADR 0147）。
+    expect(s.discard.mock.calls).toEqual([["b1", "j1"]]);
   });
 
   it("見る解釈の選び直しは画面の中だけで、API を呼ばない", async () => {
@@ -686,6 +685,7 @@ describe("保存のあとに残す", () => {
         job(`j-${annotationId}`, "running", {
           annotationId,
           interpretationInput: `input-${annotationId}`,
+          imageDigest: digest,
         }),
       ),
     );
@@ -802,7 +802,7 @@ describe("保存のあとに残す", () => {
     vi.mocked(exportAnnotationImage).mockResolvedValue(image);
     const s = stubApi();
     const finish = deferred<InterpretationJob>();
-    s.interpret.mockResolvedValue(job("j1", "running"));
+    s.interpret.mockResolvedValue(job("j1", "running", { imageDigest: digest }));
     s.getJob.mockReturnValue(finish.promise);
     const { result: hook } = render([annotation("a1", "")], { api });
 
@@ -855,11 +855,12 @@ describe("保存のあとに残す", () => {
     expect(hook.current.states.a1).toBeUndefined();
   });
 
-  // 開き直して戻したジョブは、どの画像を送ったかが手元に無い。
-  it("開き直して戻したジョブは、画像を知らないので止める", async () => {
+  // 読んだ画像はジョブが名乗るので、開き直して戻したジョブも比べられる（ADR 0147）。
+  // 切れると: 変えていない絵の、払って走っている絵解きを保存が止める。
+  it("開き直して戻したジョブも、画像が同じなら止めない", async () => {
     vi.mocked(exportAnnotationImage).mockResolvedValue(image);
     const s = stubApi();
-    s.list.mockResolvedValue([job("j1", "running")]);
+    s.list.mockResolvedValue([job("j1", "running", { imageDigest: digest })]);
     s.getJob.mockReturnValue(new Promise(() => undefined));
     const { result: hook } = render([annotation("a1", "")], { api });
     await waitFor(() => expect(hook.current.states.a1?.running).toBe(true));
@@ -869,8 +870,8 @@ describe("保存のあとに残す", () => {
       hook.current.keepUnchanged(listedAfterSave(["a1"]), images);
     });
 
-    expect(s.discard).toHaveBeenCalledWith("b1", "j1");
-    expect(hook.current.states.a1).toBeUndefined();
+    expect(s.discard).not.toHaveBeenCalled();
+    expect(hook.current.states.a1?.running).toBe(true);
   });
 
   // 保存が済んでから比べ終えるまでのあいだにも、解釈は始められる（保存の前に
@@ -978,5 +979,252 @@ describe("保存のあとに残す", () => {
     });
     expect(hook.current.states.a1).toBeUndefined();
     expect(s.discard).toHaveBeenCalledWith("b1", "j1");
+  });
+});
+
+// 開き直したとき、サーバーに残っている結果を戻す（ADR 0147、#611）。
+describe("開き直して戻す", () => {
+  const at = (n: number) => `2026-12-24T09:0${n}:00Z`;
+
+  /** サーバーに `jobs` が残っているボードを開く。取得は一覧と同じジョブを返す。 */
+  function reopen(
+    jobs: InterpretationJob[],
+    annotations = [annotation("a1", "epic"), annotation("a2", "")],
+  ) {
+    vi.mocked(exportAnnotationImage).mockResolvedValue(image);
+    const s = stubApi();
+    s.list.mockResolvedValue(jobs.map((j) => ({ ...j, result: undefined })));
+    s.getJob.mockImplementation((_board, id) => {
+      const found = jobs.find((j) => j.id === id);
+      return found
+        ? Promise.resolve(found)
+        : Promise.reject(new ApiError(404, "not_found", "not found"));
+    });
+    return { s, ...render(annotations, { api }) };
+  }
+
+  const kept = (id: string, n: number, rest: Partial<InterpretationJob> = {}) =>
+    job(id, "succeeded", {
+      result: result(`${id} の結果`),
+      startedAt: at(n),
+      imageDigest: digest,
+      ...rest,
+    });
+
+  it("1 つの絵の結果を全部、新しい順に戻す。時刻はサーバーのもので、ジョブは捨てない", async () => {
+    const jobs = [1, 2, 3, 4, 5].map((n) => kept(`j${n}`, n));
+    const { s, result: hook } = reopen([
+      ...jobs,
+      kept("k1", 6, { annotationId: "a2", interpretationInput: "input-a2" }),
+    ]);
+
+    await waitFor(() => expect(hook.current.states.a1?.runs).toHaveLength(5));
+    await waitFor(() => expect(hook.current.states.a2?.runs).toHaveLength(1));
+
+    const state = hook.current.states.a1;
+    expect(state?.runs.map((r) => r.jobId)).toEqual(["j5", "j4", "j3", "j2", "j1"]);
+    expect(state?.runs.map((r) => r.at)).toEqual([5, 4, 3, 2, 1].map(at));
+    expect(state?.runs.map((r) => r.granularity)).toEqual(Array(5).fill("epic"));
+    expect(state?.runs.every((r) => !r.mayDiffer)).toBe(true);
+    expect(state?.selectedId).toBe(state?.runs[0]?.id);
+    expect(new Set(state?.runs.map((r) => r.id)).size).toBe(5);
+    expect(state?.running).toBe(false);
+    expect(s.discard).not.toHaveBeenCalled();
+  });
+
+  // 使えない結果を戻すと、作成が必ず 409 になるか、変わる前の絵の解釈を読ませる。
+  it("いまの絵に使えない結果は戻さず、サーバーからも捨てない", async () => {
+    const { s, result: hook } = reopen([
+      kept("j1", 1, { outdated: true }),
+      kept("j2", 2),
+    ]);
+
+    await waitFor(() => expect(hook.current.states.a1?.runs).toHaveLength(1));
+    expect(hook.current.states.a1?.runs[0]?.jobId).toBe("j2");
+    expect(s.getJob).not.toHaveBeenCalledWith("b1", "j1");
+    expect(s.discard).not.toHaveBeenCalled();
+  });
+
+  it("一覧のあとで使えなくなったと分かった結果も戻さない", async () => {
+    const { s, result: hook } = reopen([kept("j1", 1), kept("j2", 2)]);
+    s.getJob.mockImplementation((_board, id) =>
+      Promise.resolve(kept(id, 1, { outdated: id === "j1" })),
+    );
+
+    await waitFor(() => expect(hook.current.states.a1?.runs).toHaveLength(1));
+    expect(hook.current.states.a1?.runs[0]?.jobId).toBe("j2");
+  });
+
+  it("画像だけが一致しない結果は、違うかもしれないと印を付けて戻す", async () => {
+    const { result: hook } = reopen([
+      kept("j1", 1, { imageDigest: "ほかの画像" }),
+      kept("j2", 2, { imageDigest: undefined }),
+      kept("j3", 3),
+    ]);
+
+    await waitFor(() => expect(hook.current.states.a1?.runs).toHaveLength(3));
+    expect(hook.current.states.a1?.runs.map((r) => [r.jobId, r.mayDiffer])).toEqual([
+      ["j3", undefined],
+      ["j2", true],
+      ["j1", true],
+    ]);
+  });
+
+  it("いまの画像を書き出せなければ、違うかもしれないと印を付けて戻す", async () => {
+    const opened = reopen([kept("j1", 1)]);
+    vi.mocked(exportAnnotationImage).mockRejectedValue(new Error("canvas"));
+
+    await waitFor(() => expect(opened.result.current.states.a1?.runs).toHaveLength(1));
+    expect(opened.result.current.states.a1?.runs[0]?.mayDiffer).toBe(true);
+  });
+
+  // 戻した結果も、保存のあとは手元で絵解いた結果と同じに扱う。
+  it("変えていない絵の戻した結果は保存を越えて残り、変えた絵のものはジョブごと捨てる", async () => {
+    const { s, result: hook } = reopen([
+      kept("j1", 1),
+      kept("k1", 2, { annotationId: "a2", interpretationInput: "input-a2" }),
+    ]);
+    await waitFor(() => expect(Object.keys(hook.current.states)).toHaveLength(2));
+
+    act(() => hook.current.noteSaved());
+    const images = await hook.current.captureImages();
+    act(() => {
+      hook.current.keepUnchanged(
+        [
+          annotation("a1", ""),
+          { ...annotation("a2", ""), interpretationInput: "changed" },
+        ],
+        images,
+      );
+    });
+
+    expect(hook.current.states.a1?.runs.map((r) => r.jobId)).toEqual(["j1"]);
+    expect(hook.current.states.a2).toBeUndefined();
+    expect(s.discard.mock.calls).toEqual([["b1", "k1"]]);
+  });
+
+  // 受け取っているあいだに保存が挟まると、保存の前の答えは古い。比べている最中に
+  // 戻すと、比べる画像がまだ無いので、変えていない絵の結果まで捨てられる。
+  it("受け取るあいだに保存が挟まったら、比べ終えてから読み直して戻す", async () => {
+    const { s, result: hook } = reopen([kept("j1", 1)]);
+    const first = deferred<InterpretationJob>();
+    s.getJob.mockReturnValueOnce(first.promise);
+    await waitFor(() => expect(s.getJob).toHaveBeenCalledTimes(1));
+
+    act(() => hook.current.noteSaved());
+    await act(async () => {
+      first.resolve(kept("j1", 1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(hook.current.states.a1).toBeUndefined();
+
+    act(() => {
+      hook.current.keepUnchanged([annotation("a1", "")], new Map());
+    });
+    await waitFor(() => expect(hook.current.states.a1?.runs).toHaveLength(1));
+    expect(s.discard).not.toHaveBeenCalled();
+  });
+
+  it("引くのを待つあいだに始めた絵解きは、止めずに結果を受け取る", async () => {
+    const { s, result: hook } = reopen([kept("j1", 1)]);
+    const listed = deferred<InterpretationJob[]>();
+    s.list.mockReset().mockReturnValue(listed.promise);
+    const { result: again } = render([annotation("a1", "")], { api });
+    s.interpret.mockResolvedValue(job("j2", "running", { imageDigest: digest }));
+    const finish = deferred<InterpretationJob>();
+    s.getJob.mockImplementation((_board, id) =>
+      id === "j2" ? finish.promise : Promise.resolve(kept(id, 1)),
+    );
+    let pressed!: Promise<void>;
+    act(() => {
+      pressed = again.current.interpret("a1");
+    });
+    await waitFor(() => expect(again.current.states.a1?.jobId).toBe("j2"));
+
+    listed.resolve([kept("j1", 1), job("j2", "running")]);
+    await waitFor(() => expect(again.current.states.a1?.runs).toHaveLength(1));
+    expect(again.current.states.a1?.running).toBe(true);
+    finish.resolve(kept("j2", 2));
+    await act(() => pressed);
+
+    expect(again.current.states.a1?.runs.map((r) => r.jobId)).toEqual(["j2", "j1"]);
+    expect(hook.current).toBeDefined();
+  });
+
+  // 黙って消すと、待っていた絵解きが結果も失敗も無く終わったように見える。
+  it("戻した走っている絵解きが、終わったときには使えなくなっていたら、そう言う", async () => {
+    const finish = deferred<InterpretationJob>();
+    const { s, result: hook } = reopen([job("j1", "running")]);
+    s.getJob.mockReturnValue(finish.promise);
+    await waitFor(() => expect(hook.current.states.a1?.running).toBe(true));
+
+    finish.resolve(kept("j1", 1, { outdated: true }));
+    await waitFor(() => expect(hook.current.states.a1?.running).toBe(false));
+
+    expect(hook.current.states.a1?.runs).toEqual([]);
+    expect(hook.current.states.a1?.failure?.message).toMatch(/結果は使えません/);
+  });
+
+  it("失敗したジョブは、最後のものなら理由を出し、あとに結果があれば黙って捨てる", async () => {
+    const failed = (id: string, annotationId: string) =>
+      job(id, "failed", {
+        annotationId,
+        error: { code: "llm_unavailable", error: "401" },
+      });
+    const { s, result: hook } = reopen([
+      failed("j1", "a1"),
+      kept("j2", 2),
+      kept("k1", 3, { annotationId: "a2", interpretationInput: "input-a2" }),
+      failed("k2", "a2"),
+    ]);
+
+    await waitFor(() => expect(s.discard).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(hook.current.states.a1?.runs).toHaveLength(1));
+    await waitFor(() => expect(hook.current.states.a2?.runs).toHaveLength(1));
+    expect(hook.current.states.a1?.failure).toBeUndefined();
+    expect(hook.current.states.a2?.failure?.message).toMatch(/^絵解きできませんでした/);
+    expect(s.discard.mock.calls.map(([, id]) => id).sort()).toEqual(["j1", "k2"]);
+  });
+
+  // 結果が在ると分かっているのに黙ると、もう一度払って絵解き直す。
+  it("受け取れなかった結果があれば、受け取れたものを戻したうえでそう言う。消えていたものは言わない", async () => {
+    const { s, result: hook } = reopen([
+      kept("j1", 1),
+      kept("j2", 2),
+      kept("k1", 3, { annotationId: "a2", interpretationInput: "input-a2" }),
+    ]);
+    s.getJob.mockImplementation((_board, id) => {
+      if (id === "j1") return Promise.reject(new ApiError(403, "forbidden_project", "x"));
+      if (id === "k1") return Promise.reject(new ApiError(404, "not_found", "x"));
+      return Promise.resolve(kept(id, 2));
+    });
+
+    await waitFor(() => expect(hook.current.states.a1?.failure).toBeDefined());
+    expect(hook.current.states.a1?.failure?.message).toMatch(
+      /^絵解いた結果を読み込めませんでした/,
+    );
+    expect(hook.current.states.a1?.runs.map((r) => r.jobId)).toEqual(["j2"]);
+    expect(hook.current.states.a2).toBeUndefined();
+  });
+
+  it("キャンバスの用意ができるまで引かず、できたら 1 回だけ引く", async () => {
+    vi.mocked(exportAnnotationImage).mockResolvedValue(image);
+    const s = stubApi();
+    const rendered = renderHook(
+      (props: { api: ExcalidrawImperativeAPI | null }) =>
+        useInterpretations({
+          api: props.api,
+          boardId: "b1",
+          annotations: [],
+          enabled: true,
+          pollIntervalMs: poll,
+        }),
+      { initialProps: { api: null as ExcalidrawImperativeAPI | null } },
+    );
+    expect(s.list).not.toHaveBeenCalled();
+
+    rendered.rerender({ api });
+    rendered.rerender({ api });
+    await waitFor(() => expect(s.list).toHaveBeenCalledTimes(1));
   });
 });

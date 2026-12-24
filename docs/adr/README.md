@@ -133,3 +133,4 @@
 | [0144](0144-stop-scripts-inside-the-canvas.md)                   | etoki が配る画面の CSP で、キャンバスに入った HTML のスクリプトを止める              | 採用                               |
 | [0145](0145-keep-pending-logins-in-the-browser.md)               | 始めたログインはブラウザの cookie に持たせ、サーバーは覚えない                       | 採用                               |
 | [0146](0146-give-up-waiting-for-a-save.md)                       | 保存は待つ時間に上限を置き、応答を失ったら次の保存で書けていたかを確かめる           | 採用                               |
+| [0147](0147-keep-finished-interpretations-on-the-server.md)      | 受け取った解釈のジョブも残し、開き直したら結果を戻す                                 | 採用                               |

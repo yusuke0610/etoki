@@ -137,6 +137,10 @@ TypeScript は `web/src/excalidraw/annotation.ts` の `isAnnotation` と
 `testdata/file-reference-rule.json`（`internal/domain/file_rule_test.go` と
 `web/src/excalidraw/fileReferenceRule.test.ts` が読む）。
 
+**解釈が読んだ画像の要約も 2 箇所で計算する**（ADR 0147）。Go は
+`usecase.imageDigest`、TypeScript は `web/src/excalidraw/image.ts` の
+`imageDigest`、共有の対象は `testdata/image-digest.json`。
+
 注釈の frame は **Excalidraw のフレームツールで人に作らせる**。etoki は
 `customData` を付けるだけ。**frame を自前生成しない線に例外は無い**（ADR 0047）。
 ひな形（`web/src/excalidraw/template.ts`）も絵だけを置く。自前で作ると、境界に

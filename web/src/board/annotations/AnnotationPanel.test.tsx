@@ -29,6 +29,7 @@ function props(): ComponentProps<typeof AnnotationPanel> {
     listed: true,
     runs: { states: {}, onLoad: vi.fn() },
     resolution: { states: {}, onResolve: vi.fn() },
+    withResult: new Set(),
     stale: false,
     projectLink: null,
     onOpenDetail: vi.fn(),
@@ -68,6 +69,21 @@ describe("AnnotationPanel", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  // 開き直しても結果は残る（ADR 0147）。詳細を開かなくても在ることが分かる。
+  // 切れると: 戻った結果に気づかず、同じ絵をもう一度払って絵解く。
+  it("絵解いた結果がある絵のカードにだけ、そのことを出す。状態は変えない", () => {
+    const { rerender } = render(<AnnotationPanel {...props()} />);
+    expect(screen.queryByText("絵解いた結果があります。")).toBeNull();
+
+    rerender(<AnnotationPanel {...props()} withResult={new Set(["frame-1"])} />);
+    expect(screen.getByText("絵解いた結果があります。")).toBeInTheDocument();
+    expect(screen.getByText("変更あり")).toBeInTheDocument();
+
+    rerender(<AnnotationPanel {...props()} withResult={new Set(["frame-2"])} />);
+    expect(screen.queryByText("絵解いた結果があります。")).toBeNull();
+  });
+
   // フレームを選んでいないときの案内から、使い方へ渡す（ADR 0094）。
   // 切れると: 何を選べばよいか分からない人が最初に見る文から、手順へ辿れない。
   it("フレームを選んでいなければ、使い方を開くボタンを出す", () => {

@@ -3,8 +3,10 @@ package usecase
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"log/slog"
+	"slices"
 
 	"github.com/yusuke0610/etoki/internal/domain"
 	"github.com/yusuke0610/etoki/port"
@@ -16,6 +18,13 @@ type InterpretationJobInput struct {
 	// InterpretationInput は、このジョブが読んだ入力の要約（interpretationInput）。
 	// 画面は保存のあと、注釈の状態の同じ値と比べて、結果を残すかを決める（ADR 0123）。
 	InterpretationInput string
+	// ImageDigest は送られた画像の要約（imageDigest）。画像なしで読んだなら空。
+	// 画面は、いまのキャンバスから書き出した画像の要約と比べる（ADR 0123 / 0147）。
+	// 画面だけが持つと、開き直したときに何を送ったかが分からなくなる。
+	ImageDigest string
+	// BaseRunID は前回ぶんとして読んだ最新の run（InterpretationResult.BaseRunID と
+	// 同じ値）。結果を運ばない一覧でも、作成に使えるかを照らすために持つ。
+	BaseRunID *int64
 }
 
 // InterpretationJob は 1 回の解釈の、いまの様子。
@@ -63,7 +72,12 @@ func (j *InterpretationJobs) Start(
 
 		input := interpretationInput(p.scene, p.annotation)
 		return jobRequest[InterpretationJobInput, InterpretationResult]{
-			input: InterpretationJobInput{AnnotationID: annotationID, InterpretationInput: input},
+			input: InterpretationJobInput{
+				AnnotationID:        annotationID,
+				InterpretationInput: input,
+				ImageDigest:         imageDigest(images),
+				BaseRunID:           p.baseRunID,
+			},
 			// 同じ注釈 ID でも、保存で内容が変われば別の入力。保存前のシーンを
 			// 読んでいるジョブを返さない。
 			//
@@ -81,7 +95,8 @@ func (j *InterpretationJobs) Start(
 			// **矢印のつながりは interpretationInput の中で、LLM に渡す形
 			// （connectionsSection）で入る**（ADR 0096）。ハッシュの形（ArrowLink）
 			// ではないので、そこでは ComputeContentHash に矢印を渡さない。
-			key: annotationID + "\x00" + input + "\x00" + p.context.Premise,
+			key:   annotationID + "\x00" + input + "\x00" + p.context.Premise,
+			group: annotationID,
 			attrs: []any{
 				slog.String("board", boardID), slog.String("annotation", annotationID),
 			},
@@ -96,18 +111,91 @@ func (j *InterpretationJobs) Start(
 func (j *InterpretationJobs) Get(
 	ctx context.Context, boardID, jobID string,
 ) (InterpretationJob, error) {
-	if _, err := j.svc.access(ctx, boardID); err != nil {
+	acc, err := j.svc.access(ctx, boardID)
+	if err != nil {
 		return InterpretationJob{}, err
 	}
-	return j.table.get(boardID, jobID)
+	job, err := j.table.get(boardID, jobID)
+	if err != nil {
+		return InterpretationJob{}, err
+	}
+	jobs := []InterpretationJob{job}
+	if err := j.markOutdated(ctx, acc, jobs); err != nil {
+		return InterpretationJob{}, err
+	}
+	return jobs[0], nil
 }
 
 // List はそのボードのジョブを始めた順に返す。結果は含めない。
 func (j *InterpretationJobs) List(ctx context.Context, boardID string) ([]InterpretationJob, error) {
-	if _, err := j.svc.access(ctx, boardID); err != nil {
+	acc, err := j.svc.access(ctx, boardID)
+	if err != nil {
 		return nil, err
 	}
-	return j.table.list(boardID), nil
+	jobs := j.table.list(boardID)
+	if err := j.markOutdated(ctx, acc, jobs); err != nil {
+		return nil, err
+	}
+	return jobs, nil
+}
+
+// markOutdated は、成功したジョブのうち、いまの絵の結果としては使えないものに
+// 印を付ける（ADR 0147）。
+//
+// 印を付けるのは次のどちらか。どちらも、そのまま作成すると 409 で止まるか、変わる
+// 前の絵の解釈をいまの解釈として読ませる。
+//
+//   - 保存済みの注釈から作った入力の要約が、ジョブの読んだものと違う（注釈が消えた
+//     ときも含む）。画面が保存のあとに比べるもの（ADR 0123）と同じ値。
+//   - 解釈のあとに、この注釈の run が記録された。作成が照合するもの（ADR 0122）と
+//     同じ。
+//
+// **ジョブは捨てない。** 見に来ただけで払った結果が消えると、別のタブの保存を
+// 戻したときにも取り返せない。捨てるのは Discard と、数と時間の上限だけ。
+//
+// **走っているジョブは見ない。** 終わるまで何度も見に来るので、そのたびにシーンを
+// 読むことになる。終わったあとの取得で分かる。画像が同じかはサーバーには
+// 確かめられない（ADR 0018）ので、画面が比べる。
+func (j *InterpretationJobs) markOutdated(
+	ctx context.Context, board *port.Board, jobs []InterpretationJob,
+) error {
+	if !slices.ContainsFunc(jobs, func(job InterpretationJob) bool {
+		return job.Status == JobSucceeded
+	}) {
+		return nil
+	}
+
+	scene, err := domain.ParseScene([]byte(board.Scene))
+	if err != nil {
+		return err
+	}
+	runs, err := j.svc.mappings.ListLatestRunsByBoard(ctx, board.ID)
+	if err != nil {
+		return err
+	}
+	latest := make(map[string]int64, len(runs))
+	for _, run := range runs {
+		latest[run.AnnotationID] = run.ID
+	}
+
+	for i := range jobs {
+		if jobs[i].Status != JobSucceeded {
+			continue
+		}
+		in := jobs[i].Input
+		annotation, ok := findAnnotation(scene, in.AnnotationID)
+		if !ok || interpretationInput(scene, annotation) != in.InterpretationInput {
+			jobs[i].Outdated = true
+			continue
+		}
+		// run の ID は 1 から振られるので、0 は「一度も作っていない」と重ならない。
+		var base int64
+		if in.BaseRunID != nil {
+			base = *in.BaseRunID
+		}
+		jobs[i].Outdated = latest[in.AnnotationID] != base
+	}
+	return nil
 }
 
 // Discard はジョブを要らないものとして捨てる。走っていれば止める。
@@ -154,5 +242,23 @@ func interpretationInput(scene domain.Scene, a domain.Annotation) string {
 		promptTexts(scene.AnnotationTexts(a.ID)), nil, a.Granularity, a.Kind)) +
 		"\x00" + connectionsSection(conns) +
 		"\x00" + string(scene.AnnotationHash(a))))
+	return hex.EncodeToString(h[:])
+}
+
+// imageDigest は送られた画像の要約を返す。画像が無ければ空。
+//
+// **画面の imageDigest（web/src/excalidraw/image.ts）と同じ値にする。** 画面は、
+// いまのキャンバスから書き出した画像の要約とこれを比べる。片方だけ変えると、変えて
+// いない絵の結果まで「違う」と読み、保存のたびに捨てる。判定対象は
+// testdata/image-digest.json に置き、両方から読ませている。
+//
+// 値に意味は無い。等しいかだけを比べる。
+func imageDigest(images []port.Image) string {
+	if len(images) == 0 {
+		return ""
+	}
+	// 渡せるのは 1 枚まで（MaxImages、prepare が弾く）。
+	img := images[0]
+	h := sha256.Sum256([]byte(img.MediaType + "\n" + base64.StdEncoding.EncodeToString(img.Data)))
 	return hex.EncodeToString(h[:])
 }
