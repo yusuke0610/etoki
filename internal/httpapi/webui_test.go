@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,9 +96,138 @@ func TestWebUI_ServesAssets(t *testing.T) {
 	if rec.Body.String() != assetJS {
 		t.Errorf("body = %q, want %q", rec.Body.String(), assetJS)
 	}
-	// ファイル名にハッシュが入る側なので、こちらは止めない。
+	// 名前にハッシュが入る側なので、確かめ直しにも来させない（#618）。
+	const immutable = "public, max-age=31536000, immutable"
+	if cc := rec.Header().Get("Cache-Control"); cc != immutable {
+		t.Errorf("Cache-Control = %q, want %q", cc, immutable)
+	}
+}
+
+// 長く残してよいのは、名前にハッシュが入るものだけ。ほかに付けると、更新しても
+// 古いものが出続ける。
+func TestWebUI_DoesNotCacheUnhashedFilesForLong(t *testing.T) {
+	t.Parallel()
+
+	dir := newWebDir(t)
+	fonts := filepath.Join(dir, "excalidraw-assets", "fonts")
+	if err := os.MkdirAll(fonts, 0o750); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	writeFile(t, filepath.Join(fonts, "Assistant-Bold.woff2"), "font")
+	r := newWebRouter(t, dir)
+
+	rec := do(t, r, http.MethodGet, "/excalidraw-assets/fonts/Assistant-Bold.woff2", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
 	if cc := rec.Header().Get("Cache-Control"); cc != "" {
 		t.Errorf("Cache-Control = %q, want empty", cc)
+	}
+
+	// 無い asset の 404 も残させない。残すと、置き直しても見つからないままになる。
+	rec = do(t, r, http.MethodGet, "/assets/missing.js", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "" {
+		t.Errorf("404 Cache-Control = %q, want empty", cc)
+	}
+}
+
+// ビルドが隣に置いた圧縮済みの写しを、受けられる相手にだけ返す（#618）。
+//
+// 写しの中身は元と違う文字にしておく。どちらを返したかが本文で分かる。
+func TestWebUI_ServesPrecompressedAssets(t *testing.T) {
+	t.Parallel()
+
+	const gzipped = "stands in for gzipped bytes"
+	dir := newWebDir(t)
+	writeFile(t, filepath.Join(dir, "assets", "app.js.gz"), gzipped)
+	r := newWebRouter(t, dir)
+
+	tests := []struct {
+		name     string
+		header   map[string]string
+		wantCode int
+		wantGzip bool
+		wantBody string
+	}{
+		{"ブラウザ", map[string]string{"Accept-Encoding": "gzip, deflate, br, zstd"}, http.StatusOK, true, gzipped},
+		{"重み付き", map[string]string{"Accept-Encoding": "br;q=1.0, GZIP; q=0.5"}, http.StatusOK, true, gzipped},
+		{"何でもよい", map[string]string{"Accept-Encoding": "*"}, http.StatusOK, true, gzipped},
+		{"指定なし", nil, http.StatusOK, false, assetJS},
+		{"ほかの形式だけ", map[string]string{"Accept-Encoding": "br"}, http.StatusOK, false, assetJS},
+		{"断っている", map[string]string{"Accept-Encoding": "gzip;q=0"}, http.StatusOK, false, assetJS},
+		{"名指しで断り、ほかは受ける", map[string]string{"Accept-Encoding": "*, gzip;q=0"}, http.StatusOK, false, assetJS},
+		{
+			"範囲指定",
+			map[string]string{"Accept-Encoding": "gzip", "Range": "bytes=0-6"},
+			http.StatusPartialContent, false, assetJS[:7],
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/assets/app.js", nil)
+			req.Host = loopbackHost
+			for k, v := range tt.header {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantCode)
+			}
+			if rec.Body.String() != tt.wantBody {
+				t.Errorf("body = %q, want %q", rec.Body.String(), tt.wantBody)
+			}
+			wantEncoding := ""
+			if tt.wantGzip {
+				wantEncoding = "gzip"
+			}
+			if got := rec.Header().Get("Content-Encoding"); got != wantEncoding {
+				t.Errorf("Content-Encoding = %q, want %q", got, wantEncoding)
+			}
+			// 圧縮しても中身の種類は元のまま。nosniff なので、違うと動かない。
+			if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
+				t.Errorf("Content-Type = %q, want javascript", ct)
+			}
+			// 圧縮しない応答にも要る。手前のキャッシュが取り違える。
+			if got := rec.Header().Get("Vary"); got != "Accept-Encoding" {
+				t.Errorf("Vary = %q, want %q", got, "Accept-Encoding")
+			}
+		})
+	}
+}
+
+// 圧縮した応答でも、変わっていなければ送り直さない。
+func TestWebUI_RevalidatesPrecompressedAssets(t *testing.T) {
+	t.Parallel()
+
+	dir := newWebDir(t)
+	writeFile(t, filepath.Join(dir, "assets", "app.js.gz"), "stands in for gzipped bytes")
+	r := newWebRouter(t, dir)
+
+	get := func(since string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/assets/app.js", nil)
+		req.Host = loopbackHost
+		req.Header.Set("Accept-Encoding", "gzip")
+		if since != "" {
+			req.Header.Set("If-Modified-Since", since)
+		}
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	first := get("")
+	if first.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", first.Code, http.StatusOK)
+	}
+	if again := get(first.Header().Get("Last-Modified")); again.Code != http.StatusNotModified {
+		t.Errorf("status = %d, want %d", again.Code, http.StatusNotModified)
 	}
 }
 

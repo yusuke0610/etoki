@@ -7,6 +7,7 @@ import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
+import { precompress } from "./build/precompress.ts";
 import { thirdPartyNotices } from "./build/thirdPartyNotices.ts";
 
 // バックエンドの既定リッスンアドレス。make dev は両者を同時に起動するため、
@@ -148,6 +149,7 @@ export default defineConfig({
     react(),
     excalidrawFontAssets(),
     thirdPartyNotices({ fontsDir: excalidrawFonts }),
+    precompress(),
   ],
   server: {
     // 既定の localhost にせず IPv4 ループバックを明示する。localhost の解決は
