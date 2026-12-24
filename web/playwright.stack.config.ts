@@ -30,7 +30,9 @@ export default defineConfig({
   // 自分の書いた語で絞って読む（`e2e-stack/stack.ts`）。並べても混ざらない。
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
+  // 再試行で通っても落とすのも、モックの E2E と同じ（ADR 0147）。
   retries: process.env.CI ? 2 : 0,
+  failOnFlakyTests: !!process.env.CI,
   // モックの E2E と同じ理由で CI では 2 に抑える（`playwright.config.ts`）。
   workers: process.env.CI ? 2 : undefined,
 
