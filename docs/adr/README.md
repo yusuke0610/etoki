@@ -132,4 +132,5 @@
 | [0143](0143-one-way-to-settle-a-review.md)                       | full review の決着は、いまの head を名指ししたまとめ 1 通りにし、PR のスキルを縮める | 採用                               |
 | [0144](0144-stop-scripts-inside-the-canvas.md)                   | etoki が配る画面の CSP で、キャンバスに入った HTML のスクリプトを止める              | 採用                               |
 | [0145](0145-keep-pending-logins-in-the-browser.md)               | 始めたログインはブラウザの cookie に持たせ、サーバーは覚えない                       | 採用                               |
+| [0146](0146-give-up-waiting-for-a-save.md)                       | 保存は待つ時間に上限を置き、応答を失ったら次の保存で書けていたかを確かめる           | 採用                               |
 | [0147](0147-fail-ci-on-flaky-e2e.md)                             | 再試行で通った E2E（flaky）でも CI を落とす                                          | 採用                               |

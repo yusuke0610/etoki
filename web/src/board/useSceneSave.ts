@@ -3,7 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 import { ApiError, boardsApi } from "../api/boards";
-import { describeFailure, SAVE_MESSAGES, type Failure } from "../api/errorMessage";
+import {
+  describeFailure,
+  SAVE_MESSAGES,
+  saveUnansweredFailure,
+  type Failure,
+} from "../api/errorMessage";
 import { sceneSignature } from "../excalidraw/dirty";
 import { filesToSave, saveBatches } from "../excalidraw/files";
 import { savedSceneJSON } from "../excalidraw/transfer";
@@ -12,6 +17,36 @@ import type { Exclusion } from "./exclusion";
 
 /** 保存の失敗の通知。続けて失敗しても 1 件に畳み、保存できたら下げる。 */
 export const SAVE_FAILED = "save-failed";
+
+/**
+ * キャンバスが持っている画像の全部。**もう参照していないものも入る**（Excalidraw は
+ * 元に戻すために実体を残す）。読み直しで返ってくる見込みに使う。外した画像も、
+ * サーバーはまだ持っていることがある。
+ */
+function allFiles(api: ExcalidrawImperativeAPI): Record<string, string> {
+  const files = (api.getFiles() ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(files).map(([id, file]) => [id, JSON.stringify(file)]),
+  );
+}
+
+/**
+ * 同じ版か。**文字列では比べない。** 保存の応答はサーバーの時間帯、読み直しは UTC で
+ * 書かれ、同じ版でも文字列が違う。
+ */
+function sameVersion(a: string, b: string): boolean {
+  return a === b || Date.parse(a) === Date.parse(b);
+}
+
+/**
+ * 応答を失い、書けたかどうかが分からない失敗か（ADR 0146）。
+ *
+ * 応答が届かなかった（期限切れ・通信の失敗）か、etoki の手前が 502〜504 を返した。
+ * 後ろの 3 つを etoki が保存に返すことは無く、断った裏で書き終えていることがある。
+ */
+function isUnanswered(e: unknown): boolean {
+  return !(e instanceof ApiError) || (e.status >= 502 && e.status <= 504);
+}
 
 type Options = {
   api: ExcalidrawImperativeAPI | null;
@@ -124,6 +159,10 @@ export function useSceneSave({
   // 入る。
   const heldFileIds = useRef<ReadonlySet<string>>(new Set(fileIds));
 
+  // 応答を失った保存で送ったシーン（ADR 0146）。書けたかどうかが分からないあいだ
+  // だけ持ち、次の保存がまず確かめる。
+  const unanswered = useRef<string | null>(null);
+
   // 渡された版が変わったら基準も差し替える。改名と作成先の表示名の取り直しは
   // 版を動かさず、`useBoardNavigation` が手元の版を持ち越すので（ADR 0092）、
   // ここに来るのはボードを読み直したときだけ。**応答の版をそのまま渡さない
@@ -131,6 +170,7 @@ export function useSceneSave({
   // 上書きする。
   useEffect(() => {
     baseUpdatedAt.current = updatedAt;
+    unanswered.current = null;
   }, [updatedAt]);
 
   // 通知の「再試行」から呼ぶ保存。**押された時点の save を呼ぶ。** 通知は失敗した
@@ -151,6 +191,8 @@ export function useSceneSave({
       if (!confirm()) return;
       // 1 回でも書けたか。書けたら、サーバーの保存済みシーンはもう変わっている。
       let wrote = false;
+      // 書けたかどうかが分からないまま終わったか（ADR 0146）。
+      let uncertain = false;
       try {
         const elements = api.getSceneElements();
         // 画像は抜いて、サーバーがまだ持っていないものだけを添える（ADR 0074）。
@@ -158,21 +200,51 @@ export function useSceneSave({
         // リクエストに分ける**（ADR 0120）。1 回の要求を、載せた先の基盤の上限の
         // 内側に収めやすくする。
         const scene = savedSceneJSON(api);
-        const batches = saveBatches(filesToSave(api, heldFileIds.current));
+        // 応答を失った保存があれば、サーバーが持っている画像も分からない。押した
+        // 時点の画像を全部控えておき、確かめてから要るものだけに絞る。
+        const lost = unanswered.current;
+        const files = filesToSave(api, lost === null ? heldFileIds.current : new Set());
         // 送った内容そのものを新しい基準にする。保存の待ち時間に編集されていたら
         // 未保存のまま残す必要があるので、`markSaved` が比べ直す。
         // **背景色も `scene` に載っている**ので、基準にも同じものを含める。
         const sent = sceneSignature(elements, currentBackground());
 
+        // 応答を失った保存が書けていたかを、サーバーのシーンで確かめる（ADR 0146）。
+        // **書けていたときだけ、読んだ版を基準にする。** 中身を見ずに進めると、
+        // 読み込んでいない相手の保存を黙って上書きする（ADR 0092）。送ったシーンと
+        // 違えば基準はそのままにし、書けていないのか、別のタブか端末が保存したのかは
+        // サーバーの照合に任せる。
+        //
+        // **書けたと数えるのは、版も進んでいるとき。** 描き足さずに保存し直した
+        // ものは、書けていなくてもシーンが同じになる。書けたことにすると、このあと
+        // 失敗したときに、書いていない保存のために解釈を捨てる。
+        if (lost !== null) {
+          const board = await boardsApi.get(boardId, { scene, files: allFiles(api) });
+          if (board.scene === lost) {
+            wrote = !sameVersion(board.updatedAt, baseUpdatedAt.current);
+            baseUpdatedAt.current = board.updatedAt;
+            heldFileIds.current = new Set(Object.keys(board.files ?? {}));
+          }
+        }
+        const batches = saveBatches(
+          Object.fromEntries(
+            Object.entries(files).filter(([id]) => !heldFileIds.current.has(id)),
+          ),
+        );
+
         // 毎回、押した時点の同じシーンに次の画像を添える。版と持っている画像は
         // 回ごとの応答で進める。途中で止まっても、書けた回までの把握は正しい。
-        for (const files of batches) {
-          const saved = await boardsApi.saveScene(
-            boardId,
-            scene,
-            files,
-            baseUpdatedAt.current,
-          );
+        for (const batch of batches) {
+          // 応答が届くまでは、書けたかどうかが分からない。
+          unanswered.current = scene;
+          const saved = await boardsApi
+            .saveScene(boardId, scene, batch, baseUpdatedAt.current)
+            .catch((e: unknown) => {
+              // サーバーが断ったと答えたなら、その回は書けていない。
+              if (!isUnanswered(e)) unanswered.current = null;
+              throw e;
+            });
+          unanswered.current = null;
           // 返った版が次の基準。捨てると次の回と次の保存が必ず衝突する。
           baseUpdatedAt.current = saved.updatedAt;
           // 返った画像が次に送らなくてよいもの。捨てると毎回送り直す。
@@ -190,6 +262,17 @@ export function useSceneSave({
         markSaved(sent);
         written = true;
       } catch (e) {
+        // 応答を失った。**「保存できませんでした」とは言わない。** 書けているかも
+        // しれない。送る前の確かめに失敗したときも、分からないままなのは同じ。
+        // 1 度も送らずに手元で落ちたものは含めない（`unanswered` が立っていない）。
+        if (unanswered.current !== null && isUnanswered(e)) {
+          uncertain = true;
+          onError(saveUnansweredFailure(e), {
+            key: SAVE_FAILED,
+            action: { label: "再試行", run: () => void saveRef.current() },
+          });
+          return;
+        }
         // 409 は「保存に失敗した」ではなく「別のタブか端末で先に保存された」という
         // 状態。こちらの編集は未保存のまま残す。捨てて読み直すと、消えるのは相手
         // ではなくこちらの作業になる（ADR 0020）。
@@ -216,8 +299,9 @@ export function useSceneSave({
         // 途中の回で止まったら、未保存に残すだけでなく保存済みの基準も捨てる。
         // サーバーのシーンはもう前の基準ではないので、前の状態に戻す編集で
         // 「保存済み」に読ませない。送った内容を基準にもしない（送れていない
-        // 画像まで保存済みになる）。
-        if (wrote && !written) markPartlySaved();
+        // 画像まで保存済みになる）。**書けたか分からないときも同じ。** 書けていれば
+        // サーバーのシーンは変わっている。
+        if ((wrote || uncertain) && !written) markPartlySaved();
         // 書けた回があれば、保存済みシーンを前提にしていたものを捨てる。**途中で
         // 止まっても捨てる。** サーバーのシーンはもう押した時点のものに変わって
         // いて、引いた解釈は当たらない。

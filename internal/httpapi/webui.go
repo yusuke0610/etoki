@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -14,6 +15,17 @@ import (
 
 // indexFile はブラウザが最初に受け取るページ。
 const indexFile = "index.html"
+
+// hashedAssetsDir は、名前に中身のハッシュが入るファイルの置き場所。Vite の
+// build.assetsDir の既定。
+//
+// **置き場所で見分け、名前の形では見分けない。** Excalidraw のフォント
+// （/excalidraw-assets/）には、ハッシュの入る名前と入らない名前が混ざっている。
+const hashedAssetsDir = "/assets/"
+
+// gzipSuffix は、ビルドが元のファイルの隣に置く圧縮済みの写しの拡張子
+// （web/build/precompress.ts）。
+const gzipSuffix = ".gz"
 
 // CheckWebDir は配れる中身があるかを確かめる。
 //
@@ -90,16 +102,64 @@ func newWebUI(dir string) gin.HandlerFunc {
 
 		// index.html だけはキャッシュさせない。中身が指す asset の名前は
 		// ビルドごとに変わるので、古い index.html が残ると新しい asset を
-		// 指さないまま動く。asset 側はファイル名にハッシュが入るため、
-		// 止めるのはここだけでよい。
-		if name == "/"+indexFile {
+		// 指さないまま動く。
+		//
+		// 名前にハッシュが入る側は、中身が変われば名前も変わるので、確かめ直し
+		// にも来させない（#618）。どちらでもないもの（フォントなど）には何も
+		// 付けない。長く残すと、更新しても古いものが出続ける。
+		switch {
+		case name == "/"+indexFile:
 			c.Header("Cache-Control", "no-cache")
+		case strings.HasPrefix(name, hashedAssetsDir):
+			c.Header("Cache-Control", "public, max-age=31536000, immutable")
 		}
 
 		setWebUIHeaders(c)
 
-		http.ServeContent(c.Writer, c.Request, info.Name(), info.ModTime(), f)
+		body := f
+		if gz, err := root.Open(name + gzipSuffix); err == nil {
+			defer func() { _ = gz.Close() }()
+			// 圧縮しない応答にも付ける。無いと、手前のキャッシュが片方を
+			// もう片方の相手に返す。
+			c.Header("Vary", "Accept-Encoding")
+			// 範囲指定には元のファイルで答える。範囲は圧縮したあとの位置で
+			// 数えることになり、途中から受け取っても開けない。
+			if c.GetHeader("Range") == "" && acceptsGzip(c.GetHeader("Accept-Encoding")) {
+				c.Header("Content-Encoding", "gzip")
+				body = gz
+			}
+		}
+
+		// 名前と時刻は元のファイルのもの。.gz の名前を渡すと Content-Type が
+		// 圧縮ファイルになる。
+		http.ServeContent(c.Writer, c.Request, info.Name(), info.ModTime(), body)
 	}
+}
+
+// acceptsGzip は Accept-Encoding が gzip を受けるかを返す（RFC 9110 12.5.3）。
+//
+// **gzip;q=0 は「受けない」という意味。** 文字列に gzip を含むかだけで見ると、
+// 断った相手に送ってしまう。名指しの指定は "*" より優先する。
+func acceptsGzip(header string) bool {
+	accepted := false
+	for part := range strings.SplitSeq(header, ",") {
+		coding, params, _ := strings.Cut(part, ";")
+		coding = strings.ToLower(strings.TrimSpace(coding))
+		if coding != "gzip" && coding != "*" {
+			continue
+		}
+		ok := true
+		if key, value, found := strings.Cut(params, "="); found &&
+			strings.EqualFold(strings.TrimSpace(key), "q") {
+			q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+			ok = err == nil && q > 0
+		}
+		if coding == "gzip" {
+			return ok
+		}
+		accepted = ok
+	}
+	return accepted
 }
 
 // webUICSP は画面の応答に付ける CSP。指令ごとの理由は setWebUIHeaders。

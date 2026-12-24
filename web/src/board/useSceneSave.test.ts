@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 import { ApiError, boardsApi } from "../api/boards";
-import { SAVE_MESSAGES, type Failure } from "../api/errorMessage";
-import type { SaveSceneResponse } from "../api/types";
+import { SAVE_MESSAGES, saveUnansweredFailure, type Failure } from "../api/errorMessage";
+import type { BoardWithFiles, SaveSceneResponse } from "../api/types";
 import type { SceneElement } from "../excalidraw/annotation";
 import { sceneSignature } from "../excalidraw/dirty";
 import { SAVE_BATCH_CHARS } from "../excalidraw/files";
@@ -56,11 +56,22 @@ const tooLarge = new ApiError(413, "scene_too_large", "too large");
 // etoki の手前（載せた先の基盤）が JSON でない 413 で断った（`request` の既定）。
 const rejectedBeforeEtoki = new ApiError(413, "request_too_large", "<html>413</html>");
 const boom = new ApiError(500, "test_unknown", "boom");
+// 期限が切れた（`request` の期限）。通信が切れたとき（`TypeError`）と同じく、書けたか
+// どうかは分からない。
+const timedOut = new DOMException("no response", "TimeoutError");
 
 const saved = (updatedAt: string, fileIds: string[] = []): SaveSceneResponse => ({
   updatedAt,
   fileIds,
 });
+
+/** サーバーが持っているボード。読み直しで見るのはこの 3 つだけ。 */
+const stored = (scene: string, updatedAt: string, fileIds: string[] = []) =>
+  ({
+    scene,
+    updatedAt,
+    files: Object.fromEntries(fileIds.map((id) => [id, "{}"])),
+  }) as unknown as BoardWithFiles;
 
 /** 排他。既定は取れる。`blocked` なら `f` を呼ばずに false を返す。 */
 function exclusion(blocked = false): Exclusion {
@@ -416,6 +427,269 @@ describe("useSceneSave", () => {
       // 失敗した時点の保存を閉じ込めていると、衝突を前の版（v1）に対するものと
       // して持つので、いまの版では衝突の帯が出ない。
       await vi.waitFor(() => expect(hook.result.current.conflicted).toBe(true));
+    });
+  });
+
+  // 応答が返らなくても、サーバーは書き終えていることがある（ADR 0146）。基準の版は
+  // 手元に届いていないので、そのまま送り直すと自分の保存と衝突し、「別のタブか端末で
+  // 先に保存されました」と嘘を言うことになる。
+  describe("応答を失った保存（ADR 0146）", () => {
+    it.each([
+      { name: "期限切れ", error: timedOut },
+      { name: "通信の失敗", error: new TypeError("Failed to fetch") },
+      // etoki は保存に 502〜504 を返さない。返すのは手前の基盤で、その裏で
+      // 書けていることがある。
+      { name: "手前が返した 504", error: new ApiError(504, "internal", "<html>") },
+    ])(
+      "$name は、保存できなかったとは言わず、再試行を出して未保存のまま残す",
+      async ({ error }) => {
+        vi.spyOn(boardsApi, "saveScene").mockRejectedValueOnce(error);
+        const get = vi.spyOn(boardsApi, "get");
+        const { hook, onError, markSaved, markPartlySaved, onSaved } = setup();
+
+        let written!: boolean;
+        await act(async () => {
+          written = await hook.result.current.save();
+        });
+
+        expect(written).toBe(false);
+        const [failure, options] = onError.mock.calls[0]!;
+        expect(failure.message).toBe(saveUnansweredFailure(error).message);
+        expect(options?.key).toBe(SAVE_FAILED);
+        expect(options?.action?.label).toBe("再試行");
+        expect(markSaved).not.toHaveBeenCalled();
+        // 書けていれば、前の保存済みの基準はもう当てにならない。残すと、前の状態に
+        // 戻しただけで保存済みに読める（ADR 0120 と同じ）。
+        expect(markPartlySaved).toHaveBeenCalledTimes(1);
+        // 書けたと分かるまでは、引いた解釈を捨てない。
+        expect(onSaved).not.toHaveBeenCalled();
+        // 確かめに行くのは、次に押されてから。
+        expect(get).not.toHaveBeenCalled();
+      },
+    );
+
+    it("書けていたら、その版と画像の上に送り直す", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockRejectedValueOnce(timedOut)
+        .mockResolvedValueOnce(saved("v3", ["f1", "f2"]));
+      const { hook, canvas, markSaved, onSaved } = setup();
+      await act(() => hook.result.current.save());
+      const get = vi
+        .spyOn(boardsApi, "get")
+        .mockResolvedValue(stored(sentArgs(0)[1], "v2", ["f1", "f2"]));
+
+      // 待つあいだに描き足した。送り直すのは、押した時点のいまのシーン。
+      canvas.elements = [...canvas.elements, image("img-3", "f1")];
+      const sent = sceneSignature(canvas.elements as SceneElement[], canvas.background);
+      let written!: boolean;
+      await act(async () => {
+        written = await hook.result.current.save();
+      });
+
+      expect(written).toBe(true);
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(sentBase(1)).toBe("v2");
+      // サーバーがもう持っている画像は送り直さない。
+      expect(sentFiles(1)).toEqual([]);
+      expect(sentArgs(1)[1]).toContain("img-3");
+      expect(markSaved).toHaveBeenCalledWith(sent);
+      expect(onSaved).toHaveBeenCalledTimes(1);
+
+      // 解決したので、次の保存では確かめに行かない。
+      vi.mocked(boardsApi.saveScene).mockResolvedValueOnce(saved("v4", ["f1", "f2"]));
+      await act(() => hook.result.current.save());
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(sentBase(2)).toBe("v3");
+    });
+
+    // 書けた保存で参照が外れた画像は、サーバーから消えている。前の把握のまま
+    // 送ると、元に戻した画像の実体が欠ける。
+    it("書けていた保存で消えた画像は、また参照していれば送り直す", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockRejectedValueOnce(timedOut)
+        .mockResolvedValueOnce(saved("v3", ["f1", "f2"]));
+      const { hook, canvas } = setup({ fileIds: ["f1", "f2"] });
+      const both = canvas.elements;
+      canvas.elements = [image("img-1", "f1")];
+      await act(() => hook.result.current.save());
+      vi.spyOn(boardsApi, "get").mockResolvedValue(stored(sentArgs(0)[1], "v2", ["f1"]));
+
+      canvas.elements = both;
+      await act(() => hook.result.current.save());
+
+      expect(sentFiles(1)).toEqual(["f2"]);
+    });
+
+    it("書けていなければ、前の版の上に送り直す", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockRejectedValueOnce(timedOut)
+        .mockResolvedValueOnce(saved("v2", ["f1", "f2"]));
+      // **版は文字列では比べられない。** 同じ版でも、保存の応答と読み直しでは
+      // 時間帯の書き方が違う（サーバーの現地時刻と UTC）。中身で決める。
+      vi.spyOn(boardsApi, "get").mockResolvedValue(stored("前のシーン", "v1-utc"));
+      const { hook, onSaved } = setup();
+      await act(() => hook.result.current.save());
+
+      let written!: boolean;
+      await act(async () => {
+        written = await hook.result.current.save();
+      });
+
+      expect(written).toBe(true);
+      expect(sentBase(1)).toBe("v1");
+      expect(sentFiles(1)).toEqual(["f1", "f2"]);
+      expect(onSaved).toHaveBeenCalledTimes(1);
+    });
+
+    // 読み直した版を中身を見ずに基準にすると、読み込んでいない相手の保存を黙って
+    // 上書きする（ADR 0092）。照合はサーバーに任せる。
+    it("別のシーンになっていたら、読んだ版は基準にせず、衝突として見せる", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockRejectedValueOnce(timedOut)
+        .mockRejectedValueOnce(conflict);
+      vi.spyOn(boardsApi, "get").mockResolvedValue(stored("相手のシーン", "v9"));
+      const { hook, onSaved } = setup();
+      await act(() => hook.result.current.save());
+      await act(() => hook.result.current.save());
+
+      expect(sentBase(1)).toBe("v1");
+      expect(hook.result.current.conflicted).toBe(true);
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+
+    it("確かめる読み直しにも失敗したら送らず、次の保存でもう一度確かめる", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockRejectedValueOnce(timedOut)
+        .mockResolvedValueOnce(saved("v3"));
+      const { hook, onError } = setup();
+      await act(() => hook.result.current.save());
+      const get = vi
+        .spyOn(boardsApi, "get")
+        .mockRejectedValueOnce(timedOut)
+        .mockResolvedValueOnce(stored(sentArgs(0)[1], "v2"));
+
+      await act(() => hook.result.current.save());
+      expect(boardsApi.saveScene).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledTimes(2);
+
+      await act(() => hook.result.current.save());
+      expect(get).toHaveBeenCalledTimes(2);
+      expect(sentBase(1)).toBe("v2");
+    });
+
+    // 書けていたと分かった時点で、サーバーの保存済みシーンはもう変わっている。
+    it("書けていたあとの送り直しが失敗しても、引いた解釈を捨てる", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockRejectedValueOnce(timedOut)
+        .mockRejectedValueOnce(boom);
+      const { hook, onSaved } = setup();
+      await act(() => hook.result.current.save());
+      vi.spyOn(boardsApi, "get").mockResolvedValue(stored(sentArgs(0)[1], "v2"));
+
+      await act(() => hook.result.current.save());
+
+      expect(onSaved).toHaveBeenCalledTimes(1);
+      expect(onSaved).toHaveBeenCalledWith(false);
+    });
+
+    // 描き足さずに保存し直すと、書けていなくてもサーバーのシーンは送ったものと
+    // 同じ。版が進んでいなければ、書けたことにしない。同じ版でも、読み直しは UTC で
+    // 書かれるので文字列は違う。
+    it("書けていなくてシーンがもともと同じなら、送り直しに失敗しても解釈を捨てない", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockRejectedValueOnce(timedOut)
+        .mockRejectedValueOnce(boom);
+      const { hook, onSaved } = setup();
+      hook.rerender({ updatedAt: "2026-12-24T23:00:00.123456789+09:00" });
+      await act(() => hook.result.current.save());
+      vi.spyOn(boardsApi, "get").mockResolvedValue(
+        stored(sentArgs(0)[1], "2026-12-24T14:00:00.123456789Z"),
+      );
+
+      await act(() => hook.result.current.save());
+
+      expect(boardsApi.saveScene).toHaveBeenCalledTimes(2);
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+
+    // 外した画像も、サーバーはまだ持っていて返してくる。数えないと、待つ時間が
+    // 足りずに確かめられないまま、何度押しても進まない。
+    it("確かめる読み直しの見込みに、もう参照していない画像も入れる", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockRejectedValueOnce(timedOut)
+        .mockResolvedValueOnce(saved("v3", ["f1"]));
+      const { hook, canvas } = setup();
+      await act(() => hook.result.current.save());
+      const get = vi
+        .spyOn(boardsApi, "get")
+        .mockResolvedValue(stored(sentArgs(0)[1], "v2", ["f1", "f2"]));
+
+      canvas.elements = [image("img-1", "f1")];
+      await act(() => hook.result.current.save());
+
+      expect(Object.keys(get.mock.calls[0]![1]!.files).sort()).toEqual(["f1", "f2"]);
+    });
+
+    it("ボードを読み直したら、前の版で失った保存は確かめない", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockRejectedValueOnce(timedOut)
+        .mockResolvedValueOnce(saved("v10"));
+      const get = vi.spyOn(boardsApi, "get");
+      const { hook } = setup();
+      await act(() => hook.result.current.save());
+
+      hook.rerender({ updatedAt: "v9" });
+      await act(() => hook.result.current.save());
+
+      expect(get).not.toHaveBeenCalled();
+      expect(sentBase(1)).toBe("v9");
+    });
+
+    // 送っていないなら、書けていないと言い切れる。
+    it("送る前に手元で落ちたら、応答を失ったとは言わない", async () => {
+      const saveScene = vi.spyOn(boardsApi, "saveScene");
+      const { hook, canvas, onError, markPartlySaved } = setup();
+      Object.defineProperty(canvas, "files", {
+        get: () => {
+          throw new TypeError("broken");
+        },
+      });
+
+      await act(() => hook.result.current.save());
+
+      expect(saveScene).not.toHaveBeenCalled();
+      expect(onError.mock.calls[0]![0].message).toMatch(/^保存できませんでした/);
+      expect(markPartlySaved).not.toHaveBeenCalled();
+    });
+
+    // 送るのは押した時点のシーン。確かめるあいだの描き足しは未保存のまま残す。
+    it("確かめるあいだに描き足したものは送らない", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockRejectedValueOnce(timedOut)
+        .mockResolvedValueOnce(saved("v2"));
+      const reading = deferred<BoardWithFiles>();
+      vi.spyOn(boardsApi, "get").mockReturnValueOnce(reading.promise);
+      const { hook, canvas, markSaved } = setup();
+      await act(() => hook.result.current.save());
+      const pressed = sceneSignature(
+        canvas.elements as SceneElement[],
+        canvas.background,
+      );
+
+      let saving!: Promise<boolean>;
+      act(() => {
+        saving = hook.result.current.save();
+      });
+      canvas.elements = [...canvas.elements, image("img-3", "f3")];
+      canvas.files = { ...canvas.files, f3: file("f3") };
+      await act(async () => {
+        reading.resolve(stored("前のシーン", "v1"));
+        await saving;
+      });
+
+      expect(sentArgs(1)[1]).not.toContain("img-3");
+      expect(sentFiles(1)).toEqual(["f1", "f2"]);
+      expect(markSaved).toHaveBeenCalledWith(pressed);
     });
   });
 

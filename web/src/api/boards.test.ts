@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, boardsApi } from "./boards";
+import { ApiError, boardsApi, waitLimitMs } from "./boards";
 
 /**
  * 失敗の応答を `ApiError` に読む（`request`）。
@@ -219,5 +219,120 @@ describe("draft issue でなくなっていた 409（#434）", () => {
       );
       expect((await failureOf()).unavailableItems).toEqual([]);
     }
+  });
+});
+
+// 期限が無いと、応答が返らない保存は「保存中…」のまま抜けられない（ADR 0146）。
+describe("応答を待つ上限", () => {
+  /** 応答しない fetch。中断されたら、渡された理由で落ちる（ブラウザと同じ）。 */
+  function hang() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_path: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+          }),
+      ),
+    );
+  }
+
+  /** 投げるまでの時間を測るため、落ちたかどうかを外から見えるようにする。 */
+  function watch(promise: Promise<unknown>) {
+    const seen: { error?: unknown } = {};
+    promise.catch((e: unknown) => {
+      seen.error = e;
+    });
+    return seen;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("保存は、上限を過ぎたら TimeoutError を投げる", async () => {
+    vi.useFakeTimers();
+    hang();
+    const seen = watch(boardsApi.saveScene("b1", "{}", {}, "v1"));
+
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(seen.error).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(seen.error).toMatchObject({ name: "TimeoutError" });
+  });
+
+  // 一律にすると、大きな画像を載せた保存が遅い回線では何度押しても通らない。
+  it("送る量が多いほど長く待つ", async () => {
+    vi.useFakeTimers();
+    hang();
+    const image = "x".repeat(4_000_000);
+    const seen = watch(boardsApi.saveScene("b1", "{}", { f1: image }, "v1"));
+
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(seen.error).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(seen.error).toMatchObject({ name: "TimeoutError" });
+  });
+
+  // 文字数で数えると、日本語の多いシーンは 3 分の 1 の時間で諦める。
+  it("量は文字数ではなくバイト数で数える", async () => {
+    vi.useFakeTimers();
+    hang();
+    const seen = watch(boardsApi.saveScene("b1", "あ".repeat(2_000_000), {}, "v1"));
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(seen.error).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(seen.error).toMatchObject({ name: "TimeoutError" });
+  });
+
+  // サーバーは最大のシーンを 2 分で読み切れなければ切る（`etoki.go`）。画面が先に
+  // 諦めると、受け取れる保存が通らない。
+  it("最大のシーンは、サーバーが読むのを諦めるより長く待つ", () => {
+    expect(waitLimitMs(8 * 1024 * 1024)).toBeGreaterThan(2 * 60 * 1000);
+  });
+
+  it("見込みを渡した読み直しにも、画像の量に応じた上限がかかる", async () => {
+    vi.useFakeTimers();
+    hang();
+    const seen = watch(
+      boardsApi.get("b1", { scene: "{}", files: { f1: "x".repeat(640_000) } }),
+    );
+
+    await vi.advanceTimersByTimeAsync(39_000);
+    expect(seen.error).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(seen.error).toMatchObject({ name: "TimeoutError" });
+  });
+
+  // 保存と作成は、排他を握ったまま絵の状態の取り直しを待つ。返らないと、保存の
+  // 応答を諦めても画面が止まったままになる。
+  it("絵の状態の取り直しにも、上限がかかる", async () => {
+    vi.useFakeTimers();
+    hang();
+    const seen = watch(boardsApi.annotations("b1"));
+
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(seen.error).toMatchObject({ name: "TimeoutError" });
+  });
+
+  // ヘッダだけ届いて本文が止まることもある。読み終えるまでを数える。
+  it("本文が届き終わらないときも、上限を過ぎたら投げる", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_path: string, init?: RequestInit) => ({
+        ok: true,
+        status: 200,
+        json: () =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+          }),
+      })),
+    );
+    const seen = watch(boardsApi.saveScene("b1", "{}", {}, "v1"));
+
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(seen.error).toMatchObject({ name: "TimeoutError" });
   });
 });

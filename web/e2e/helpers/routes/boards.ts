@@ -452,6 +452,10 @@ export async function installBoardRoutes(page: Page, mock: ApiMock): Promise<voi
       mock.boards = mock.boards.map((b) => (b.id === id ? summarize(next) : b));
       if (mock.annotationsFollowSave)
         mock.annotations[id] = annotationsOfScene(req.scene);
+      if (mock.dropSaveResponse) {
+        await route.abort("connectionreset");
+        return;
+      }
       await json(route, 200, {
         updatedAt: next.updatedAt,
         fileIds: Object.keys(held).sort(),

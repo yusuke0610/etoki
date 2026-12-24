@@ -34,6 +34,10 @@ paths:
   **ソースに第三者のものを写したら、そのファイルの先頭に表示をブロック
   コメントで置き、`/*!` で始めるか `@license` を含める**（説明の
   コメントとは分ける）。
+- **`web/build/precompress.ts`** — 成果物の隣に gzip の写し（`.gz`）を置き、
+  `internal/httpapi/webui.go` が選んで返す（ADR 0032 の追記）。**名前か置き場所が
+  片方だけ変わっても、縮まずに配られるだけで画面は動く。** 気づけるのは
+  `web/e2e-stack/assets.spec.ts` だけ。
 - **`web/src/excalidraw/assumptions.test.ts`** — `customData` が serialize と
   restore を越えて残るという、注釈設計の前提そのもの。落ちたら設計を見直す合図。
 
