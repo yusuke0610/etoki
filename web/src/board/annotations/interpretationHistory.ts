@@ -203,16 +203,20 @@ export function cancelFailed(
  * 新しいものを先頭に積み、上限を超えたぶんは古いほうから落とす。積んだものを
  * そのまま選択する。引き直した直後に出ているのが前の結果では、押した操作と
  * 画面が食い違う。
+ *
+ * **開き直しで先に戻していたら、積まずにそれを選ぶ**（ADR 0148）。手直しと作成の
+ * 結果は、先に在るほうの id に結び付いている。
  */
 export function addInterpretation(
   prev: InterpretationState = emptyInterpretation,
   run: InterpretationRun,
 ): InterpretationState {
+  const known = prev.runs.find((r) => r.jobId === run.jobId);
   return {
     running: false,
     failure: undefined,
-    runs: [run, ...prev.runs].slice(0, MAX_INTERPRETATIONS),
-    selectedId: run.id,
+    runs: known ? prev.runs : [run, ...prev.runs].slice(0, MAX_INTERPRETATIONS),
+    selectedId: (known ?? run).id,
   };
 }
 

@@ -1030,6 +1030,34 @@ func TestJobs_MarksOutdatedResults(t *testing.T) {
 	}
 }
 
+// 一覧が、ジョブより古いシーンと比べないこと。ボードを読んでからジョブを引くと、
+// そのあいだに別のタブが保存して絵解いた結果を、保存の前の絵と比べて使えないと言う。
+// ID を指す取得では起きない。ID を知っている時点で、読んだシーンは保存されている。
+func TestJobs_ComparesWithSceneReadAfterJobs(t *testing.T) {
+	t.Parallel()
+
+	jobs, boards := newJobs(t, &fakeLLM{responses: []string{validLLMOutput}})
+	var saved usecase.InterpretationJob
+	boards.afterFind = func() {
+		boards.afterFind = nil
+		boards.board.Scene = strings.Replace(interpretScene, "返金導線が無い", "返金導線を足す", 1)
+		saved = finishJob(t, jobs, "annot-1")
+	}
+
+	list, err := jobs.List(t.Context(), "board-1")
+	if err != nil {
+		t.Fatalf("List() = %v", err)
+	}
+	if saved.ID == "" {
+		t.Fatal("一覧を引くあいだに保存と解釈が挟まっていない")
+	}
+	for _, job := range list {
+		if job.Outdated {
+			t.Errorf("保存のあとに読んだ結果 %s に outdated が付いた", job.ID)
+		}
+	}
+}
+
 // 走っているジョブには印を付けない。画面は終わるまで見に行き、終わった取得で知る。
 func TestJobs_RunningJobIsNotMarkedOutdated(t *testing.T) {
 	t.Parallel()

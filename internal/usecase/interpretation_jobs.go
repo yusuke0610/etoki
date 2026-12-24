@@ -127,12 +127,15 @@ func (j *InterpretationJobs) Get(
 }
 
 // List はそのボードのジョブを始めた順に返す。結果は含めない。
+//
+// **ジョブを引いてからボードを読む。** 逆にすると、あいだに別のタブが保存して
+// 絵解いた結果を保存の前のシーンと比べ、使える結果に outdated を付ける。
 func (j *InterpretationJobs) List(ctx context.Context, boardID string) ([]InterpretationJob, error) {
+	jobs := j.table.list(boardID)
 	acc, err := j.svc.access(ctx, boardID)
 	if err != nil {
 		return nil, err
 	}
-	jobs := j.table.list(boardID)
 	if err := j.markOutdated(ctx, acc, jobs); err != nil {
 		return nil, err
 	}

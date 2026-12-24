@@ -836,10 +836,12 @@ func TestInterpretationJobs_ReturnsWhatReopenNeeds(t *testing.T) {
 	id := createBoard(t, r, "設計会")
 	version := saveAnnotatedScene(t, r, id)
 
-	body := imageBody("image/png", 32)
+	// 値は testdata/image-digest.json の 1 つ目の case。
+	const wantDigest = "e941e6bd57ca5f05cc3b137b81225b0dd7de2f6bbf0a7311a5e509c80dfe9e99"
+	body := map[string]any{"image": map[string]any{"mediaType": "image/png", "data": "iVBORw0K"}}
 	started := startInterpretation(t, r, id, "annot-1", body)
-	if started.ImageDigest == "" {
-		t.Error("始めたジョブの imageDigest が空")
+	if started.ImageDigest != wantDigest {
+		t.Errorf("始めたジョブの imageDigest = %q, want %q", started.ImageDigest, wantDigest)
 	}
 	job := interpretAndWait(t, r, id, "annot-1", body)
 
@@ -865,8 +867,8 @@ func TestInterpretationJobs_ReturnsWhatReopenNeeds(t *testing.T) {
 
 	one, listed := read()
 	for name, got := range map[string]apitypes.InterpretationJob{"取得": one, "一覧": listed} {
-		if got.ImageDigest != started.ImageDigest || got.Outdated {
-			t.Errorf("%s = (%q, outdated %v), want (%q, false)", name, got.ImageDigest, got.Outdated, started.ImageDigest)
+		if got.ImageDigest != wantDigest || got.Outdated {
+			t.Errorf("%s = (%q, outdated %v), want (%q, false)", name, got.ImageDigest, got.Outdated, wantDigest)
 		}
 	}
 

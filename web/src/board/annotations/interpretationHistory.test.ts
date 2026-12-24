@@ -458,6 +458,25 @@ describe("restoreInterpretations", () => {
       6, 5, 4, 3, 2,
     ]);
   });
+
+  // 終わる間際のジョブは、開き直しで戻すほうが先に届くことがある。重ねると、同じ
+  // 結果が 2 件並び、古い結果が 1 件押し出される。**先に在るほうを残す。** 手直しは
+  // その id に結び付いている。
+  it("戻したジョブの結果があとから届いても、1 件のまま選ぶ", () => {
+    const restored = restoreInterpretations(startInterpretation(undefined), [
+      { ...run(-1), jobId: "job-a" },
+      { ...run(-2), jobId: "job-b" },
+    ]);
+
+    const state = addInterpretation(selectInterpretation(restored, -2), {
+      ...run(3),
+      jobId: "job-a",
+    });
+
+    expect(state.runs.map((r) => r.id)).toEqual([-1, -2]);
+    expect(state.selectedId).toBe(-1);
+    expect(state.running).toBe(false);
+  });
 });
 
 describe("hasUsableResult", () => {
