@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yusuke0610/etoki/internal/domain"
 )
@@ -478,6 +479,77 @@ func TestAnnotationHash_IgnoresFiles(t *testing.T) {
 	if got, want := withoutFiles.AnnotationHash(withoutFiles.Annotations()[0]),
 		withFiles.AnnotationHash(withFiles.Annotations()[0]); got != want {
 		t.Errorf("files を抜くとハッシュが変わる: got %s, want %s", got, want)
+	}
+}
+
+// 文字は、集めた経路によらず要素の並び順で返す。並びは解釈のプロンプトと、解釈の
+// ジョブの鍵に入る。呼ぶたびに入れ替わると、同じ囲みの解釈が別のジョブになる。
+func TestAnnotationTexts_KeepsElementOrder(t *testing.T) {
+	t.Parallel()
+
+	var elements, want []string
+	elements = append(elements, annotFrame)
+	want = append(want, "annot-1")
+	for i := range 20 {
+		label, text := fmt.Sprintf("label-%d", 99-i), fmt.Sprintf("text-%d", 99-i)
+		elements = append(elements,
+			fmt.Sprintf(`{"id":"box-%d","type":"rectangle","frameId":"annot-1"}`, i),
+			fmt.Sprintf(`{"id":%q,"type":"text","text":"x","containerId":"box-%d"}`, label, i),
+			fmt.Sprintf(`{"id":%q,"type":"text","text":"x","frameId":"annot-1"}`, text))
+		want = append(want, label, text)
+	}
+
+	var got []string
+	for _, e := range scene(t, elements...).AnnotationTexts("annot-1") {
+		got = append(got, e.ID)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("AnnotationTexts() の並び = %v, want %v", got, want)
+	}
+}
+
+// 注釈ごとの読み取りが、シーン全体を辿り直さないこと。辿り直すと、かかる時間が
+// 「注釈の数 × 要素の数」になる。このシーン（約 9 MB）で数分かかり、そのあいだ
+// ボードの一覧が返らない。いまは 1 秒かからないので、遅い CI でも上限に届かない。
+func TestAnnotationReads_DoNotScanWholeScene(t *testing.T) {
+	t.Parallel()
+
+	const (
+		n     = 20_000
+		limit = 5 * time.Second
+	)
+	elements := make([]string, 0, 7*n+1)
+	for i := range n {
+		elements = append(elements,
+			fmt.Sprintf(`{"id":"a%d","type":"frame","name":"n","customData":{"etoki":{}}}`, i),
+			fmt.Sprintf(`{"id":"w%d","type":"arrow","frameId":"a%d","startBinding":{"elementId":"a%d"},"endBinding":{"elementId":"t"}}`, i, i, i))
+	}
+	// 矢印の結び先と同じ ID の、削除された要素を並べる。端を引くたびにこの並びを
+	// 辿る形でも、かかる時間は同じだけ伸びる。
+	elements = append(elements, `{"id":"t","type":"rectangle"}`)
+	for range 5 * n {
+		elements = append(elements, `{"id":"t","type":"rectangle","isDeleted":true}`)
+	}
+	s := scene(t, elements...)
+	annotations := s.Annotations()
+	if len(annotations) != n {
+		t.Fatalf("注釈 = %d 件, want %d", len(annotations), n)
+	}
+
+	// 読み取りの口を全部通す。1 つだけ辿り直す形に戻っても落ちるようにする。
+	reads := map[string]func(domain.Annotation){
+		"AnnotationHash":        func(a domain.Annotation) { s.AnnotationHash(a) },
+		"AnnotationTexts":       func(a domain.Annotation) { s.AnnotationTexts(a.ID) },
+		"AnnotationConnections": func(a domain.Annotation) { s.AnnotationConnections(a.ID) },
+	}
+	for name, read := range reads {
+		start := time.Now()
+		for i, a := range annotations {
+			read(a)
+			if elapsed := time.Since(start); elapsed > limit {
+				t.Fatalf("%s が %d / %d 件で %s かかった, want 全件で %s 以内", name, i+1, n, elapsed, limit)
+			}
+		}
 	}
 }
 

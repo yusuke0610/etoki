@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/base64"
 	"errors"
 	"io"
 	"log/slog"
@@ -18,7 +19,13 @@ import (
 // sessionCookie はセッション token を載せる cookie の名前。
 const sessionCookie = "etoki_session"
 
-// callbackPath はコールバックのパス。redirect_uri の組み立てにも使う。
+// loginCookiePrefix は始めたログイン（usecase.PendingLogin）を載せる cookie の
+// 名前の頭。**state を後ろに付けて、ログインごとに分ける。** 1 つの名前にすると、
+// 2 つのタブで始めたときに先に始めたほうが戻れない。
+const loginCookiePrefix = "etoki_login_"
+
+// callbackPath はコールバックのパス。redirect_uri の組み立てと、
+// loginCookiePrefix の cookie を送らせる範囲にも使う。
 const callbackPath = "/api/auth/callback"
 
 // ログインを通せずに画面へ戻すときの行き先（#492 / #515）。
@@ -34,7 +41,7 @@ const (
 	// loginCancelledLocation は認可の画面で取り消したとき。自分の操作なので、
 	// 失敗とは分ける（やり直しやログの確認を促さない）。
 	loginCancelledLocation = "/?login=cancelled"
-	// loginFailedLocation はそれ以外の失敗（state が古い・code の引き換えの
+	// loginFailedLocation はそれ以外の失敗（始めた記録が無い・code の引き換えの
 	// 失敗・通信の失敗）。理由は画面に出さずログに残す。読むのはサーバーを
 	// 動かしている本人（ADR 0108）。
 	loginFailedLocation = "/?login=failed"
@@ -78,8 +85,11 @@ func (h *handlers) getSession(c *gin.Context) {
 
 // startLogin は state を発行し、認可画面の URL を返す。
 //
-// POST なのは state の発行が書き込みだから。GET にすると外部ページの <img> から
-// 叩けてしまう。POST なら Origin 検証が効く（ADR 0013 / 0015）。
+// POST なのは、ブラウザに cookie を持たせる副作用があるから。GET にすると外部
+// ページの <img> から叩けてしまう。POST なら Origin 検証が効く（ADR 0013 / 0015）。
+//
+// **サーバーには何も書かない**（ADR 0145）。書くなら回数で縛ることになり、その
+// 枠を外から使い切られると本人が入れなくなる。
 func (h *handlers) startLogin(c *gin.Context) {
 	if h.auth == nil {
 		h.authNotConfigured(c)
@@ -108,11 +118,12 @@ func (h *handlers) startLogin(c *gin.Context) {
 	// **検証はユースケースが行う。** ここで形を見ると判定が 2 箇所になる
 	// （.claude/rules/validation-boundaries.md）。ErrInvalidInput は h.fail が
 	// 400 に写す。
-	authorizeURL, err := h.auth.Start(c.Request.Context(), h.redirectURI(c), returnTo)
+	authorizeURL, pending, err := h.auth.Start(h.redirectURI(c), returnTo)
 	if err != nil {
 		h.fail(c, err)
 		return
 	}
+	h.setLoginCookie(c, pending)
 
 	c.JSON(http.StatusOK, apitypes.LoginResponse{AuthorizeURL: authorizeURL})
 }
@@ -120,13 +131,17 @@ func (h *handlers) startLogin(c *gin.Context) {
 // completeLogin は認可の結果を受け取ってセッションを張る。
 //
 // **etoki で唯一、副作用を持つ GET。** 認証基盤からのトップレベル遷移なので
-// GET 以外にできない。守るのは Origin ではなく state で、サーバー発行・単回
-// 使用・期限つきなので攻撃者は有効な値を用意できない（ADR 0015）。
+// GET 以外にできない。守るのは Origin ではなく state で、始めたブラウザだけが
+// 同じ値を cookie に持っている。別のサイトからは持たせられない（ADR 0015 / 0145）。
 func (h *handlers) completeLogin(c *gin.Context) {
 	if h.auth == nil {
 		h.authNotConfigured(c)
 		return
 	}
+
+	// **どの結末でも先に取り出して消す。** 成功したときだけ消すと、失敗した
+	// 戻りの URL を開き直したときに、もう一度引き換えに行く。
+	pending := h.takeLoginCookie(c, c.Query("state"))
 
 	// 認可の画面から `error` 付きで戻された。code は付かないので、下の 400 より
 	// 先に見る（#515）。state は照らさない。照らしても、戻す先と印が変わらない。
@@ -142,14 +157,14 @@ func (h *handlers) completeLogin(c *gin.Context) {
 		return
 	}
 
-	code, state := c.Query("code"), c.Query("state")
-	if code == "" || state == "" {
+	code := c.Query("code")
+	if code == "" || c.Query("state") == "" {
 		// 認可からの正しい遷移なら必ず両方付く。無いのは誰かが直接叩いた場合。
 		h.badRequest(c, errors.New("code and state are required"))
 		return
 	}
 
-	result, err := h.auth.Complete(c.Request.Context(), code, state, h.redirectURI(c))
+	result, err := h.auth.Complete(c.Request.Context(), code, pending, h.redirectURI(c))
 	if err != nil {
 		h.failAuth(c, err)
 		return
@@ -159,8 +174,8 @@ func (h *handlers) completeLogin(c *gin.Context) {
 
 	// 画面に戻す。認可の code と state を URL に残したままにしない。
 	//
-	// **戻り先はログインを始めた時点で state と一緒に保存したもの**（ADR 0059）。
-	// 自オリジンの相対パスであることは保存する前に確かめてあるので、ここで
+	// **戻り先はログインを始めた時点で state と一緒に持たせたもの**（ADR 0059）。
+	// 自オリジンの相対パスであることはユースケースが確かめているので、ここで
 	// 検証し直さない（検証を 2 箇所に置かない）。指定が無ければこれまでどおり "/"。
 	target := result.ReturnTo
 	if target == "" {
@@ -298,6 +313,52 @@ func (h *handlers) clearSessionCookie(c *gin.Context) {
 	})
 }
 
+// setLoginCookie は、始めたログインをブラウザに持たせる。
+//
+// **署名は付けない。** 書き換えて困るのは戻り先だけで、戻ってきたときに検証し
+// 直す（usecase.AuthService.Complete）。state は、持っていることだけが意味を持つ。
+func (h *handlers) setLoginCookie(c *gin.Context, pending usecase.PendingLogin) {
+	h.writeLoginCookie(c, loginCookiePrefix+pending.State,
+		// 戻り先には cookie の値に使えない文字が入りうる。
+		base64.RawURLEncoding.EncodeToString([]byte(pending.ReturnTo)),
+		int(usecase.StateTTL.Seconds()))
+}
+
+// takeLoginCookie は、このブラウザが state のログインを始めていれば、それを返して
+// cookie を消す。始めていなければ nil。
+func (h *handlers) takeLoginCookie(c *gin.Context, state string) *usecase.PendingLogin {
+	if state == "" {
+		return nil
+	}
+	cookie, err := c.Request.Cookie(loginCookiePrefix + state)
+	if err != nil {
+		return nil
+	}
+	h.writeLoginCookie(c, cookie.Name, "", -1)
+
+	returnTo, err := base64.RawURLEncoding.DecodeString(cookie.Value)
+	if err != nil {
+		// etoki はこの形で書かない。壊れているので、始めていないのと同じに扱う。
+		return nil
+	}
+	return &usecase.PendingLogin{State: state, ReturnTo: string(returnTo)}
+}
+
+func (h *handlers) writeLoginCookie(c *gin.Context, name, value string, maxAge int) {
+	//nolint:gosec // Secure は https のときだけ付ける。理由は secureCookie（G124）
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:  name,
+		Value: value,
+		// 読むのはコールバックだけ。ほかのリクエストに載せない。
+		Path:     callbackPath,
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		// 認証基盤からのトップレベル GET で戻ってくるので、Strict では届かない。
+		SameSite: http.SameSiteLaxMode,
+		Secure:   h.secureCookie(c),
+	})
+}
+
 // failAuth はログインの失敗を HTTP ステータスに写す。
 func (h *handlers) failAuth(c *gin.Context, err error) {
 	switch {
@@ -311,8 +372,9 @@ func (h *handlers) failAuth(c *gin.Context, err error) {
 		c.Redirect(http.StatusFound, loginDeniedLocation)
 
 	case errors.Is(err, usecase.ErrInvalidInput), errors.Is(err, port.ErrNotAuthenticated):
-		// state が古い、または code を使い切った。攻撃かもしれないので記録する
-		// が、正規の利用者が認可画面を開いたまま放置しただけでも起きる。
+		// このブラウザで始めていないか、cookie の期限が切れたか、code を使い
+		// 切った。攻撃かもしれないので記録するが、正規の利用者が認可画面を
+		// 開いたまま放置しただけでも起きる。
 		h.logger.WarnContext(c.Request.Context(), "login callback rejected",
 			slog.String("path", c.Request.URL.Path), slog.Any("error", err))
 

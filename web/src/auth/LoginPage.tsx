@@ -3,7 +3,12 @@ import { useCallback, useEffect, useState } from "react";
 import { authApi } from "../api/boards";
 import { describeFailure, type Failure } from "../api/errorMessage";
 import { ErrorNotice } from "../app/ErrorNotice";
-import { parseLoginReturn, withoutLoginReturn } from "../app/location";
+import {
+  boardLocationUrl,
+  parseBoardLocation,
+  parseLoginReturn,
+  withoutLoginReturn,
+} from "../app/location";
 import { Wordmark } from "../app/Wordmark";
 
 /**
@@ -21,7 +26,7 @@ const DENIED: Failure = {
 /**
  * 取り消し以外の理由でログインを完了できなかったとき（#515）。
  *
- * 理由（state が古い・GitHub の 5xx など）は画面に出さず、サーバーのログに
+ * 理由（始めた記録が無い・GitHub の 5xx など）は画面に出さず、サーバーのログに
  * ある。読むのはサーバーを動かしている本人（ADR 0108）なので、ログを指す。
  */
 const FAILED: Failure = {
@@ -79,10 +84,13 @@ export function LoginPage() {
       // 切れてここへ落ちた人は、ボードの URL を開いたまま立っている。渡さないと
       // ログインし直した先が常に `/` になり、作業していたボードを探し直す。
       //
-      // **戻り先を持つのはサーバー**（state と一緒）。ここから渡すのは 1 度きりで、
-      // 認可の往復の URL には載らない。自オリジン以外は 400 で弾かれる。
+      // **戻り先はサーバーが cookie に持たせる**（state と一緒、ADR 0145）。認可の
+      // 往復の URL には載らない。自オリジン以外は 400 で弾かれる。
+      //
+      // **渡すのは etoki が読む分だけ。** ほかから付いてきた param まで渡すと、
+      // それが長いだけで弾かれ（cookie に載せるので上限がある）、ログインできない。
       const { authorizeUrl } = await authApi.start(
-        window.location.pathname + window.location.search,
+        boardLocationUrl(parseBoardLocation(window.location.search)),
       );
       window.location.assign(authorizeUrl);
     } catch (e) {

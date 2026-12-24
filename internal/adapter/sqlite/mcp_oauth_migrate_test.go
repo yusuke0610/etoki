@@ -97,8 +97,10 @@ func TestMigrate_DropsMCPOAuthAndKeepsLogin(t *testing.T) {
 	if err != nil || user == nil || user.Subject != "42" {
 		t.Errorf("FindUser = %+v, %v, want subject 42 の利用者", user, err)
 	}
-	state, err := repo.ConsumeState(t.Context(), "state-1", mid)
-	if err != nil || state == nil || state.ReturnTo != "/boards?board=b1" {
-		t.Errorf("ConsumeState = %+v, %v, want 戻り先 /boards?board=b1", state, err)
+	var returnTo, expiresAt string
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT return_to, expires_at FROM oauth_states WHERE state = 'state-1'`,
+	).Scan(&returnTo, &expiresAt); err != nil || returnTo != "/boards?board=b1" || expiresAt != later {
+		t.Errorf("oauth_states = %q, %q, %v, want 元の戻り先と期限", returnTo, expiresAt, err)
 	}
 }

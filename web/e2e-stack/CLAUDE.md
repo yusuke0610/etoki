@@ -16,8 +16,8 @@
   `openBoardWithMock` / `fixtures`）は eslint が落とす。画面の操作は
   `web/e2e/helpers/board.ts` を使い回す。
 - **`test` は `web/e2e-stack/stack.ts` から取る。** どの spec でも、配信元の外へ
-  出た通信が無いことを見る土台が付いている（#114）。`@playwright/test` の `test`
-  を直に使うと、その spec だけ外れる。
+  出た通信が無いこと（#114）と、CSP が画面を止めていないこと（ADR 0144）を見る
+  土台が付いている。`@playwright/test` の `test` を直に使うと、その spec だけ外れる。
 - **偽の GitHub の記録は 1 回の実行のあいだ spec どうしで共有される。** ボードは
   `newBoard` で自分で作り、囲みの文字に `uniqueWord` を入れ、`fakeItems` はその語で
   絞って読む。

@@ -92,9 +92,12 @@ export interface paths {
         put?: never;
         /**
          * 認可画面の URL を発行する
-         * @description **GET ではなく POST。** state の発行は書き込みであり、GET にすると
-         *     外部ページの `<img>` から叩けてしまう。POST なら Origin 検証が効く
-         *     （ADR 0013 / 0015）。
+         * @description **GET ではなく POST。** 始めたログインを cookie に持たせる副作用があり、
+         *     GET にすると外部ページの `<img>` から叩けてしまう。POST なら Origin 検証が
+         *     効く（ADR 0013 / 0015）。
+         *
+         *     **回数では断らない**（ADR 0145）。ログインの外にある口なので、共有の枠を
+         *     置くと、他人が使い切って本人が入れなくなる。
          *
          *     遷移そのものはフロントが行う。サーバーからリダイレクトしないのは、
          *     fetch でのリダイレクト追跡が cross-origin で扱いにくいため。
@@ -116,8 +119,8 @@ export interface paths {
         /**
          * 認可の結果を受け取ってセッションを張る
          * @description 認証基盤からのトップレベル遷移。**etoki で唯一、副作用を持つ GET。**
-         *     GET 以外にはできないので、`state` の照合で守る。サーバー発行・単回
-         *     使用・期限つきなので、攻撃者は有効な値を用意できない（ADR 0015）。
+         *     GET 以外にはできないので、`state` の照合で守る。ログインを始めたブラウザ
+         *     だけが、同じ値を cookie に持っている（ADR 0015 / 0145）。
          *
          *     画面に戻すためのリダイレクトを返す。ブラウザ以外から叩く用途は無い。
          */
@@ -855,15 +858,15 @@ export interface components {
         /**
          * @description ログイン開始のリクエストボディ。**省略できる。**
          *
-         *     戻り先は state と一緒にサーバーが持ち、コールバックの URL には載せない
-         *     （ADR 0059）。載せると、認可基盤から戻ってきた URL の中身が戻り先を
-         *     決めることになり、オープンリダイレクトを塞ぐ責任が毎回の照合に移る。
+         *     戻り先は state と一緒に cookie に持たせ、コールバックの URL には載せない
+         *     （ADR 0059 / 0145）。載せると、認可基盤から戻ってきた URL の中身が戻り先を
+         *     決めることになる。
          */
         LoginRequest: {
             /**
              * @description ログイン後に戻す先。**自オリジンの相対パスだけ**（`/` で始まり
-             *     `//` では始まらない）。それ以外は 400 で弾く。省略と空文字は
-             *     「`/` に戻す」。
+             *     `//` では始まらない）。それ以外と、長すぎるもの（cookie に
+             *     載らない）は 400 で弾く。省略と空文字は「`/` に戻す」。
              */
             returnTo?: string;
         };
@@ -2000,27 +2003,6 @@ export interface components {
             };
         };
         /**
-         * @description StateTTL（10 分）のあいだに始められるログインの回数が上限に達した
-         *     （issue #147）。
-         *
-         *     **ログインの開始は、ログインしていなくても書き込みが起きる口。**
-         *     1 回ごとに state が 1 つ保存され、掃除は期限切れしか消さないので、
-         *     上限が無いと窓のあいだ叩かれた回数だけ表が育つ。
-         *
-         *     **絞る軸はプロセス全体。** この口は認証の外にあるので、利用者で分けよう
-         *     にも分けられない。LLM の上限と同じ `rate_limited` を返し、code を分けない
-         *     のは、画面の打ち手が同じ「時間をおく」だからで、分ける基準はステータスではなく
-         *     打ち手（ADR 0034）。
-         */
-        TooManyLoginStarts: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /**
          * @description LLM を叩く実行の上限に当たった（ADR 0044）。**上限はプロセス全体**（ADR 0124）。
          *     解釈は課金を伴う外部呼び出しなので、回数と同時実行を絞る。
          *
@@ -2184,7 +2166,6 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
-            429: components["responses"]["TooManyLoginStarts"];
             500: components["responses"]["InternalError"];
             /** @description 認証が設定されていない */
             503: {
@@ -2223,7 +2204,7 @@ export interface operations {
              *
              *     - `/?login=denied`: ログインを通さない相手だった（#492）
              *     - `/?login=cancelled`: 認可の画面で取り消した（`error=access_denied`、#515）
-             *     - `/?login=failed`: それ以外（state が古い・code を使い切った・
+             *     - `/?login=failed`: それ以外（始めた記録が無い・code を使い切った・
              *       引き換えの失敗・`error` のほかの値、#515）
              */
             302: {

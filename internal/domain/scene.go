@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // Excalidraw の要素タイプのうち etoki が解釈するもの。
@@ -16,6 +17,8 @@ const (
 //
 // Excalidraw の全スキーマは追わない。注釈の帰属とテキストの抽出に要る
 // フィールドだけを読み、残りは無視して素通しする。
+//
+// **ParseScene で作る。** Elements だけを詰めても、注釈の中身は引けない（index）。
 type Scene struct {
 	Elements []Element `json:"elements"`
 
@@ -24,6 +27,58 @@ type Scene struct {
 	// 画像はシーンとは別に持つ（board_files）。入っているかどうかだけを見て、
 	// 入口で弾くために読む。中身は解釈しない。
 	Files map[string]json.RawMessage `json:"files"`
+
+	// index は Elements の引き当て表。ParseScene が 1 回だけ作る（sceneIndex）。
+	//
+	// **注釈ごとの読み取りは、必ずこれを通して引く。** 注釈ごとに Elements を
+	// 頭から辿ると、かかる時間が「注釈の数 × 要素の数」になる。数百 KB の
+	// シーンでも、一覧を出すだけで何十秒も止まる。
+	index sceneIndex
+}
+
+// sceneIndex は要素を ID と所属で引く表。値はどれも Scene.Elements の添字で、
+// 要素の並び順に積む。
+//
+// **作ったあとは書き換えない。** 1 つのシーンを複数の goroutine が読む。
+//
+// 同じ ID の要素が大量に並ぶシーンでは、引いた先が多くなり、時間を抑えられない。
+// 画面からは入らない（取り込みでも貼り付けでも、Excalidraw の復元が ID を振り
+// 直す）ので、受け入れる。
+type sceneIndex struct {
+	// byID は要素の ID から引く。**削除済みも入れる。** 同じ ID の要素が並ぶ
+	// シーンもありうるので、1 つに絞らない。
+	byID map[string][]int
+	// live は要素の ID から、削除されていない要素を引く。同じ ID が並ぶなら最後の
+	// もの。矢印の端ごとに引くので、byID から探さず、先に 1 つに決めておく。
+	live map[string]int
+	// byFrame は frameId から、削除されていない要素を引く。
+	byFrame map[string][]int
+	// textsByContainer は containerId から、削除されていないテキストを引く。
+	textsByContainer map[string][]int
+}
+
+func newSceneIndex(elements []Element) sceneIndex {
+	idx := sceneIndex{
+		byID:             make(map[string][]int, len(elements)),
+		live:             make(map[string]int, len(elements)),
+		byFrame:          make(map[string][]int),
+		textsByContainer: make(map[string][]int),
+	}
+	for i := range elements {
+		e := &elements[i]
+		idx.byID[e.ID] = append(idx.byID[e.ID], i)
+		if e.IsDeleted {
+			continue
+		}
+		idx.live[e.ID] = i
+		if e.FrameID != nil {
+			idx.byFrame[*e.FrameID] = append(idx.byFrame[*e.FrameID], i)
+		}
+		if e.Type == elementTypeText && e.ContainerID != nil {
+			idx.textsByContainer[*e.ContainerID] = append(idx.textsByContainer[*e.ContainerID], i)
+		}
+	}
+	return idx
 }
 
 // Element は Excalidraw の要素。
@@ -155,6 +210,7 @@ func ParseScene(raw []byte) (Scene, error) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return Scene{}, fmt.Errorf("parse scene: %w", err)
 	}
+	s.index = newSceneIndex(s.Elements)
 	return s, nil
 }
 
@@ -298,8 +354,8 @@ func (s Scene) AnnotationTexts(annotationID string) []TextElement {
 
 // frameName は注釈の frame の名前を返す。名前が無ければ空文字。
 func (s Scene) frameName(annotationID string) string {
-	for _, e := range s.Elements {
-		if !e.IsDeleted && e.ID == annotationID && e.Type == elementTypeFrame {
+	for _, i := range s.index.byID[annotationID] {
+		if e := &s.Elements[i]; !e.IsDeleted && e.Type == elementTypeFrame {
 			return e.Name
 		}
 	}
@@ -320,21 +376,23 @@ func (s Scene) frameName(annotationID string) string {
 // TestAnnotationTexts_DoesNotFollowNestedFrames が固定している。境界を描く
 // テンプレートが frame ではなく矩形を使うのは、この線を越えないため。
 func (s Scene) childTexts(annotationID string) []TextElement {
-	childIDs := make(map[string]struct{})
+	childIDs := s.childIDs(annotationID)
 
-	for _, e := range s.Elements {
-		if e.IsDeleted {
-			continue
-		}
-		if e.FrameID != nil && *e.FrameID == annotationID {
-			childIDs[e.ID] = struct{}{}
-		}
+	// 候補は、子の ID を持つ要素と、子に紐づくテキスト。**拾うかどうかは
+	// insideAnnotation が決める。** 引き当て表は候補を絞るためだけに使う。
+	var candidates []int
+	for id := range childIDs {
+		candidates = append(candidates, s.index.byID[id]...)
+		candidates = append(candidates, s.index.textsByContainer[id]...)
 	}
+	// 要素の並び順に戻す。map の反復順は実行ごとに変わる。
+	slices.Sort(candidates)
 
 	seen := make(map[string]struct{})
 	var texts []TextElement
 
-	for _, e := range s.Elements {
+	for _, i := range candidates {
+		e := s.Elements[i]
 		if e.IsDeleted || e.Type != elementTypeText {
 			continue
 		}
@@ -350,6 +408,15 @@ func (s Scene) childTexts(annotationID string) []TextElement {
 	}
 
 	return texts
+}
+
+// childIDs は frame の直接の子（frameId が一致し、削除されていない要素）の ID。
+func (s Scene) childIDs(annotationID string) map[string]struct{} {
+	ids := make(map[string]struct{})
+	for _, i := range s.index.byFrame[annotationID] {
+		ids[s.Elements[i].ID] = struct{}{}
+	}
+	return ids
 }
 
 // insideAnnotation は要素が注釈の中にあるか。frame の直接の子（childIDs）か、
@@ -402,13 +469,11 @@ type Connection struct {
 //
 // 入れ子の frame は辿らない（childTexts と同じ）。
 func (s Scene) AnnotationConnections(annotationID string) []Connection {
-	arrows, labels := s.boundArrows(annotationID)
-
 	end := func(b boundEnd) ConnectionEnd {
 		if !b.bound || !b.inside {
 			return ConnectionEnd{Bound: b.bound}
 		}
-		name := labels[b.target.ID]
+		name := s.label(b.target.ID)
 		if b.target.Type == elementTypeText {
 			name = b.target.unwrapped()
 		}
@@ -416,9 +481,9 @@ func (s Scene) AnnotationConnections(annotationID string) []Connection {
 	}
 
 	var conns []Connection
-	for _, a := range arrows {
+	for _, a := range s.boundArrows(annotationID) {
 		conns = append(conns, Connection{
-			From: end(a.start), To: end(a.end), Label: labels[a.arrow.ID],
+			From: end(a.start), To: end(a.end), Label: s.label(a.arrow.ID),
 			FromHead: hasArrowhead(a.arrow.StartArrowhead), ToHead: hasArrowhead(a.arrow.EndArrowhead),
 		})
 	}
@@ -431,7 +496,7 @@ func (s Scene) AnnotationConnections(annotationID string) []Connection {
 // 中か外かは AnnotationConnections と同じ規則（boundArrows）で決める。違うのは
 // 結び先を名前ではなく要素 ID で書くことだけ。
 func (s Scene) arrowLinks(annotationID string) []ArrowLink {
-	arrows, _ := s.boundArrows(annotationID)
+	arrows := s.boundArrows(annotationID)
 
 	end := func(b boundEnd) LinkEnd {
 		if !b.bound || !b.inside {
@@ -464,46 +529,35 @@ type boundEnd struct {
 }
 
 // boundArrows は注釈の中の矢印のうち、少なくとも一方の端がつながっているものを
-// 要素の並び順で返す。あわせて、図形の ID からそのラベル（折り返す前の文字）を
-// 引く表も返す。
+// 要素の並び順で返す。
 //
 // **解釈（AnnotationConnections）とハッシュ（arrowLinks）は、この 1 つの読み方を
 // 通す。** 別々に書くと、解釈には渡るのにハッシュには入らない矢印（またはその
 // 逆）ができる。
-func (s Scene) boundArrows(annotationID string) ([]boundArrow, map[string]string) {
-	children := make(map[string]struct{})
-	byID := make(map[string]Element)
-	labels := make(map[string]string)
-	for _, e := range s.Elements {
-		if e.IsDeleted {
-			continue
-		}
-		byID[e.ID] = e
-		if e.FrameID != nil && *e.FrameID == annotationID {
-			children[e.ID] = struct{}{}
-		}
-		if e.Type == elementTypeText && e.ContainerID != nil {
-			if _, dup := labels[*e.ContainerID]; !dup {
-				labels[*e.ContainerID] = e.unwrapped()
-			}
-		}
-	}
+func (s Scene) boundArrows(annotationID string) []boundArrow {
+	children := s.childIDs(annotationID)
 
 	resolve := func(b *Binding) boundEnd {
 		if b == nil {
 			return boundEnd{}
 		}
-		target, ok := byID[b.ElementID]
+		target, ok := s.element(b.ElementID)
 		if !ok {
 			return boundEnd{}
 		}
 		return boundEnd{bound: true, inside: insideAnnotation(target, children), target: target}
 	}
 
+	var candidates []int
+	for id := range children {
+		candidates = append(candidates, s.index.byID[id]...)
+	}
+	slices.Sort(candidates)
+
 	var arrows []boundArrow
-	for _, e := range s.Elements {
-		// 削除した矢印は children に入っていないので、ここで落ちる。
-		if _, ok := children[e.ID]; !ok || e.Type != elementTypeArrow {
+	for _, i := range candidates {
+		e := s.Elements[i]
+		if e.Type != elementTypeArrow {
 			continue
 		}
 		start, end := resolve(e.StartBinding), resolve(e.EndBinding)
@@ -512,7 +566,26 @@ func (s Scene) boundArrows(annotationID string) ([]boundArrow, map[string]string
 		}
 		arrows = append(arrows, boundArrow{arrow: e, start: start, end: end})
 	}
-	return arrows, labels
+	return arrows
+}
+
+// element は ID で、削除されていない要素を引く。同じ ID が並ぶなら最後のもの。
+func (s Scene) element(id string) (Element, bool) {
+	i, ok := s.index.live[id]
+	if !ok {
+		return Element{}, false
+	}
+	return s.Elements[i], true
+}
+
+// label は図形に紐づくテキスト（折り返す前の文字）を返す。無ければ空文字。
+// 2 つ以上あれば最初のもの。
+func (s Scene) label(containerID string) string {
+	texts := s.index.textsByContainer[containerID]
+	if len(texts) == 0 {
+		return ""
+	}
+	return s.Elements[texts[0]].unwrapped()
 }
 
 // unwrapped は折り返す前の本文。originalText を持たない古いシーンでは text。

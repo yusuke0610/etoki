@@ -346,3 +346,59 @@ func TestDoesNotLeakClientSecret(t *testing.T) {
 		t.Errorf("client secret が漏れている: %v", exchangeErr)
 	}
 }
+
+// client_secret を送るトークン交換と、トークンを送る利用者の取得の両方が、
+// リダイレクトの検査（baseurl.KeepWithinOrigin）を通していること。
+func TestExchange_DoesNotCarrySecretsAcrossRedirect(t *testing.T) {
+	t.Parallel()
+
+	for name, redirectAt := range map[string]string{
+		"トークン交換": "/login/oauth/access_token",
+		"利用者の取得": "/user",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var plain []string
+			p, err := githubauth.New(githubauth.Config{
+				ClientID:      testClientID,
+				ClientSecret:  testClientSecret,
+				AllowedUserID: testAllowedUserID,
+				AuthBaseURL:   "https://github.example.test",
+				APIBaseURL:    "https://api.example.test",
+				HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					if r.URL.Scheme != "https" {
+						plain = append(plain, r.URL.String())
+					}
+					resp := &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{},
+						Body:       io.NopCloser(strings.NewReader(`{"access_token":"ghu_x"}`)),
+						Request:    r,
+					}
+					if r.URL.Path == redirectAt {
+						resp.StatusCode = http.StatusPermanentRedirect
+						resp.Header.Set("Location", "http://"+r.URL.Host+r.URL.Path)
+						resp.Body = http.NoBody
+					}
+					return resp, nil
+				})},
+			})
+			if err != nil {
+				t.Fatalf("New() = %v", err)
+			}
+
+			_, err = p.Exchange(t.Context(), "code", "https://etoki.example.test/api/auth/callback")
+			if err == nil || !strings.Contains(err.Error(), "redirected to") {
+				t.Errorf("Exchange() = %v, want リダイレクトを断るエラー", err)
+			}
+			if len(plain) != 0 {
+				t.Errorf("http へ送っている: %v", plain)
+			}
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

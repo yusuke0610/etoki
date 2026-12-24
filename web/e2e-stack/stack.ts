@@ -28,6 +28,9 @@ import { FAKE_ADDR } from "./addresses";
 
 export { expect };
 
+/** CSP の違反を、画面の中から `respectsCSP` へ渡す口。 */
+type ReportsCSPViolation = { reportCSPViolation: (directive: string) => Promise<void> };
+
 /**
  * spec が使う `test`。**どの spec でも、配信元の外へ出た通信が無いことを見る**
  * （#114）。ビルドした画面を etoki が配る構成でしか、配り漏れたフォントを外の
@@ -36,8 +39,37 @@ export { expect };
  *
  * ページではなくブラウザの文脈で見る。2 つのタブを開く spec のぶんも拾う。
  * **止めずに記録する。** 外へ出られる環境では取れてしまい、画面は普通に描ける。
+ *
+ * **etoki が付ける CSP が、画面のどれかを止めていないことも見る**（ADR 0144）。
+ * `make dev` とモックの E2E には付かないので、止まっていることに気づけるのは
+ * ここだけ。止める相手が居る spec は `blockedByCSP` に、止まるはずの指令を渡す。
  */
-export const test = base.extend<{ staysInside: void }>({
+export const test = base.extend<{
+  staysInside: void;
+  blockedByCSP: string[];
+  respectsCSP: void;
+}>({
+  blockedByCSP: [[], { option: true }],
+  respectsCSP: [
+    async ({ context, blockedByCSP }, use) => {
+      const blocked: string[] = [];
+      await context.exposeBinding("reportCSPViolation", (_source, directive: string) => {
+        blocked.push(directive);
+      });
+      // **コンソールの文ではなく、ブラウザのイベントで受ける。** eval と WebAssembly の
+      // 違反は例外として投げられ、呼んだ側が捕まえればコンソールには何も出ない。
+      // 指令は、文書で決めた名前（script-src）に丸める。
+      await context.addInitScript(() => {
+        document.addEventListener("securitypolicyviolation", (event) => {
+          const report = (window as unknown as ReportsCSPViolation).reportCSPViolation;
+          void report(event.effectiveDirective.replace(/-(elem|attr)$/, ""));
+        });
+      });
+      await use();
+      expect([...new Set(blocked)].sort(), "CSP が止めた指令").toEqual(blockedByCSP);
+    },
+    { auto: true },
+  ],
   staysInside: [
     async ({ context, baseURL }, use) => {
       if (baseURL === undefined) throw new Error("baseURL が設定されていない");

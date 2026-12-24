@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { cp } from "node:fs/promises";
+import { cp, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,6 +26,11 @@ const excalidrawFonts = fileURLToPath(
 // もう片方が静かに CDN へ戻る。
 const EXCALIDRAW_ASSET_PATH = "/excalidraw-assets/";
 
+// 上の値を画面に渡すスクリプト。中身は代入の 1 文だけ。名前にハッシュが入らない
+// ので、中身を変えるときは名前も変える（古い写しがブラウザに残る）。
+const ASSET_PATH_SCRIPT = `${EXCALIDRAW_ASSET_PATH}asset-path.js`;
+const assetPathScript = `window.EXCALIDRAW_ASSET_PATH=${JSON.stringify(EXCALIDRAW_ASSET_PATH)};\n`;
+
 /**
  * Excalidraw の手書きフォントを etoki 自身の配信元から配る。
  *
@@ -41,8 +46,10 @@ const EXCALIDRAW_ASSET_PATH = "/excalidraw-assets/";
  * middleware で繋ぐ。ビルドでは成果物へ写し、etoki が `ETOKI_WEB_DIR` から
  * 配る。実体の置き場所は違うが、キャンバスが組み立てる URL は同じになる。
  *
- * **向け先は index.html に差し込む。** モジュールの中で代入すると、
- * 「Excalidraw を読み込むより先に走るか」に依存する。
+ * **向け先は index.html から読むスクリプトで渡す。** モジュールの中で代入すると、
+ * 「Excalidraw を読み込むより先に走るか」に依存する。**index.html に直に書かない。**
+ * etoki が配る画面はインラインのスクリプトを止める（ADR 0144）ので、代入が走らず、
+ * フォントが黙って esm.sh へ戻る。
  *
  * **丸ごと写す。14 MB ある。** 使うものだけに絞れば小さくなるが、Excalidraw が
  * 既定のフォントを変えた日に、絞った前提が崩れたことに気づけない。指定した先が
@@ -60,12 +67,17 @@ function excalidrawFontAssets(): Plugin {
           // フォントを取りに行くのは描画のときなので head で足りるが、
           // アプリより先に確定させておく。
           injectTo: "head-prepend",
-          children: `window.EXCALIDRAW_ASSET_PATH=${JSON.stringify(EXCALIDRAW_ASSET_PATH)};`,
+          attrs: { src: ASSET_PATH_SCRIPT },
         },
       ];
     },
 
     configureServer(server) {
+      server.middlewares.use(ASSET_PATH_SCRIPT, (_req, res) => {
+        res.setHeader("Content-Type", "text/javascript");
+        res.end(assetPathScript);
+      });
+
       // connect は一致した接頭辞を req.url から外して渡す。
       server.middlewares.use(`${EXCALIDRAW_ASSET_PATH}fonts`, (req, res) => {
         // 読めなかったら next() ではなく 404 を返す。**dev サーバーは当たら
@@ -116,6 +128,7 @@ function excalidrawFontAssets(): Plugin {
       await cp(excalidrawFonts, path.join(options.dir, EXCALIDRAW_ASSET_PATH, "fonts"), {
         recursive: true,
       });
+      await writeFile(path.join(options.dir, ASSET_PATH_SCRIPT), assetPathScript);
     },
   };
 }
@@ -148,8 +161,10 @@ export default defineConfig({
     // `make dev` が動いていても、そこに繋がずに自分のサーバーを立てる。
     strictPort: true,
     // どのページからも iframe で埋め込ませない。`make start` で etoki が画面に
-    // 付けているもの（`internal/httpapi/webui.go` の setWebUIHeaders）と同じで、
+    // 付けているもの（`internal/httpapi/webui.go` の setWebUIHeaders）の 1 つで、
     // 理由もそちらにある。`make dev` では画面をここから配るので、ここにも置く。
+    // **`script-src` はここには置けない**（ADR 0144）。Vite が差し込むインラインの
+    // スクリプトが止まり、画面が出なくなる。
     headers: {
       "Content-Security-Policy": "frame-ancestors 'none'",
     },

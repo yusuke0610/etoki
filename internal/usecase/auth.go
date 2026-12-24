@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yusuke0610/etoki/port"
@@ -26,27 +25,21 @@ const (
 	// なる。
 	SessionTTL = 14 * 24 * time.Hour
 
-	// StateTTL は OAuth の state を受け付ける期間。
+	// StateTTL は始めたログインを受け付ける期間。state を持たせる cookie の寿命。
 	//
-	// 認可画面での操作にかかる時間。長くすると、盗まれた state が使える窓が
-	// 広がるだけで得るものが無い。
+	// 認可画面での操作にかかる時間。長くすると、使われなかった cookie が残る
+	// だけで得るものが無い。
 	StateTTL = 10 * time.Minute
 
-	// MaxLoginStarts は StateTTL のあいだに始められるログインの回数
-	// （issue #147）。
+	// MaxReturnToBytes は戻り先の長さの上限。
 	//
-	// **ログインの開始は、「ログインしていなくても書き込みが起きる」口。**
-	// 1 回ごとに oauth_states へ 1 行入り、掃除は期限切れしか消さないので、
-	// 上限が無いと StateTTL のあいだ叩かれた回数だけ表が育つ。
+	// 戻り先は cookie に載せる（PendingLogin）。大きすぎると、ブラウザが黙って
+	// 捨てるか、前段のプロキシがヘッダの上限（8 KB 前後が多い）で断るかして、
+	// 戻ってきたところで理由の分からない失敗になる。始める前に弾く。
 	//
-	// **数えるのは開始の回数で、いま残っている行数ではない。** 開始の回数は
-	// 残っている行数以上になるので、抑えたい方向には安全側に外れる。行数を
-	// 数えるなら、開始のたびに表を数える問い合わせが 1 つ増える。
-	//
-	// 60 は「認可画面まで行って戻らなかった」を含めても、1 つのインスタンスで
-	// 10 分に起きる現実的な回数の上。**根拠のある値ではない。** 実際に詰まる
-	// なら動かす。
-	MaxLoginStarts = 60
+	// **いくつか並べて始めても収まる値にする。** 戻るときは、始めたログイン
+	// すべての cookie が一緒に送られる。画面の URL は 100 バイトに満たない。
+	MaxReturnToBytes = 512
 )
 
 // ErrLoginNotAllowed はログインを通さない相手だったことを表す（#492）。
@@ -69,16 +62,6 @@ type AuthService struct {
 	// **照らすのはログインのときだけではない。** すでにあるセッション（Resolve）も
 	// 同じ相手で照らす。通す相手を変えた日に、外した人の入口が残らない。
 	allowedSubject string
-
-	// mu と loginStarts は StateTTL の窓の中で始まったログインの時刻。
-	//
-	// **状態はメモリだけ。再起動で消える。** 依る前提は BoardLocks / LLMLimiter と
-	// 同じで（SQLite を複数プロセスで共有しない）、表は作らない。
-	//
-	// **利用者ごとではなくプロセス全体で数える。** この口は requireAuth の外に
-	// あり、絞る軸にできる「誰であるか」がまだ無い（ADR 0044 の軸は使えない）。
-	mu          sync.Mutex
-	loginStarts []time.Time
 }
 
 // AuthServiceOption は AuthService の依存を差し替える。
@@ -118,63 +101,40 @@ func (s *AuthService) allows(provider, subject string) bool {
 	return subject != "" && provider == s.provider.Name() && subject == s.allowedSubject
 }
 
-// Start は state を発行し、送り出す先の URL を返す。
+// PendingLogin は始めたログイン 1 つ。**持つのは始めたブラウザで、サーバーは
+// 覚えない**（ADR 0145）。
 //
-// state はサーバーが作って保存し、コールバックで照合してから捨てる。OAuth の
-// CSRF 対策であり、Origin ガード（ADR 0013）とは別物。
+// ログインの開始は、ログインしていなくても叩ける。サーバーに書く形にすると、
+// 育ちすぎないように回数で縛ることになり、その枠を外から使い切られると、通す
+// 1 人もログインできなくなる。
+type PendingLogin struct {
+	// State は認証基盤が送り返してくる値。始めたブラウザの戻りであることを、
+	// 同じ値を持っていることで確かめる。
+	State string
+	// ReturnTo はログイン後に戻す先。空文字は「指定なし」。
+	ReturnTo string
+}
+
+// Start は state を発行し、送り出す先の URL と、ブラウザに持たせるものを返す。
+//
+// state は OAuth の CSRF 対策であり、Origin ガード（ADR 0013）とは別物。
 //
 // returnTo はログイン後に戻す先。空文字なら「指定なし」で、コールバックは "/"
-// に戻す。**戻り先を state と一緒に保存する**ので、コールバックの URL には
-// 載らない（ADR 0059）。
-func (s *AuthService) Start(ctx context.Context, redirectURI, returnTo string) (string, error) {
+// に戻す。**state と一緒に持たせる**ので、コールバックの URL には載らない
+// （ADR 0059）。
+func (s *AuthService) Start(redirectURI, returnTo string) (string, PendingLogin, error) {
 	returnTo, err := SanitizeReturnTo(returnTo)
 	if err != nil {
-		return "", err
+		return "", PendingLogin{}, err
 	}
 
 	state, err := randomToken()
 	if err != nil {
-		return "", err
+		return "", PendingLogin{}, err
 	}
 
-	now := s.now()
-	// **上限は state を書く前に見る。** 後ろに置くと、断ったリクエストも 1 行
-	// 書いてから断ることになり、守ろうとしている当のものが増える。
-	if err := s.admitLoginStart(now); err != nil {
-		return "", err
-	}
-
-	if err := s.sessions.SaveState(ctx, port.OAuthState{
-		State:     state,
-		ReturnTo:  returnTo,
-		CreatedAt: now,
-		ExpiresAt: now.Add(StateTTL),
-	}); err != nil {
-		return "", err
-	}
-
-	return s.provider.AuthorizeURL(state, redirectURI), nil
-}
-
-// admitLoginStart は窓の中の開始回数を見て、1 回ぶんを数える。
-//
-// 上限に当たったら ErrRateLimited（429）で断る。**待たせない。** ブラウザ側で
-// 「止まった」のか「並んでいる」のかが見えなくなる（LLMLimiter と同じ判断）。
-//
-// **窓は StateTTL と同じにする。** 数えているのは「この瞬間 oauth_states に
-// 残りうる行」なので、窓を別に持つと 2 つの値がずれる。
-func (s *AuthService) admitLoginStart(now time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.loginStarts = withinWindow(s.loginStarts, now.Add(-StateTTL))
-	if len(s.loginStarts) >= MaxLoginStarts {
-		return fmt.Errorf("%w: %d logins started within %s, limit is %d",
-			ErrRateLimited, len(s.loginStarts), StateTTL, MaxLoginStarts)
-	}
-	s.loginStarts = append(s.loginStarts, now)
-
-	return nil
+	return s.provider.AuthorizeURL(state, redirectURI),
+		PendingLogin{State: state, ReturnTo: returnTo}, nil
 }
 
 // SanitizeReturnTo はログイン後の戻り先を検証して整える。
@@ -187,9 +147,8 @@ func (s *AuthService) admitLoginStart(now time.Time) error {
 // 側が気づけないまま、思っていない場所に着地する（.claude/rules/
 // validation-boundaries.md）。
 //
-// **検証はここだけに置く。** ハンドラにも永続化層にも同じ判定を書かない。
-// 公開しているのは、コールバックの側が「保存済みの値は検証済み」と言い切れる
-// 根拠をテストで固定するため。
+// **検証はここだけに置く。** ハンドラに同じ判定を書かない。Start と Complete の
+// 両方が通す。公開しているのは、テストで固定するため。
 func SanitizeReturnTo(returnTo string) (string, error) {
 	if returnTo == "" {
 		return "", nil
@@ -225,6 +184,12 @@ func SanitizeReturnTo(returnTo string) (string, error) {
 		return "", fmt.Errorf("%w: returnTo must be a same-origin path", ErrInvalidInput)
 	}
 
+	// **整えたあとの長さを見る。** ASCII でない文字は組み直しで 3 倍に伸びるので、
+	// 受け取った長さで見ると、始められたのに戻ってきたところで弾かれる。
+	if len(sanitized) > MaxReturnToBytes {
+		return "", fmt.Errorf("%w: returnTo exceeds %d bytes", ErrInvalidInput, MaxReturnToBytes)
+	}
+
 	return sanitized, nil
 }
 
@@ -238,25 +203,29 @@ type LoginResult struct {
 	// User はログインした利用者。
 	User port.User
 	// ReturnTo は Start に渡された戻り先。空文字は「指定なし」。
-	//
-	// **検証済みの値しか入らない。** 保存したのは Start（SanitizeReturnTo を
-	// 通した後）だけなので、ここで検証し直さない。
+	// **検証済みの値しか入らない**（Complete が SanitizeReturnTo を通す）。
 	ReturnTo string
 }
 
 // Complete はコールバックを処理し、セッション token と戻り先を返す。
+//
+// pending は、戻ってきたブラウザが持っていた、同じ state のログイン。持って
+// いなければ nil を渡す。
 func (s *AuthService) Complete(
-	ctx context.Context, code, state, redirectURI string,
+	ctx context.Context, code string, pending *PendingLogin, redirectURI string,
 ) (LoginResult, error) {
 	now := s.now()
 
-	// 照合は引き換えより先。state が通らないリクエストで GitHub を叩かせない。
-	saved, err := s.sessions.ConsumeState(ctx, state, now)
+	// 照合は引き換えより先。このブラウザで始めていない戻りで GitHub を叩かせない。
+	if pending == nil {
+		return LoginResult{}, fmt.Errorf(
+			"%w: login was not started in this browser, or it has expired", ErrInvalidInput)
+	}
+	// **ブラウザから戻った値なので、もう一度通す。** サーバーには控えが無く、
+	// 書き換えられていないとは言えない。
+	returnTo, err := SanitizeReturnTo(pending.ReturnTo)
 	if err != nil {
 		return LoginResult{}, err
-	}
-	if saved == nil {
-		return LoginResult{}, fmt.Errorf("%w: state is unknown or expired", ErrInvalidInput)
 	}
 
 	identity, err := s.provider.Exchange(ctx, code, redirectURI)
@@ -296,7 +265,7 @@ func (s *AuthService) Complete(
 		return LoginResult{}, err
 	}
 
-	return LoginResult{Token: token, User: user, ReturnTo: saved.ReturnTo}, nil
+	return LoginResult{Token: token, User: user, ReturnTo: returnTo}, nil
 }
 
 // Resolve はセッション token から利用者を引く。

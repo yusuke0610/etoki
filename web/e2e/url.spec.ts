@@ -294,9 +294,12 @@ test.describe("ボードの URL", () => {
 
   test.describe("ログイン", () => {
     // セッションが切れて入り直した人を、開いていたボードへ戻す（ADR 0059）。
-    // **戻り先はサーバーが state と一緒に持つ**ので、ここで確かめられるのは
+    // **戻り先はサーバーが cookie に持たせる**ので、ここで確かめられるのは
     // 「開始のリクエストに載ったこと」まで。
-    test("ログインの開始に、開いていたボードの URL が載る", async ({ page }) => {
+    //
+    // ほかから付いてきた param は載せない。載せると、それが長いだけで開始が
+    // 弾かれ、ログインできない。
+    test("ログインの開始に、開いていたボードの URL だけが載る", async ({ page }) => {
       const mock = authRequiredMock();
       await installApi(page, mock);
 
@@ -311,7 +314,7 @@ test.describe("ボードの URL", () => {
           req.method() === "POST" && new URL(req.url()).pathname === "/api/auth/login",
       );
 
-      await page.goto(`/?board=${BOARD_ID}`);
+      await page.goto(`/?board=${BOARD_ID}&ref=${"a".repeat(600)}`);
       await page.getByRole("button", { name: "GitHub でログイン" }).click();
 
       expect((await started).postDataJSON()).toEqual({ returnTo: `/?board=${BOARD_ID}` });

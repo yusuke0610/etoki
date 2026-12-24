@@ -110,6 +110,8 @@ func New(cfg Config) (*Client, error) {
 	if c.http == nil {
 		c.http = &http.Client{Timeout: defaultTimeout}
 	}
+	// 上の BaseURL の検査は、リダイレクト先には効かない。
+	c.http = baseurl.KeepWithinOrigin("github", c.http)
 
 	return c, nil
 }

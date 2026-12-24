@@ -283,133 +283,6 @@ func TestDeleteOtherSessions_KeepsTheCurrentAndOtherUsers(t *testing.T) {
 	}
 }
 
-// state は単回使用。SELECT してから DELETE すると、同じ state で 2 本同時に
-// 来たときに両方通る。
-func TestConsumeState_IsSingleUse(t *testing.T) {
-	t.Parallel()
-
-	repo := newSessions(t, newDB(t))
-
-	if err := repo.SaveState(t.Context(), port.OAuthState{
-		State:     "state-1",
-		CreatedAt: baseTime,
-		ExpiresAt: baseTime.Add(time.Minute),
-	}); err != nil {
-		t.Fatalf("SaveState: %v", err)
-	}
-
-	got, err := repo.ConsumeState(t.Context(), "state-1", baseTime)
-	if err != nil || got == nil {
-		t.Fatalf("1 回目の ConsumeState() = (%v, %v), want (非 nil, nil)", got, err)
-	}
-
-	if got, err = repo.ConsumeState(t.Context(), "state-1", baseTime); err != nil || got != nil {
-		t.Fatalf("2 回目の ConsumeState() = (%v, %v), want (nil, nil)", got, err)
-	}
-}
-
-// ログイン後の戻り先は state と一緒に往復する（ADR 0059）。ここが切れると
-// 入り直した人は開いていたボードへ戻れない。
-func TestConsumeState_ReturnsSavedReturnTo(t *testing.T) {
-	t.Parallel()
-
-	repo := newSessions(t, newDB(t))
-
-	if err := repo.SaveState(t.Context(), port.OAuthState{
-		State:     "state-1",
-		ReturnTo:  "/?board=board-1",
-		CreatedAt: baseTime,
-		ExpiresAt: baseTime.Add(time.Minute),
-	}); err != nil {
-		t.Fatalf("SaveState: %v", err)
-	}
-
-	got, err := repo.ConsumeState(t.Context(), "state-1", baseTime)
-	if err != nil {
-		t.Fatalf("ConsumeState() = %v", err)
-	}
-	if got == nil {
-		t.Fatal("ConsumeState() = nil, want 非 nil")
-	}
-	if got.ReturnTo != "/?board=board-1" {
-		t.Errorf("ReturnTo = %q, want /?board=board-1", got.ReturnTo)
-	}
-}
-
-// 戻り先を指定しなかった state は空文字で返る。列を足す前に保存された行も
-// 同じ形になる（DEFAULT ”）ので、「知らない」を 1 つの表し方に寄せてある。
-func TestConsumeState_ReturnToDefaultsToEmpty(t *testing.T) {
-	t.Parallel()
-
-	repo := newSessions(t, newDB(t))
-
-	if err := repo.SaveState(t.Context(), port.OAuthState{
-		State:     "state-1",
-		CreatedAt: baseTime,
-		ExpiresAt: baseTime.Add(time.Minute),
-	}); err != nil {
-		t.Fatalf("SaveState: %v", err)
-	}
-
-	got, err := repo.ConsumeState(t.Context(), "state-1", baseTime)
-	if err != nil || got == nil {
-		t.Fatalf("ConsumeState() = (%v, %v)", got, err)
-	}
-	if got.ReturnTo != "" {
-		t.Errorf("ReturnTo = %q, want 空文字", got.ReturnTo)
-	}
-}
-
-func TestConsumeState_RejectsExpiredAndUnknown(t *testing.T) {
-	t.Parallel()
-
-	repo := newSessions(t, newDB(t))
-
-	if err := repo.SaveState(t.Context(), port.OAuthState{
-		State:     "old",
-		CreatedAt: baseTime,
-		ExpiresAt: baseTime.Add(time.Minute),
-	}); err != nil {
-		t.Fatalf("SaveState: %v", err)
-	}
-
-	got, err := repo.ConsumeState(t.Context(), "old", baseTime.Add(time.Hour))
-	if err != nil || got != nil {
-		t.Errorf("期限切れの ConsumeState() = (%v, %v), want (nil, nil)", got, err)
-	}
-
-	if got, err = repo.ConsumeState(t.Context(), "never-issued", baseTime); err != nil || got != nil {
-		t.Errorf("未知の ConsumeState() = (%v, %v), want (nil, nil)", got, err)
-	}
-}
-
-// state も同じく、期限を 1 秒未満だけ過ぎたものは通さない（#274）。
-func TestConsumeState_RejectsExpiredWithinTheSecond(t *testing.T) {
-	t.Parallel()
-
-	repo := newSessions(t, newDB(t))
-
-	expiresAt := baseTime.Add(time.Minute)
-	for _, s := range []string{"late", "early"} {
-		if err := repo.SaveState(t.Context(), port.OAuthState{
-			State: s, CreatedAt: baseTime, ExpiresAt: expiresAt,
-		}); err != nil {
-			t.Fatalf("SaveState: %v", err)
-		}
-	}
-
-	// 手前を先に見る。過ぎた時刻で呼ぶと、掃除が同じ期限のもう 1 つも消す。
-	got, err := repo.ConsumeState(t.Context(), "early", expiresAt.Add(-300*time.Millisecond))
-	if err != nil || got == nil {
-		t.Errorf("期限の 300ms 前の ConsumeState() = (%v, %v), want 通る", got, err)
-	}
-
-	got, err = repo.ConsumeState(t.Context(), "late", expiresAt.Add(300*time.Millisecond))
-	if err != nil || got != nil {
-		t.Errorf("期限を 300ms 過ぎた ConsumeState() = (%v, %v), want (nil, nil)", got, err)
-	}
-}
-
 // 利用者を消したら、そのセッションも消える。取り残すと、消したはずの利用者の
 // セッションが生き続ける。
 func TestDeletingUserCascades(t *testing.T) {
@@ -659,22 +532,14 @@ func TestMigrate_PadsLegacyExpiryToFixedWidth(t *testing.T) {
 		}
 	}
 
-	// state は掃除で同じ期限より前のものが消えるので、手前の時刻で 1 つずつ見る。
-	if got, err := repo.ConsumeState(t.Context(), "whole", whole.Add(-300*time.Millisecond)); err != nil || got == nil {
-		t.Errorf("whole: 期限の 300ms 前の ConsumeState() = (%v, %v), want 通る", got, err)
-	}
-	// whole の期限を過ぎた時刻でも、frac の期限（whole の 500ms 後）の手前なら通る。
-	if got, err := repo.ConsumeState(t.Context(), "frac", whole.Add(300*time.Millisecond)); err != nil || got == nil {
-		t.Errorf("frac: 期限の 200ms 前の ConsumeState() = (%v, %v), want 通る", got, err)
-	}
-
-	// 消費した state は消えているので、行の形はセッションで見る。
-	var n int
-	if err := db.QueryRowContext(t.Context(),
-		`SELECT COUNT(*) FROM sessions WHERE length(expires_at) <> 30`).Scan(&n); err != nil {
-		t.Fatalf("count: %v", err)
-	}
-	if n != 0 {
-		t.Errorf("固定幅でない期限が %d 行残っている", n)
+	for _, table := range []string{"sessions", "oauth_states"} {
+		var n int
+		if err := db.QueryRowContext(t.Context(),
+			`SELECT COUNT(*) FROM `+table+` WHERE length(expires_at) <> 30`).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if n != 0 {
+			t.Errorf("%s に固定幅でない期限が %d 行残っている", table, n)
+		}
 	}
 }

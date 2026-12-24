@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -98,23 +99,35 @@ func newAuthDeps(
 	return deps, sessions, db
 }
 
-// login は実際にログインを通し、セッション cookie を返す。
-func signIn(t *testing.T, r *gin.Engine) *http.Cookie {
+// startLogin はログインを始め、発行された state と、ブラウザに持たせる cookie を返す。
+func startLogin(t *testing.T, r *gin.Engine, body any) (string, *http.Cookie) {
 	t.Helper()
 
-	rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
+	rec := do(t, r, http.MethodPost, "/api/auth/login", body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body)
 	}
 
-	authorizeURL := decodeOK[map[string]any](t, rec)["authorizeUrl"].(string)
-	u, err := url.Parse(authorizeURL)
+	u, err := url.Parse(decodeOK[map[string]any](t, rec)["authorizeUrl"].(string))
 	if err != nil {
 		t.Fatalf("parse authorize url: %v", err)
 	}
 	state := u.Query().Get("state")
+	for _, c := range rec.Result().Cookies() {
+		if state != "" && strings.HasSuffix(c.Name, state) {
+			return state, c
+		}
+	}
+	t.Fatalf("state = %q を持つ cookie が返っていない", state)
+	return "", nil
+}
 
-	rec = do(t, r, http.MethodGet, "/api/auth/callback?code=c1&state="+state, nil)
+// signIn は実際にログインを通し、セッション cookie を返す。
+func signIn(t *testing.T, r *gin.Engine) *http.Cookie {
+	t.Helper()
+
+	state, login := startLogin(t, r, nil)
+	rec := withCookie(t, r, http.MethodGet, "/api/auth/callback?code=c1&state="+state, login)
 	if rec.Code != http.StatusFound {
 		t.Fatalf("callback: %d %s", rec.Code, rec.Body)
 	}
@@ -297,31 +310,167 @@ func TestCallback_RejectsUnknownState(t *testing.T) {
 	}
 }
 
-func TestCallback_RejectsReusedState(t *testing.T) {
+// 始めたブラウザの戻りだけを通す（ADR 0145）。state は URL に載るので、値を
+// 知っているだけでは通さない。
+func TestCallback_RejectsLoginStartedElsewhere(t *testing.T) {
+	t.Parallel()
+
+	for name, cookie := range map[string]func(mine, other *http.Cookie) *http.Cookie{
+		"cookie が無い": func(_, _ *http.Cookie) *http.Cookie { return nil },
+		"別のログインの cookie": func(_, other *http.Cookie) *http.Cookie {
+			return other
+		},
+		"中身が壊れている": func(mine, _ *http.Cookie) *http.Cookie {
+			return &http.Cookie{Name: mine.Name, Value: "!!!"}
+		},
+		"戻り先が書き換わっている": func(mine, _ *http.Cookie) *http.Cookie {
+			return &http.Cookie{Name: mine.Name, Value: base64.RawURLEncoding.EncodeToString(
+				[]byte("https://evil.example/"))}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			provider := &stubProvider{}
+			r, _ := newAuthRouter(t, provider)
+			state, mine := startLogin(t, r, nil)
+			_, other := startLogin(t, r, nil)
+
+			rec := withCookie(t, r, http.MethodGet,
+				"/api/auth/callback?code=c1&state="+state, cookie(mine, other))
+			if rec.Code != http.StatusFound {
+				t.Fatalf("status = %d, want 302 (%s)", rec.Code, rec.Body)
+			}
+			if got := rec.Header().Get("Location"); got != "/?login=failed" {
+				t.Errorf("Location = %q, want /?login=failed", got)
+			}
+			if provider.redirectURI != "" {
+				t.Error("照合を通っていないのに code を引き換えている")
+			}
+			for _, c := range rec.Result().Cookies() {
+				if c.Name == "etoki_session" && c.Value != "" {
+					t.Error("セッションを張っている")
+				}
+			}
+		})
+	}
+}
+
+// 戻ってきたら、結末によらず cookie を消す。残すと、戻りの URL を開き直した
+// ときにもう一度引き換えに行く。
+func TestCallback_ClearsLoginCookie(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		query       string
+		exchangeErr error
+	}{
+		"通った":        {query: "code=c1"},
+		"引き換えに失敗した":  {query: "code=c1", exchangeErr: port.ErrNotAuthenticated},
+		"認可で取り消した":   {query: "error=access_denied"},
+		"code が無かった": {query: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r, _ := newAuthRouter(t, &stubProvider{exchangeErr: tc.exchangeErr})
+			state, login := startLogin(t, r, nil)
+
+			rec := withCookie(t, r, http.MethodGet,
+				"/api/auth/callback?"+tc.query+"&state="+state, login)
+			for _, c := range rec.Result().Cookies() {
+				// Path が違うと、ブラウザは別の cookie として扱い、消えない。
+				if c.Name == login.Name && c.MaxAge < 0 && c.Path == login.Path {
+					return
+				}
+			}
+			t.Errorf("cookie を消していない: %v", rec.Result().Cookies())
+		})
+	}
+}
+
+// ログインの外から何度始められても、本人が入れる（ADR 0145）。**始めたことを
+// サーバーが覚えない**ので、使い切られる枠が無い。
+func TestLogin_CannotBeExhaustedByOthers(t *testing.T) {
 	t.Parallel()
 
 	r, _ := newAuthRouter(t, &stubProvider{})
 
-	rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
-	authorizeURL := decodeOK[map[string]any](t, rec)["authorizeUrl"].(string)
-	u, _ := url.Parse(authorizeURL)
-	state := u.Query().Get("state")
+	// 本人が認可の画面にいるあいだに、他人が大量に始める。
+	state, login := startLogin(t, r, map[string]string{"returnTo": "/?board=board-1"})
+	for range 1000 {
+		startLogin(t, r, nil)
+	}
 
-	if rec = do(t, r, http.MethodGet, "/api/auth/callback?code=c1&state="+state, nil); rec.Code != http.StatusFound {
-		t.Fatalf("1 回目: %d %s", rec.Code, rec.Body)
+	rec := withCookie(t, r, http.MethodGet, "/api/auth/callback?code=c1&state="+state, login)
+	if got := rec.Header().Get("Location"); rec.Code != http.StatusFound || got != "/?board=board-1" {
+		t.Errorf("先に始めていたログイン = %d %q, want 302 /?board=board-1", rec.Code, got)
 	}
-	// 2 回目はセッションを張らずに画面へ戻す。
-	rec = do(t, r, http.MethodGet, "/api/auth/callback?code=c1&state="+state, nil)
-	if rec.Code != http.StatusFound {
-		t.Fatalf("2 回目: %d %s, want 302", rec.Code, rec.Body)
-	}
-	if got := rec.Header().Get("Location"); got != "/?login=failed" {
-		t.Errorf("2 回目の Location = %q, want /?login=failed", got)
-	}
-	for _, c := range rec.Result().Cookies() {
-		if c.Name == "etoki_session" && c.Value != "" {
-			t.Error("使い回した state でセッションを張っている")
+	// あとから始めても入れる。
+	signIn(t, r)
+}
+
+// 2 つのタブで始めても、どちらも戻れる。cookie の名前が 1 つだと、先に始めた
+// ほうが後のもので上書きされる。
+func TestLogin_TwoTabsBothComplete(t *testing.T) {
+	t.Parallel()
+
+	r, _ := newAuthRouter(t, &stubProvider{})
+	stateA, a := startLogin(t, r, map[string]string{"returnTo": "/?board=a"})
+	stateB, b := startLogin(t, r, map[string]string{"returnTo": "/?board=b"})
+
+	for _, tab := range []struct{ state, want string }{{stateA, "/?board=a"}, {stateB, "/?board=b"}} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+			"/api/auth/callback?code=c1&state="+tab.state, nil)
+		req.Host = loopbackHost
+		// ブラウザは同じ Path の cookie を全部送る。
+		req.AddCookie(a)
+		req.AddCookie(b)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if got := rec.Header().Get("Location"); got != tab.want {
+			t.Errorf("Location = %q, want %q", got, tab.want)
 		}
+	}
+}
+
+// 始めたログインの cookie も、JS から読めず、要る口にだけ送られる形にする。
+func TestLogin_PendingCookieIsHardened(t *testing.T) {
+	t.Parallel()
+
+	for name, publicURL := range map[string]string{"http": "", "https": "https://etoki.example.test"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			deps, _, _ := newAuthDeps(t, &stubProvider{})
+			deps.PublicURL = publicURL
+			r := httpapi.NewRouter(deps)
+			// 戻るときは、始めたログインすべての cookie が一緒に送られる。いちばん
+			// 長い戻り先で 10 個並べても、プロキシのヘッダの上限に多い 8 KB に
+			// 収まることを見る。
+			longest := "/" + strings.Repeat("a", usecase.MaxReturnToBytes-1)
+			_, login := startLogin(t, r, map[string]string{"returnTo": longest})
+
+			if !login.HttpOnly {
+				t.Error("HttpOnly が付いていない")
+			}
+			if login.SameSite != http.SameSiteLaxMode {
+				t.Errorf("SameSite = %v, want Lax", login.SameSite)
+			}
+			if want := publicURL != ""; login.Secure != want {
+				t.Errorf("Secure = %v, want %v", login.Secure, want)
+			}
+			if login.Path != "/api/auth/callback" {
+				t.Errorf("Path = %q, want /api/auth/callback", login.Path)
+			}
+			if login.MaxAge != int(usecase.StateTTL.Seconds()) {
+				t.Errorf("MaxAge = %d, want StateTTL", login.MaxAge)
+			}
+			if sent := 10 * len(login.Name+"="+login.Value+"; "); sent > 8<<10 {
+				t.Errorf("10 個並べた cookie が %d バイトある, want 8 KB 以下", sent)
+			}
+		})
 	}
 }
 
@@ -355,12 +504,8 @@ func TestCallback_RedirectsWhenExchangeFails(t *testing.T) {
 			provider := &stubProvider{exchangeErr: exchangeErr}
 			r, _ := newAuthRouter(t, provider)
 
-			rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
-			authorizeURL := decodeOK[map[string]any](t, rec)["authorizeUrl"].(string)
-			u, _ := url.Parse(authorizeURL)
-
-			rec = do(t, r, http.MethodGet,
-				"/api/auth/callback?code=c1&state="+u.Query().Get("state"), nil)
+			state, login := startLogin(t, r, nil)
+			rec := withCookie(t, r, http.MethodGet, "/api/auth/callback?code=c1&state="+state, login)
 			if rec.Code != http.StatusFound {
 				t.Fatalf("status = %d, want 302 (%s)", rec.Code, rec.Body)
 			}
@@ -427,17 +572,8 @@ func TestCallback_RedirectsWithReasonWhenUserNotAllowed(t *testing.T) {
 	}}
 	r, _ := newAuthRouter(t, provider)
 
-	rec := do(t, r, http.MethodPost, "/api/auth/login",
-		map[string]string{"returnTo": "/?board=board-1"})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("login: %d %s", rec.Code, rec.Body)
-	}
-	u, err := url.Parse(decodeOK[map[string]any](t, rec)["authorizeUrl"].(string))
-	if err != nil {
-		t.Fatalf("parse authorize url: %v", err)
-	}
-
-	rec = do(t, r, http.MethodGet, "/api/auth/callback?code=c1&state="+u.Query().Get("state"), nil)
+	state, login := startLogin(t, r, map[string]string{"returnTo": "/?board=board-1"})
+	rec := withCookie(t, r, http.MethodGet, "/api/auth/callback?code=c1&state="+state, login)
 	if rec.Code != http.StatusFound {
 		t.Fatalf("status = %d, want 302 (%s)", rec.Code, rec.Body)
 	}
@@ -451,7 +587,7 @@ func TestCallback_RedirectsWithReasonWhenUserNotAllowed(t *testing.T) {
 	}
 }
 
-// state の発行は書き込み。GET にすると外部ページの <img> から叩ける。
+// 始めたログインを cookie に持たせる。GET にすると外部ページの <img> から叩ける。
 func TestLogin_IsNotReachableByGet(t *testing.T) {
 	t.Parallel()
 
@@ -804,25 +940,15 @@ func doWithCookie(
 	return rec
 }
 
-// ログイン後の戻り先は state と一緒に保存したもの（ADR 0059）。ここが "/" に
+// ログイン後の戻り先は state と一緒に持たせたもの（ADR 0059）。ここが "/" に
 // 固定されると、セッションが切れて入り直した人は開いていたボードを探し直す。
 func TestCallback_RedirectsToSavedReturnTo(t *testing.T) {
 	t.Parallel()
 
 	r, _ := newAuthRouter(t, &stubProvider{})
 
-	rec := do(t, r, http.MethodPost, "/api/auth/login",
-		map[string]string{"returnTo": "/?board=board-1"})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("login: %d %s", rec.Code, rec.Body)
-	}
-	u, err := url.Parse(decodeOK[map[string]any](t, rec)["authorizeUrl"].(string))
-	if err != nil {
-		t.Fatalf("parse authorize url: %v", err)
-	}
-
-	rec = do(t, r, http.MethodGet,
-		"/api/auth/callback?code=c1&state="+u.Query().Get("state"), nil)
+	state, login := startLogin(t, r, map[string]string{"returnTo": "/?board=board-1"})
+	rec := withCookie(t, r, http.MethodGet, "/api/auth/callback?code=c1&state="+state, login)
 	if rec.Code != http.StatusFound {
 		t.Fatalf("status = %d, want 302 (%s)", rec.Code, rec.Body)
 	}
@@ -838,14 +964,8 @@ func TestCallback_RedirectsToRootWithoutReturnTo(t *testing.T) {
 
 	r, _ := newAuthRouter(t, &stubProvider{})
 
-	rec := do(t, r, http.MethodPost, "/api/auth/login", nil)
-	u, err := url.Parse(decodeOK[map[string]any](t, rec)["authorizeUrl"].(string))
-	if err != nil {
-		t.Fatalf("parse authorize url: %v", err)
-	}
-
-	rec = do(t, r, http.MethodGet,
-		"/api/auth/callback?code=c1&state="+u.Query().Get("state"), nil)
+	state, login := startLogin(t, r, nil)
+	rec := withCookie(t, r, http.MethodGet, "/api/auth/callback?code=c1&state="+state, login)
 	if got := rec.Header().Get("Location"); got != "/" {
 		t.Errorf("Location = %q, want /", got)
 	}
