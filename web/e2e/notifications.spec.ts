@@ -111,6 +111,9 @@ test.describe("通知", () => {
     const alert = page.getByRole("alert");
     await expect(alert).toContainText("保存できたかを確かめられませんでした");
     await expect(alert).toContainText("描いたものはこの画面に残っています");
+    await expect(alert).toContainText(
+      "もう一度保存すると、保存できていたかを確かめてから書き込みます",
+    );
     await expect(alert.getByRole("button", { name: "再試行" })).toBeVisible();
     await expect(page.getByText("未保存", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
@@ -129,6 +132,10 @@ test.describe("通知", () => {
 
     const alert = page.getByRole("alert");
     await expect(alert).toContainText("保存できたかを確かめられませんでした");
+    await expect(alert).toContainText("描いたものはこの画面に残っています");
+    await expect(alert).toContainText(
+      "もう一度保存すると、保存できていたかを確かめてから書き込みます",
+    );
 
     delete mock.dropSaveResponse;
     await alert.getByRole("button", { name: "再試行" }).click();

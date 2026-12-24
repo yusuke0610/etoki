@@ -18,9 +18,24 @@ import type { Exclusion } from "./exclusion";
 /** 保存の失敗の通知。続けて失敗しても 1 件に畳み、保存できたら下げる。 */
 export const SAVE_FAILED = "save-failed";
 
-/** 画像の実体の大きさ。JSON にした文字列の長さで数える（`filesToSave`）。 */
-function sizeOf(files: Record<string, string>): number {
-  return Object.values(files).reduce((sum, data) => sum + data.length, 0);
+/**
+ * キャンバスが持っている画像の全部。**もう参照していないものも入る**（Excalidraw は
+ * 元に戻すために実体を残す）。読み直しで返ってくる見込みに使う。外した画像も、
+ * サーバーはまだ持っていることがある。
+ */
+function allFiles(api: ExcalidrawImperativeAPI): Record<string, string> {
+  const files = (api.getFiles() ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(files).map(([id, file]) => [id, JSON.stringify(file)]),
+  );
+}
+
+/**
+ * 同じ版か。**文字列では比べない。** 保存の応答はサーバーの時間帯、読み直しは UTC で
+ * 書かれ、同じ版でも文字列が違う。
+ */
+function sameVersion(a: string, b: string): boolean {
+  return a === b || Date.parse(a) === Date.parse(b);
 }
 
 /**
@@ -198,14 +213,17 @@ export function useSceneSave({
         // **書けていたときだけ、読んだ版を基準にする。** 中身を見ずに進めると、
         // 読み込んでいない相手の保存を黙って上書きする（ADR 0092）。送ったシーンと
         // 違えば基準はそのままにし、書けていないのか、別のタブか端末が保存したのかは
-        // サーバーの照合に任せる。**版の文字列では見分けない。** 同じ版でも、保存の
-        // 応答（サーバーの時間帯）と読み直し（UTC）で書き方が違う。
+        // サーバーの照合に任せる。
+        //
+        // **書けたと数えるのは、版も進んでいるとき。** 描き足さずに保存し直した
+        // ものは、書けていなくてもシーンが同じになる。書けたことにすると、このあと
+        // 失敗したときに、書いていない保存のために解釈を捨てる。
         if (lost !== null) {
-          const board = await boardsApi.get(boardId, scene.length + sizeOf(files));
+          const board = await boardsApi.get(boardId, { scene, files: allFiles(api) });
           if (board.scene === lost) {
+            wrote = !sameVersion(board.updatedAt, baseUpdatedAt.current);
             baseUpdatedAt.current = board.updatedAt;
             heldFileIds.current = new Set(Object.keys(board.files ?? {}));
-            wrote = true;
           }
         }
         const batches = saveBatches(

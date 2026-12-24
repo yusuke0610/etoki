@@ -592,6 +592,44 @@ describe("useSceneSave", () => {
       expect(onSaved).toHaveBeenCalledWith(false);
     });
 
+    // 描き足さずに保存し直すと、書けていなくてもサーバーのシーンは送ったものと
+    // 同じ。版が進んでいなければ、書けたことにしない。同じ版でも、読み直しは UTC で
+    // 書かれるので文字列は違う。
+    it("書けていなくてシーンがもともと同じなら、送り直しに失敗しても解釈を捨てない", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockRejectedValueOnce(timedOut)
+        .mockRejectedValueOnce(boom);
+      const { hook, onSaved } = setup();
+      hook.rerender({ updatedAt: "2026-12-24T23:00:00.123456789+09:00" });
+      await act(() => hook.result.current.save());
+      vi.spyOn(boardsApi, "get").mockResolvedValue(
+        stored(sentArgs(0)[1], "2026-12-24T14:00:00.123456789Z"),
+      );
+
+      await act(() => hook.result.current.save());
+
+      expect(boardsApi.saveScene).toHaveBeenCalledTimes(2);
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+
+    // 外した画像も、サーバーはまだ持っていて返してくる。数えないと、待つ時間が
+    // 足りずに確かめられないまま、何度押しても進まない。
+    it("確かめる読み直しの見込みに、もう参照していない画像も入れる", async () => {
+      vi.spyOn(boardsApi, "saveScene")
+        .mockRejectedValueOnce(timedOut)
+        .mockResolvedValueOnce(saved("v3", ["f1"]));
+      const { hook, canvas } = setup();
+      await act(() => hook.result.current.save());
+      const get = vi
+        .spyOn(boardsApi, "get")
+        .mockResolvedValue(stored(sentArgs(0)[1], "v2", ["f1", "f2"]));
+
+      canvas.elements = [image("img-1", "f1")];
+      await act(() => hook.result.current.save());
+
+      expect(Object.keys(get.mock.calls[0]![1]!.files).sort()).toEqual(["f1", "f2"]);
+    });
+
     it("ボードを読み直したら、前の版で失った保存は確かめない", async () => {
       vi.spyOn(boardsApi, "saveScene")
         .mockRejectedValueOnce(timedOut)

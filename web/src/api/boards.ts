@@ -147,22 +147,30 @@ function codeOutsideContract(status: number): ErrorCode {
 const BASE_WAIT_MS = 30_000;
 
 /**
- * 応答を待つ時間に足す、量のぶん。1 ms あたりの文字数（およそ 0.5 Mbps）。
+ * 応答を待つ時間に足す、量のぶん。1 ms あたりのバイト数（およそ 0.5 Mbps）。
  *
  * サーバーは本文を 2 分で読み終えられなければ切る（`etoki.go` の `readTimeout`。
  * 最大のシーンで 0.6 Mbps ほど）。**それより遅い回線を基準にする。** 速い側に置くと、
  * サーバーは受け取れる保存を画面が先に諦める。
  */
-const CHARS_PER_MS = 64;
+const BYTES_PER_MS = 64;
 
 /**
- * 応答を待つ上限（ADR 0146）。`chars` は送る本文か、返ってくる見込みの本文の長さ。
+ * 応答を待つ上限（ADR 0146）。`bytes` は送る本文か、返ってくる見込みの本文の大きさ。
  *
  * 一律にしない。貼った画像を載せた保存は 1 回で 20 MiB を超えうる（ADR 0120）ので、
  * 短いと遅い回線で何度押しても通らず、長いと小さな保存が止まったことに気づけない。
  */
-export function waitLimitMs(chars: number): number {
-  return BASE_WAIT_MS + chars / CHARS_PER_MS;
+export function waitLimitMs(bytes: number): number {
+  return BASE_WAIT_MS + bytes / BYTES_PER_MS;
+}
+
+/**
+ * 本文を送るときの大きさ（UTF-8）。**文字列の長さで数えない。** 日本語は 1 文字が
+ * 3 バイトになり、文字の多いシーンで待つ時間が 3 分の 1 になる。
+ */
+function byteLength(body: string): number {
+  return new Blob([body]).size;
 }
 
 /**
@@ -170,14 +178,14 @@ export function waitLimitMs(chars: number): number {
  * 投げる。**サーバーが処理をやめたとは限らない。** 投げたあとに書き終えることがある。
  */
 async function requestWithin<T>(
-  chars: number,
+  bytes: number,
   path: string,
   init?: RequestInit,
 ): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(new DOMException("no response in time", "TimeoutError")),
-    waitLimitMs(chars),
+    waitLimitMs(bytes),
   );
   try {
     return await request<T>(path, { ...init, signal: controller.signal });
@@ -276,13 +284,16 @@ export const boardsApi = {
    *
    * **画像を運ぶのはこの口だけ。** 改名や作成先の設定の応答は画像を持たない。
    *
-   * `expectedChars`（返ってくる見込みの長さ）を渡すと、待つ時間に上限を置く。
-   * 応答を失った保存を確かめるときに使う（ADR 0146）。
+   * `expected`（返ってくる見込みのシーンと画像）を渡すと、その大きさから待つ
+   * 時間に上限を置く。応答を失った保存を確かめるときに使う（ADR 0146）。
    */
-  get: (id: string, expectedChars?: number) =>
-    expectedChars === undefined
+  get: (id: string, expected?: Pick<BoardWithFiles, "scene" | "files">) =>
+    expected === undefined
       ? request<BoardWithFiles>(`/api/boards/${id}`)
-      : requestWithin<BoardWithFiles>(expectedChars, `/api/boards/${id}`),
+      : requestWithin<BoardWithFiles>(
+          byteLength(JSON.stringify(expected)),
+          `/api/boards/${id}`,
+        ),
 
   /**
    * ボードの名前を変える。
@@ -353,7 +364,7 @@ export const boardsApi = {
       files,
       baseUpdatedAt,
     } satisfies SaveSceneRequest);
-    return requestWithin<SaveSceneResponse>(body.length, `/api/boards/${id}/scene`, {
+    return requestWithin<SaveSceneResponse>(byteLength(body), `/api/boards/${id}/scene`, {
       method: "PUT",
       body,
     });
@@ -388,8 +399,12 @@ export const boardsApi = {
    * **`detached` のために問い合わせを増やさない。** サーバーは畳み込みを
    * ボード全体で引いており、シーンに残っていないぶんは今まで捨てていただけ
    * （#111）。別の口にすると、同じ問いを 2 回投げることになる。
+   *
+   * **待つ時間に上限がある**（ADR 0146）。保存と作成は、排他を握ったままこれを
+   * 待つ。返らないと、保存の応答を諦めても画面が止まったままになる。
    */
-  annotations: (id: string) => request<BoardAnnotations>(`/api/boards/${id}/annotations`),
+  annotations: (id: string) =>
+    requestWithin<BoardAnnotations>(0, `/api/boards/${id}/annotations`),
 
   /**
    * その注釈の実行履歴を新しい順で引く。
