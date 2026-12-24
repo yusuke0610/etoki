@@ -138,6 +138,16 @@ body {
 }
 
 /*
+ * 別のタブでログインする口（`LoginInNewTab`）。失敗の帯と通知の中に出る。文と同じ色に
+ * して、下線で押せることを示す。ブラウザ既定の青は、赤い地の上で読みにくい。
+ */
+.login-in-new-tab {
+  align-self: flex-start;
+  color: inherit;
+  font-weight: 600;
+}
+
+/*
  * サーバーが返した本文は既定で畳む。`etoki: insufficient role` のような内部
  * 文言を前に出すと、読むべき文が埋もれる。捨てはしない。GitHub や LLM の
  * 本文が実際の手掛かりになる経路がある。

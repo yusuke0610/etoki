@@ -78,6 +78,7 @@ export function useBoardNotify(): BoardNotify {
         kind: "error",
         message: failure.message,
         detail: failure.detail,
+        loginRequired: failure.loginRequired,
         ...options,
         // ボードを離れたら下げる。key の無い通知（取り込み・改名・削除などの
         // 1 回きりの失敗）も、離れたボードについての文なので残さない（#517）。
