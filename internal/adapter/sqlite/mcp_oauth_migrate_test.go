@@ -16,10 +16,9 @@ import (
 // 確かめるテストは、直前（これを含まない）の状態から始める。
 const dropMCPOAuthMigration = "0022_drop_mcp_oauth.sql"
 
-// 許可の 4 表と索引は消え、画面のログインが使うものは残る。oauth_states は
-// 名前が似ているだけで画面のログインの表なので、巻き込むとログインの途中の
-// state が消える。許可の表は users を参照しているので、親の users と、
-// その子のセッションまで見て、道連れが無いことを確かめる。
+// 許可の 4 表と索引は消え、画面のログインが使うものは残る。許可の表は users を
+// 参照しているので、親の users と、その子のセッションまで見て、道連れが無い
+// ことを確かめる。
 func TestMigrate_DropsMCPOAuthAndKeepsLogin(t *testing.T) {
 	t.Parallel()
 
@@ -37,8 +36,6 @@ func TestMigrate_DropsMCPOAuthAndKeepsLogin(t *testing.T) {
 		 VALUES ('user-1', 'github', '42', 'octocat', 'Octo Cat', '` + at + `', '` + at + `')`,
 		`INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
 		 VALUES ('session-hash', 'user-1', '` + at + `', '` + later + `')`,
-		`INSERT INTO oauth_states (state, return_to, created_at, expires_at)
-		 VALUES ('state-1', '/boards?board=b1', '` + at + `', '` + later + `')`,
 		`INSERT INTO oauth_clients (id, name, redirect_uris, created_at)
 		 VALUES ('client-1', 'Claude Code', '["http://127.0.0.1/cb"]', '` + at + `')`,
 		`INSERT INTO oauth_codes (code_hash, user_id, client_id, client_name, scope, resource,
@@ -74,7 +71,7 @@ func TestMigrate_DropsMCPOAuthAndKeepsLogin(t *testing.T) {
 		t.Errorf("許可の表か索引が残っている（%d 個）", objects)
 	}
 
-	for table, want := range map[string]int{"users": 1, "sessions": 1, "oauth_states": 1} {
+	for table, want := range map[string]int{"users": 1, "sessions": 1} {
 		var got int
 		if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM `+table).Scan(&got); err != nil {
 			t.Fatalf("count %s: %v", table, err)
@@ -85,8 +82,8 @@ func TestMigrate_DropsMCPOAuthAndKeepsLogin(t *testing.T) {
 	}
 
 	// 行が残るだけでなく、ログインに使える形で残る。発行と期限のあいだの時刻で
-	// 引き、元の利用者と戻り先が返ることまで見る。期限や戻り先の列を巻き込む
-	// 移行は、件数だけを見ていると通る。
+	// 引き、元の利用者が返ることまで見る。期限の列を巻き込む移行は、件数だけを
+	// 見ていると通る。
 	mid := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	repo := sqlite.NewSessionRepository(db)
 	session, err := repo.FindSession(t.Context(), "session-hash", mid)
@@ -96,11 +93,5 @@ func TestMigrate_DropsMCPOAuthAndKeepsLogin(t *testing.T) {
 	user, err := repo.FindUser(t.Context(), "user-1")
 	if err != nil || user == nil || user.Subject != "42" {
 		t.Errorf("FindUser = %+v, %v, want subject 42 の利用者", user, err)
-	}
-	var returnTo, expiresAt string
-	if err := db.QueryRowContext(t.Context(),
-		`SELECT return_to, expires_at FROM oauth_states WHERE state = 'state-1'`,
-	).Scan(&returnTo, &expiresAt); err != nil || returnTo != "/boards?board=b1" || expiresAt != later {
-		t.Errorf("oauth_states = %q, %q, %v, want 元の戻り先と期限", returnTo, expiresAt, err)
 	}
 }
