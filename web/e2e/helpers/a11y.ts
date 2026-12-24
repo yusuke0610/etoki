@@ -110,8 +110,12 @@ const ENABLED = ["label-content-name-mismatch"];
  *
  * jsx-a11y と重ならない。あちらは JSX の属性しか見ないので、**実際に描いた
  * 色のコントラストと、`aria-describedby` の指す先が実在するかは見えない。**
+ *
+ * **動いている最中には掛けない**（`settleAnimations`）。
  */
 export async function expectNoAxeViolations(page: Page): Promise<void> {
+  await settleAnimations(page);
+
   // 包含を 1 つでも指定すると、既定の「文書全体」が外れる。`body` から始める。
   let builder = new AxeBuilder({ page })
     .include("body")
@@ -126,4 +130,27 @@ export async function expectNoAxeViolations(page: Page): Promise<void> {
   );
 
   expect(found).toEqual([]);
+}
+
+/**
+ * 動いているアニメーションが終わるまで待つ。
+ *
+ * **axe は、その瞬間に描かれている色を測る。** 通知のフェード（ADR 0058）の途中では、
+ * 出そろえば読める色でもコントラスト不足になる。Playwright の `toBeVisible` や
+ * `toContainText` は `opacity` を見ないので、文字を待っただけでは途中に当たる。
+ *
+ * 終わらないもの（繰り返しと、止めてあるもの）は待たない。待つとテストの
+ * 時間切れになる。途中で要素が消えると `finished` は失敗で返るが、消えたものは
+ * 測られないので先へ進む。
+ */
+async function settleAnimations(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const finite = document
+      .getAnimations()
+      .filter(
+        (a) =>
+          a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity,
+      );
+    await Promise.allSettled(finite.map((a) => a.finished));
+  });
 }
