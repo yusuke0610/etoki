@@ -264,7 +264,8 @@ linux/amd64 のイメージを作り、`make image-check` で確かめてから
 
 **CI は手元と同じ入口（`nix develop --command make …`）を通る。** CI 専用の
 セットアップ手順を持たないことで、「手元では通るが CI で落ちる」の原因を devShell の
-外に閉じ込めている。落ちたら手元で同じ `make` を叩けば再現する。
+外に閉じ込めている。落ちたら、まず手元で同じ `make` を叩いて確かめる（flaky な
+E2E は 1 回では再現しないことがある。下の「E2E は…」）。
 
 e2e が落ちたときは Playwright のレポートが artifact（`playwright-report`）に、
 e2e-stack が落ちたときは `playwright-stack-report` に上がる。
