@@ -274,6 +274,26 @@
 }
 
 /*
+ * Excalidraw のライブラリ（図形を溜めておく棚）の入口を隠す（ADR 0149）。
+ *
+ * 足した図形はメモリにしか残らず、再読込で黙って消える。入口は 3 つあり、
+ * 0.18.1 はどれも props で消させない。
+ *
+ * - キャンバスの右上のボタン。読み上げと Tab に残さないよう、中の入力ごと label を隠す
+ * - 検索の面の、隣のタブ
+ * - 右クリックの「ライブラリに追加」。後ろの区切り線も隠さないと 2 本並ぶ
+ *
+ * ライブラリを上げて形が変わると黙って戻るので、`web/e2e/excalidrawLibrary.spec.ts`
+ * が出ていないことを見ている。
+ */
+:root .excalidraw .sidebar-trigger__label-element:has(.default-sidebar-trigger),
+:root .excalidraw .sidebar-tab-trigger[id$="-trigger-library"],
+:root .excalidraw .context-menu > li[data-testid="addToLibrary"],
+:root .excalidraw .context-menu > li[data-testid="addToLibrary"] + hr {
+  display: none;
+}
+
+/*
  * 注意の帯。2 つの状態が同じ見た目を使うので、規則を 1 つにして揃えておく。
  *
  * - .conflict: 別のタブか端末で先に保存されていて、こちらの保存を拒んだ状態
