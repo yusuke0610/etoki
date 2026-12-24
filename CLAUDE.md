@@ -137,7 +137,7 @@ TypeScript は `web/src/excalidraw/annotation.ts` の `isAnnotation` と
 `testdata/file-reference-rule.json`（`internal/domain/file_rule_test.go` と
 `web/src/excalidraw/fileReferenceRule.test.ts` が読む）。
 
-**解釈が読んだ画像の要約も 2 箇所で計算する**（ADR 0147）。Go は
+**解釈が読んだ画像の要約も 2 箇所で計算する**（ADR 0148）。Go は
 `usecase.imageDigest`、TypeScript は `web/src/excalidraw/image.ts` の
 `imageDigest`、共有の対象は `testdata/image-digest.json`。
 

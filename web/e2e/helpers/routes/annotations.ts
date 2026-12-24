@@ -96,7 +96,7 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
   // 実物も同じ保存済みシーンから両方を作る。入力が変わった保存を表すには、spec が
   // `mock.annotations` の `interpretationInput` を書き換える。
   //
-  // **終わったジョブは、終わったときの答えを持ち続ける**（ADR 0147）。毎回
+  // **終わったジョブは、終わったときの答えを持ち続ける**（ADR 0148）。毎回
   // `mock.interpretJobRunning` から組むと、あとで立てたときに、前に終わったジョブまで
   // 走っていることになる。
   type MockJob = {

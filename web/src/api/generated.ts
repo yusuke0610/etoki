@@ -683,7 +683,7 @@ export interface paths {
          *     （ADR 0085）。始めた順。**結果は含めない。** 取るのは
          *     `getInterpretationJob`。
          *
-         *     終わったジョブは、受け取ったあとも残る（ADR 0147）。成功したものは注釈
+         *     終わったジョブは、受け取ったあとも残る（ADR 0148）。成功したものは注釈
          *     ごとに新しい数件まで、どれも終わってから一定の時間まで。
          *
          *     このボードのジョブを、始めた利用者によらず返す（ADR 0124）。
@@ -1842,7 +1842,7 @@ export interface components {
              */
             interpretationInput: string;
             /**
-             * @description このジョブが読んだ画像の要約（ADR 0147）。画像なしで読んだなら省略する。
+             * @description このジョブが読んだ画像の要約（ADR 0148）。画像なしで読んだなら省略する。
              *     値に意味は無く、等しいかだけを見る。画面がいまのキャンバスから書き出した
              *     画像の要約と比べる。サーバーは画像がいまの絵と同じかを確かめられない
              *     （ADR 0018）。
@@ -1853,7 +1853,7 @@ export interface components {
             /** Format: date-time */
             startedAt: string;
             /**
-             * @description いまの絵の結果としては使えないか（ADR 0147）。`status` が `succeeded` の
+             * @description いまの絵の結果としては使えないか（ADR 0148）。`status` が `succeeded` の
              *     ときだけ意味を持ち、ほかでは false。
              *
              *     true になるのは、保存で `interpretationInput` が変わったか、解釈のあとに

@@ -19,7 +19,7 @@ type InterpretationJobInput struct {
 	// 画面は保存のあと、注釈の状態の同じ値と比べて、結果を残すかを決める（ADR 0123）。
 	InterpretationInput string
 	// ImageDigest は送られた画像の要約（imageDigest）。画像なしで読んだなら空。
-	// 画面は、いまのキャンバスから書き出した画像の要約と比べる（ADR 0123 / 0147）。
+	// 画面は、いまのキャンバスから書き出した画像の要約と比べる（ADR 0123 / 0148）。
 	// 画面だけが持つと、開き直したときに何を送ったかが分からなくなる。
 	ImageDigest string
 	// BaseRunID は前回ぶんとして読んだ最新の run（InterpretationResult.BaseRunID と
@@ -140,7 +140,7 @@ func (j *InterpretationJobs) List(ctx context.Context, boardID string) ([]Interp
 }
 
 // markOutdated は、成功したジョブのうち、いまの絵の結果としては使えないものに
-// 印を付ける（ADR 0147）。
+// 印を付ける（ADR 0148）。
 //
 // 印を付けるのは次のどちらか。どちらも、そのまま作成すると 409 で止まるか、変わる
 // 前の絵の解釈をいまの解釈として読ませる。

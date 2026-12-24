@@ -27,7 +27,7 @@ var ErrJobNotFound = errors.New("etoki: job not found")
 const DefaultJobRetention = time.Hour
 
 // MaxFinishedJobs は、同じ組（jobRequest.group）で残しておく成功したジョブの数
-// （ADR 0147）。
+// （ADR 0148）。
 //
 // 画面は受け取ったあともジョブを捨てない（開き直したときに戻すため）ので、数を
 // 絞らないと、引き直すたびに保持の期限まで溜まる。画面が並べて見せる件数

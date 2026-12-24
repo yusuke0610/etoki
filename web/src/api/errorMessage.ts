@@ -244,7 +244,7 @@ export const SAVE_MESSAGES: MessageOverrides = {
 const NETWORK_FAILURE = "etoki に接続できませんでした。起動しているか確かめてください。";
 
 /**
- * 開き直して待っていた解釈が終わったが、いまの絵には使えないときの文言（ADR 0147）。
+ * 開き直して待っていた解釈が終わったが、いまの絵には使えないときの文言（ADR 0148）。
  *
  * 契約の `code` は無い。ジョブは成功していて、使えないと言うのはジョブの `outdated`。
  */

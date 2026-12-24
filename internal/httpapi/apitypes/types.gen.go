@@ -1181,7 +1181,7 @@ type InterpretationJob struct {
 	Error *ErrorResponse `json:"error,omitempty"`
 	ID    string         `json:"id"`
 
-	// ImageDigest このジョブが読んだ画像の要約（ADR 0147）。画像なしで読んだなら省略する。
+	// ImageDigest このジョブが読んだ画像の要約（ADR 0148）。画像なしで読んだなら省略する。
 	// 値に意味は無く、等しいかだけを見る。画面がいまのキャンバスから書き出した
 	// 画像の要約と比べる。サーバーは画像がいまの絵と同じかを確かめられない
 	// （ADR 0018）。
@@ -1191,7 +1191,7 @@ type InterpretationJob struct {
 	// と同じ作り方で、保存のあとにそちらと比べる（ADR 0123）。
 	InterpretationInput string `json:"interpretationInput"`
 
-	// Outdated いまの絵の結果としては使えないか（ADR 0147）。`status` が `succeeded` の
+	// Outdated いまの絵の結果としては使えないか（ADR 0148）。`status` が `succeeded` の
 	// ときだけ意味を持ち、ほかでは false。
 	//
 	// true になるのは、保存で `interpretationInput` が変わったか、解釈のあとに

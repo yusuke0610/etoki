@@ -823,7 +823,7 @@ func jobIDs(t *testing.T, jobs *usecase.InterpretationJobs) map[string]bool {
 	return ids
 }
 
-// 受け取ったあとも残す（ADR 0147）ので、数で絞らないと引き直すたびに溜まる。
+// 受け取ったあとも残す（ADR 0148）ので、数で絞らないと引き直すたびに溜まる。
 // **時計を止めて見る。** 時刻だけで順を決めると、同じ時刻に終わったジョブの
 // どれが消えるかが決まらない。
 func TestJobs_KeepsLatestFinishedJobsPerAnnotation(t *testing.T) {
@@ -926,7 +926,7 @@ func TestJobs_FailuresDoNotPushOutResults(t *testing.T) {
 }
 
 // 保存で絵が変わったか、解釈のあとに run が増えた結果は、作成に使えない。画面は
-// 開き直したときに戻さない（ADR 0147）。
+// 開き直したときに戻さない（ADR 0148）。
 func TestJobs_MarksOutdatedResults(t *testing.T) {
 	t.Parallel()
 
@@ -1104,7 +1104,7 @@ func TestJobs_CarriesImageDigest(t *testing.T) {
 //
 // **回帰止め。切れると何が起きるか。** 計算は Go（ここ）と TypeScript
 // （web/src/excalidraw/image.ts）の 2 箇所にある。片方だけ変えると、変えていない
-// 絵の結果まで「違う」と読み、保存のたびに捨てる（ADR 0147）。
+// 絵の結果まで「違う」と読み、保存のたびに捨てる（ADR 0148）。
 // **web/src/excalidraw/imageDigest.test.ts が同じファイルを読む。**
 func TestImageDigest_MatchesSharedRule(t *testing.T) {
 	t.Parallel()

@@ -299,7 +299,7 @@ test.describe("スクリーンショット", () => {
     await shot(page, "63-nothing-to-create");
   });
 
-  // 開き直して戻した結果（ADR 0147）。カードの 1 行と、画像が一致しなかったときの
+  // 開き直して戻した結果（ADR 0148）。カードの 1 行と、画像が一致しなかったときの
   // 文を撮る。
   test("開き直して戻した結果を撮る", async ({ page }) => {
     const mock = await openBoardWithMock(page, baseMock());

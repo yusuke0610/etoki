@@ -1,6 +1,6 @@
 {
   "rule": "メディアタイプ・改行・base64（標準の字母、詰め物あり）をつないだ文字列の SHA-256 を 16 進で書く",
-  "why": "この計算は Go（internal/usecase/interpretation_jobs.go の imageDigest）と TypeScript（web/src/excalidraw/image.ts の imageDigest）の 2 箇所にある。サーバーはジョブが読んだ画像の要約を返し、画面はいまのキャンバスから書き出した画像の要約と比べる（ADR 0147）。片方だけ変えると、変えていない絵の結果まで「違う」と読み、保存のたびに捨てる。判定対象をここに置いて両方から読ませる。",
+  "why": "この計算は Go（internal/usecase/interpretation_jobs.go の imageDigest）と TypeScript（web/src/excalidraw/image.ts の imageDigest）の 2 箇所にある。サーバーはジョブが読んだ画像の要約を返し、画面はいまのキャンバスから書き出した画像の要約と比べる（ADR 0148）。片方だけ変えると、変えていない絵の結果まで「違う」と読み、保存のたびに捨てる。判定対象をここに置いて両方から読ませる。",
   "cases": [
     {
       "name": "バイト列の長さが 3 の倍数",

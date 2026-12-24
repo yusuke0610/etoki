@@ -424,7 +424,7 @@ describe("保存のあとに残すもの", () => {
   });
 });
 
-// 開き直したとき、サーバーに残っていた結果を戻す（ADR 0147）。
+// 開き直したとき、サーバーに残っていた結果を戻す（ADR 0148）。
 describe("restoreInterpretations", () => {
   it("新しい順に並べ、いちばん新しいものを選ぶ", () => {
     const state = restoreInterpretations(undefined, [run(3), run(2), run(1)]);
@@ -484,7 +484,7 @@ describe("hasUsableResult", () => {
   });
 });
 
-// 一致したと分かった結果に「違うかもしれない」を残さない（ADR 0147）。
+// 一致したと分かった結果に「違うかもしれない」を残さない（ADR 0148）。
 describe("保存のあとに残した結果の印", () => {
   it("いまの画像と一致したら外す", () => {
     const marked = { ...run(1), mayDiffer: true };

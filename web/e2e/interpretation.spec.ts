@@ -47,7 +47,7 @@ test.describe("解釈と作成", () => {
 
     mock.interpretJobRunning = false;
     await expect(detail.getByRole("button", { name: "GitHub に作成する" })).toBeVisible();
-    // 受け取ってもジョブは捨てない（ADR 0147）。もう一度開き直しても結果が出る。
+    // 受け取ってもジョブは捨てない（ADR 0148）。もう一度開き直しても結果が出る。
     expect(mock.jobDiscards).toHaveLength(0);
   });
 

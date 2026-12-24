@@ -60,7 +60,7 @@ export type InterpretOptions = {
 export type Interpretations = {
   /**
    * 注釈 ID をキーにした、引いた解釈。持つのはメモリだけで、開き直したときは
-   * サーバーに残っているジョブから戻す（ADR 0147）。
+   * サーバーに残っているジョブから戻す（ADR 0148）。
    */
   states: Record<string, InterpretationState>;
   interpret: (annotationId: string, options?: InterpretOptions) => Promise<void>;
@@ -80,7 +80,7 @@ export type Interpretations = {
   cancel: (annotationId: string) => Promise<void>;
   /**
    * 作ったものを、それを作った解釈に結びつける（ADR 0052）。その解釈のジョブは
-   * サーバーでも捨てる。残すと、開き直したときに作成済みの結果が戻る（ADR 0147）。
+   * サーバーでも捨てる。残すと、開き直したときに作成済みの結果が戻る（ADR 0148）。
    */
   recordCreated: (
     annotationId: string,
@@ -136,7 +136,7 @@ function granularityOf(
  *
  * **解釈はサーバーのジョブとして走る**（ADR 0085）。ここは始めて、終わるまで
  * 見に行き、結果を積む。画面を離れても解釈は止まらず、開き直したときに走って
- * いるぶんを引いて続きを見に行く。**受け取った結果のジョブも残す**（ADR 0147）。
+ * いるぶんを引いて続きを見に行く。**受け取った結果のジョブも残す**（ADR 0148）。
  * 払った結果が、開き直しただけで消えない。
  */
 export function useInterpretations({
@@ -213,7 +213,7 @@ export function useInterpretations({
 
   /**
    * いまのキャンバスの画像が、解釈が読んだ画像と違うかもしれないか。開き直して
-   * 戻すときだけ見る（ADR 0147）。書き出せなければ、確かめられないので違いうる。
+   * 戻すときだけ見る（ADR 0148）。書き出せなければ、確かめられないので違いうる。
    */
   const mayDiffer = useCallback(
     async (annotationId: string, read: string | null) => {
@@ -314,7 +314,7 @@ export function useInterpretations({
         }));
         return;
       }
-      // **ジョブは捨てない**（ADR 0147）。開き直したときに戻す。
+      // **ジョブは捨てない**（ADR 0148）。開き直したときに戻す。
       apply((prev) => ({
         ...prev,
         [annotationId]: addInterpretation(prev[annotationId], {
@@ -512,7 +512,7 @@ export function useInterpretations({
   );
 
   /**
-   * 開いたとき、サーバーに残っている解釈を画面に戻す（ADR 0085 / 0147）。
+   * 開いたとき、サーバーに残っている解釈を画面に戻す（ADR 0085 / 0148）。
    *
    * いまの絵に使えない結果（`outdated`）は戻さない。**サーバーからも捨てない。**
    * 開いただけで払った結果が消えると、保存を元に戻しても取り返せない。

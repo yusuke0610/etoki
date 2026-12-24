@@ -9,7 +9,7 @@ import type { CreatedRun, Granularity, InterpretationResult } from "../../api/ty
  * 古いものを持ち続ける理由も無い。
  *
  * サーバーが残すジョブの数（`usecase.MaxFinishedJobs`）と揃えてある。ずれると、
- * 開き直す前後で選べる結果の数が変わる（ADR 0147）。
+ * 開き直す前後で選べる結果の数が変わる（ADR 0148）。
  */
 export const MAX_INTERPRETATIONS = 5;
 
@@ -21,7 +21,7 @@ export const MAX_INTERPRETATIONS = 5;
  * つながりは保存済みシーンから読むので、サーバーが要約を返す
  * （`InterpretationJob.interpretationInput`）。画像はキャンバスから書き出す
  * （ADR 0018）ので、いまの画像の要約は画面が作る。読んだ画像の要約はジョブが
- * 名乗る（`InterpretationJob.imageDigest`、ADR 0147）。
+ * 名乗る（`InterpretationJob.imageDigest`、ADR 0148）。
  */
 export type InterpretationBasis = {
   /** サーバーが返した文字側の入力の要約。値に意味は無く、等しいかだけを見る。 */
@@ -45,7 +45,7 @@ export type InterpretationRun = {
    */
   id: number;
   /**
-   * この結果のジョブ。**受け取ったあとも、サーバーに残っている**（ADR 0147）。
+   * この結果のジョブ。**受け取ったあとも、サーバーに残っている**（ADR 0148）。
    * 結果を捨てるときと、作成したときに、ジョブも捨てるために持つ。
    */
   jobId: string;
@@ -73,7 +73,7 @@ export type InterpretationRun = {
   basis: InterpretationBasis;
   /**
    * 開き直して戻したとき、いまのキャンバスの画像が読んだ画像と一致しなかった
-   * （ADR 0147）。**「違う」とは言い切れない。** 画面の倍率が違う端末では、変えて
+   * （ADR 0148）。**「違う」とは言い切れない。** 画面の倍率が違う端末では、変えて
    * いない絵でも一致しない。捨てずに出して、そのことを言う。
    */
   mayDiffer?: boolean;
@@ -217,7 +217,7 @@ export function addInterpretation(
 }
 
 /**
- * 開き直して、サーバーに残っていた結果を戻す（ADR 0147）。`restored` は新しい順。
+ * 開き直して、サーバーに残っていた結果を戻す（ADR 0148）。`restored` は新しい順。
  *
  * **開いてから絵解いた結果の後ろに置き、選択も動かさない。** 引くのを待つあいだに
  * 絵解いた結果のほうが新しい。走っているものと失敗の知らせにも触らない。
@@ -360,7 +360,7 @@ export function selectedInterpretation(
 }
 
 /**
- * まだ作っていない解釈の結果が手元にあるか。一覧のカードに出す（ADR 0147）。
+ * まだ作っていない解釈の結果が手元にあるか。一覧のカードに出す（ADR 0148）。
  *
  * **作成したあとは、それより前に読んだ結果を数えない。** 同じ絵の run が増えたので、
  * 作成しても 409 で止まる（ADR 0122）。数えると、作り終えた絵に「まだ見ていない

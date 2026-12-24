@@ -70,7 +70,7 @@ describe("AnnotationPanel", () => {
     ).toBeInTheDocument();
   });
 
-  // 開き直しても結果は残る（ADR 0147）。詳細を開かなくても在ることが分かる。
+  // 開き直しても結果は残る（ADR 0148）。詳細を開かなくても在ることが分かる。
   // 切れると: 戻った結果に気づかず、同じ絵をもう一度払って絵解く。
   it("絵解いた結果がある絵のカードにだけ、そのことを出す。状態は変えない", () => {
     const { rerender } = render(<AnnotationPanel {...props()} />);

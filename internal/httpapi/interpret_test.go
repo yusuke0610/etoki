@@ -827,7 +827,7 @@ func TestInterpretJobs_ReportsInterpretationInput(t *testing.T) {
 	}
 }
 
-// 開き直した画面が結果を戻すかを決める材料を、一覧でも取得でも返す（ADR 0147）。
+// 開き直した画面が結果を戻すかを決める材料を、一覧でも取得でも返す（ADR 0148）。
 // 一覧に載らないと、画面は使えない結果まで 1 件ずつ取りに行く。
 func TestInterpretationJobs_ReturnsWhatReopenNeeds(t *testing.T) {
 	t.Parallel()

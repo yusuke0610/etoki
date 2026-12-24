@@ -179,7 +179,7 @@ describe("useInterpretations", () => {
     expect(hook.current.states.a1?.failure?.message).toMatch(/^絵解きできませんでした/);
   });
 
-  // 捨てると、開き直したときに払った結果が消える（ADR 0147）。
+  // 捨てると、開き直したときに払った結果が消える（ADR 0148）。
   it("結果を受け取っても、サーバーのジョブは捨てない。時刻はサーバーのものを出す", async () => {
     const s = stubApi();
     s.interpret.mockResolvedValue(job("j1", "running"));
@@ -638,7 +638,7 @@ describe("useInterpretations", () => {
 
     expect(hook.current.states.a1?.runs[0]?.created).toEqual([created]);
     expect(hook.current.states).not.toHaveProperty("a2");
-    // 作成した結果は開き直しても戻さないので、サーバーのジョブも捨てる（ADR 0147）。
+    // 作成した結果は開き直しても戻さないので、サーバーのジョブも捨てる（ADR 0148）。
     expect(s.discard.mock.calls).toEqual([["b1", "j1"]]);
   });
 
@@ -855,7 +855,7 @@ describe("保存のあとに残す", () => {
     expect(hook.current.states.a1).toBeUndefined();
   });
 
-  // 読んだ画像はジョブが名乗るので、開き直して戻したジョブも比べられる（ADR 0147）。
+  // 読んだ画像はジョブが名乗るので、開き直して戻したジョブも比べられる（ADR 0148）。
   // 切れると: 変えていない絵の、払って走っている絵解きを保存が止める。
   it("開き直して戻したジョブも、画像が同じなら止めない", async () => {
     vi.mocked(exportAnnotationImage).mockResolvedValue(image);
@@ -982,7 +982,7 @@ describe("保存のあとに残す", () => {
   });
 });
 
-// 開き直したとき、サーバーに残っている結果を戻す（ADR 0147、#611）。
+// 開き直したとき、サーバーに残っている結果を戻す（ADR 0148、#611）。
 describe("開き直して戻す", () => {
   const at = (n: number) => `2026-12-24T09:0${n}:00Z`;
 
