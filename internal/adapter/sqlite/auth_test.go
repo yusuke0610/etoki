@@ -505,12 +505,6 @@ func TestMigrate_PadsLegacyExpiryToFixedWidth(t *testing.T) {
 		); err != nil {
 			t.Fatalf("seed session: %v", err)
 		}
-		if _, err := db.ExecContext(t.Context(),
-			`INSERT INTO oauth_states (state, return_to, created_at, expires_at) VALUES (?, '', ?, ?)`,
-			token, "2026-01-01T00:00:00Z", legacy,
-		); err != nil {
-			t.Fatalf("seed state: %v", err)
-		}
 	}
 
 	if err := sqlite.Migrate(t.Context(), db); err != nil {
@@ -532,14 +526,7 @@ func TestMigrate_PadsLegacyExpiryToFixedWidth(t *testing.T) {
 		}
 	}
 
-	for _, table := range []string{"sessions", "oauth_states"} {
-		var n int
-		if err := db.QueryRowContext(t.Context(),
-			`SELECT COUNT(*) FROM `+table+` WHERE length(expires_at) <> 30`).Scan(&n); err != nil {
-			t.Fatalf("count %s: %v", table, err)
-		}
-		if n != 0 {
-			t.Errorf("%s に固定幅でない期限が %d 行残っている", table, n)
-		}
+	if n := countRows(t, db, `SELECT COUNT(*) FROM sessions WHERE length(expires_at) <> 30`); n != 0 {
+		t.Errorf("sessions に固定幅でない期限が %d 行残っている", n)
 	}
 }

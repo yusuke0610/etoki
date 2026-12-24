@@ -14,8 +14,8 @@ import (
 
 // SessionRepository は port.SessionRepository の SQLite 実装。
 //
-// 持つのは利用者・セッション・OAuth の state だけ。認証基盤のトークンは
-// 持たない（ADR 0106）。
+// 持つのは利用者とセッションだけ。認証基盤のトークンも（ADR 0106）、始めた
+// ログインも（ADR 0145）持たない。
 type SessionRepository struct {
 	db    *sql.DB
 	newID func() string
