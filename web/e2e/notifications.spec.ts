@@ -95,6 +95,53 @@ test.describe("通知", () => {
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
 
+  // 応答が返らない保存は、「保存中…」のまま抜けられなかった（ADR 0146）。
+  test("保存の応答が返らなければ、諦めて再試行を出す", async ({ page }) => {
+    await page.clock.install();
+    await installApi(page, baseMock());
+    await holdSave(page, new Promise(() => {}));
+    await page.goto("/");
+    await openBoard(page, BOARD_NAME);
+    await drawRectangle(page);
+    await saveScene(page);
+    await expect(page.getByRole("button", { name: "保存中…" })).toBeVisible();
+
+    await page.clock.fastForward(60_000);
+
+    const alert = page.getByRole("alert");
+    await expect(alert).toContainText("保存できたかを確かめられませんでした");
+    await expect(alert).toContainText("描いたものはこの画面に残っています");
+    await expect(alert.getByRole("button", { name: "再試行" })).toBeVisible();
+    await expect(page.getByText("未保存", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
+  });
+
+  // サーバーは書き終えているのに、画面には応答が届いていない。確かめずに送り直すと、
+  // 自分の保存と衝突して「別のタブか端末で先に保存されました」と出る。
+  test("書けていた保存を再試行しても、自分の保存と衝突しない", async ({ page }) => {
+    const mock = baseMock();
+    mock.dropSaveResponse = true;
+    await installApi(page, mock);
+    await page.goto("/");
+    await openBoard(page, BOARD_NAME);
+    await drawRectangle(page);
+    await saveScene(page);
+
+    const alert = page.getByRole("alert");
+    await expect(alert).toContainText("保存できたかを確かめられませんでした");
+
+    delete mock.dropSaveResponse;
+    await alert.getByRole("button", { name: "再試行" }).click();
+
+    await expect(page.getByText("未保存", { exact: true })).toBeHidden();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByText("別のタブか端末で先に保存されました")).toBeHidden();
+    // 2 回目は、1 回目が書いた版の上に送っている。
+    const [first, second] = mock.saveRequests;
+    expect(mock.saveRequests).toHaveLength(2);
+    expect(second!.baseUpdatedAt > first!.baseUpdatedAt).toBe(true);
+  });
+
   // 保存が通ったら、前の失敗は下げる。残すと「保存できませんでした」が
   // 保存済みの画面に並ぶ。
   test("保存できたら、前の保存の失敗は消える", async ({ page }) => {

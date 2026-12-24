@@ -654,6 +654,26 @@ test.describe("スクリーンショット", () => {
     await shot(page, "36-notifications");
   });
 
+  // 保存の応答を失った状態（ADR 0146）。**保存できなかったと言い切っていないこと**と、
+  // 描いたものが残っていること・打ち手が読めるかを画像で見る。
+  test("保存の応答が届かなかった状態を撮る", async ({ page }) => {
+    const mock = baseMock();
+    mock.dropSaveResponse = true;
+    await openBoardWithMock(page, mock);
+    await drawRectangle(page);
+    await saveScene(page);
+    await page.getByText("保存できたかを確かめられませんでした").waitFor();
+    // 出るときのフェードが終わってから撮る。
+    await page.evaluate(() =>
+      Promise.all(
+        [...document.querySelectorAll(".notification")].flatMap((el) =>
+          el.getAnimations().map((a) => a.finished),
+        ),
+      ),
+    );
+    await shot(page, "95-save-unanswered");
+  });
+
   // 大きさで保存を断られた状態（ADR 0038）。**保存できない = 描いたものが
   // 失われる**ように読めてはならないので、未保存のまま残っていることと打ち手が
   // 同じ画面に出ているかを画像で見る。

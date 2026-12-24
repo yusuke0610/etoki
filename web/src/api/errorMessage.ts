@@ -243,6 +243,15 @@ export const SAVE_MESSAGES: MessageOverrides = {
  */
 const NETWORK_FAILURE = "etoki に接続できませんでした。起動しているか確かめてください。";
 
+/**
+ * 保存の応答を失ったときの文言（ADR 0146）。
+ *
+ * **「保存できませんでした」とも「保存しました」とも言わない。** 応答が届かなかった
+ * だけで、書き終えていることがある（作成の ADR 0056 と同じ）。
+ */
+const SAVE_UNANSWERED =
+  "保存できたかを確かめられませんでした: etoki から応答がありません。描いたものはこの画面に残っています。もう一度保存すると、保存できていたかを確かめてから書き込みます。";
+
 /** 画面に出す失敗 1 件。 */
 export type Failure = {
   /** 見せる文。「何をしようとしたか」と「次にどうするか」。 */
@@ -360,6 +369,12 @@ export function describeCreationFailure(e: unknown): Failure {
     return { message: `${action}: ${CREATION_NO_RESPONSE}`, detail: e.message };
   }
   return describeFailure(action, e);
+}
+
+/** 保存の応答を失った（ADR 0146）。例外の中身は `describeFailure` と同じく console へ。 */
+export function saveUnansweredFailure(e: unknown): Failure {
+  log.error("保存の応答がありませんでした", e);
+  return { message: SAVE_UNANSWERED, detail: "" };
 }
 
 /**

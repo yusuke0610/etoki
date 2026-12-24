@@ -177,6 +177,12 @@ export type ApiMock = {
    */
   saveSceneError?: Reply<never>;
   /**
+   * 保存を書き終えてから、応答を返さずに切る（ADR 0146）。書けたのに画面には
+   * 分からない状態を作る。**書く前に切る形では、自分の保存と衝突しないことを
+   * 確かめられない。**
+   */
+  dropSaveResponse?: boolean;
+  /**
    * 保存できたら、保存したシーンから注釈の一覧を作り直す（`annotationsOfScene`）。
    *
    * **実物のサーバーは保存済みシーンから一覧を作るが、モックは既定で spec が

@@ -143,6 +143,49 @@ function codeOutsideContract(status: number): ErrorCode {
   return status === 413 ? "request_too_large" : "internal";
 }
 
+/** 応答を待つ時間のうち、送り受けする量によらないぶん（ms）。 */
+const BASE_WAIT_MS = 30_000;
+
+/**
+ * 応答を待つ時間に足す、量のぶん。1 ms あたりの文字数（およそ 0.5 Mbps）。
+ *
+ * サーバーは本文を 2 分で読み終えられなければ切る（`etoki.go` の `readTimeout`。
+ * 最大のシーンで 0.6 Mbps ほど）。**それより遅い回線を基準にする。** 速い側に置くと、
+ * サーバーは受け取れる保存を画面が先に諦める。
+ */
+const CHARS_PER_MS = 64;
+
+/**
+ * 応答を待つ上限（ADR 0146）。`chars` は送る本文か、返ってくる見込みの本文の長さ。
+ *
+ * 一律にしない。貼った画像を載せた保存は 1 回で 20 MiB を超えうる（ADR 0120）ので、
+ * 短いと遅い回線で何度押しても通らず、長いと小さな保存が止まったことに気づけない。
+ */
+export function waitLimitMs(chars: number): number {
+  return BASE_WAIT_MS + chars / CHARS_PER_MS;
+}
+
+/**
+ * 応答を読み終えるまでの上限をつけて `request` を呼ぶ。過ぎたら `TimeoutError` を
+ * 投げる。**サーバーが処理をやめたとは限らない。** 投げたあとに書き終えることがある。
+ */
+async function requestWithin<T>(
+  chars: number,
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new DOMException("no response in time", "TimeoutError")),
+    waitLimitMs(chars),
+  );
+  try {
+    return await request<T>(path, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -232,8 +275,14 @@ export const boardsApi = {
    * ボードを開く。シーンに加えて、貼った画像をすべて返す（ADR 0074）。
    *
    * **画像を運ぶのはこの口だけ。** 改名や作成先の設定の応答は画像を持たない。
+   *
+   * `expectedChars`（返ってくる見込みの長さ）を渡すと、待つ時間に上限を置く。
+   * 応答を失った保存を確かめるときに使う（ADR 0146）。
    */
-  get: (id: string) => request<BoardWithFiles>(`/api/boards/${id}`),
+  get: (id: string, expectedChars?: number) =>
+    expectedChars === undefined
+      ? request<BoardWithFiles>(`/api/boards/${id}`)
+      : requestWithin<BoardWithFiles>(expectedChars, `/api/boards/${id}`),
 
   /**
    * ボードの名前を変える。
@@ -289,17 +338,26 @@ export const boardsApi = {
    *
    * `files` はサーバーがまだ持っていない画像だけ（ADR 0074）。返る `fileIds`
    * が、次の保存で送らなくてよい画像になる。
+   *
+   * **待つ時間に上限がある**（`waitLimitMs`、ADR 0146）。過ぎたら投げるが、
+   * 書けていないとは限らない。
    */
   saveScene: (
     id: string,
     scene: string,
     files: Record<string, string>,
     baseUpdatedAt: string,
-  ) =>
-    request<SaveSceneResponse>(`/api/boards/${id}/scene`, {
+  ) => {
+    const body = JSON.stringify({
+      scene,
+      files,
+      baseUpdatedAt,
+    } satisfies SaveSceneRequest);
+    return requestWithin<SaveSceneResponse>(body.length, `/api/boards/${id}/scene`, {
       method: "PUT",
-      body: JSON.stringify({ scene, files, baseUpdatedAt } satisfies SaveSceneRequest),
-    }),
+      body,
+    });
+  },
 
   /**
    * draft issue の作成先をボードに設定する。
