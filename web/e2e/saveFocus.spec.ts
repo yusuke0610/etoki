@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { holdSave } from "./helpers/api";
 import {
   drawRectangle,
+  ekidokiButton,
   openAnnotationDetail,
   openBoardWithMock,
   saveButton,
@@ -54,6 +55,9 @@ test.describe("保存のあとの焦点", () => {
 
     release();
     await expect(page.getByText("未保存", { exact: true })).toHaveCount(0);
+    // 焦点を戻すのは、「未保存」が消えたあとに絵の状態を取り直してから。そこまで
+    // 終わると「絵解き」が押せるようになる。待たないと、戻す前の焦点を見る。
+    await expect(ekidokiButton(page)).toBeEnabled();
     await expect(detail).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(detail).toBeHidden();
