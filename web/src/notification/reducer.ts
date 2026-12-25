@@ -64,6 +64,7 @@ function toNotification(id: number, options: NotifyOptions): Notification {
     kind: options.kind,
     message: options.message,
     detail: options.detail ?? "",
+    loginRequired: options.loginRequired ?? false,
     action: options.action,
     duration,
     key: options.key,

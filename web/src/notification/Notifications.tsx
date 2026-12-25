@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
 
+import { LoginInNewTab } from "../auth/LoginInNewTab";
 import { useNotificationList, useNotify } from "./NotificationProvider";
 import type { Notification, NotificationKind } from "./types";
 
@@ -52,6 +53,8 @@ function NotificationItem({ notification: n }: { notification: Notification }) {
           <span className="notification-kind">{KIND_LABEL[n.kind]}</span>
           {n.message}
         </p>
+        {/* 「再試行」と違い、押しても通知は残す。戻ってきてから「再試行」を押す。 */}
+        {n.loginRequired && <LoginInNewTab />}
         {n.detail !== "" && (
           <details className="error-detail">
             <summary>詳細</summary>
