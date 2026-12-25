@@ -460,6 +460,35 @@
   background: var(--color-surface-sunken);
 }
 
+/*
+ * まとめて選ぶ・畳むの行（#614）。左に見出し（無ければ空ける）、右に操作。中身の無い
+ * 行（1 件だけの epic のまとまり）は消す。
+ */
+.draft-bulk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+}
+
+.draft-bulk-head:empty {
+  display: none;
+}
+
+.draft-bulk {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3) auto;
+  font-size: var(--text-sm);
+}
+
+.draft-bulk label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* 取り残しの見出しも同じ段にする。作るものと並べて読む内訳なので、片方だけ
    大きいと別の節に見える。 */
 .interpretation-result h3,
@@ -475,6 +504,12 @@
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
+}
+
+/* 畳んだ項目（#614）。見渡すための行なので、余白を詰める。 */
+.draft-item.folded {
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-4);
 }
 
 /*
@@ -564,7 +599,8 @@
  * `.plain-list button`（幅いっぱい・枠つき）が当たる。控えめなボタンの形に戻す。
  * クラスまで指して、その規則より強くする。
  */
-.draft-remove button.quiet {
+.draft-remove button.quiet,
+.draft-bulk button.quiet {
   display: inline-flex;
   align-items: center;
   width: auto;

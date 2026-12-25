@@ -9,6 +9,7 @@ import type {
 import {
   addItem,
   blockingReasons,
+  bulkSelectionOf,
   buildInterpretation,
   canResend,
   createDraft,
@@ -30,6 +31,7 @@ import {
   removeItem,
   renamedEpics,
   selectedActions,
+  selectInBulk,
   setBody,
   setKind,
   setOverwrite,
@@ -148,6 +150,147 @@ describe("toggleItem", () => {
     const draft = createDraft(sample());
 
     expect(toggleItem(draft, "none")).toEqual(draft);
+  });
+});
+
+describe("まとめて選ぶ・外す（#614）", () => {
+  const ALL = new Set(["e1", "i1", "i2", "i3"]);
+  const selectedIds = (d: Draft) =>
+    d.items.filter((x) => x.selected).map((x) => x.item.localId);
+  const sent = (
+    localId: string,
+    itemId: string,
+    over: Partial<SyncItem> = {},
+  ): SyncItem => ({
+    itemId,
+    kind: "issue",
+    title: localId,
+    body: "",
+    localId,
+    action: "created",
+    confirmed: true,
+    ...over,
+  });
+
+  it("範囲の外の項目には触らない", () => {
+    const d = selectInBulk(createDraft(sample()), new Set(["e1", "i1", "i2"]), false);
+    expect(selectedIds(d)).toEqual(["i3"]);
+    expect(selectedIds(selectInBulk(d, new Set(["i1"]), true))).toEqual(["i1", "i3"]);
+  });
+
+  // 作ったものを選ぶと書き換えになり、届いたか分からないものは重複しうる。
+  it("送った項目は選ばない", () => {
+    const d = markCreated(
+      createDraft(sample()),
+      createdRun([sent("i1", "PVTI_1"), sent("i2", "", { confirmed: false })]),
+    );
+    const cleared = selectInBulk(d, ALL, false);
+    expect(selectedIds(selectInBulk(cleared, ALL, true))).toEqual(["e1", "i3"]);
+  });
+
+  it("更新先が draft issue でなくなっていた項目は選ばない", () => {
+    const base = sample();
+    const items = base.items.map((it) =>
+      it.localId === "i1" ? { ...it, previousItemId: "PVTI_1" } : it,
+    );
+    const d = markUnavailable(createDraft({ ...base, items }), [
+      { itemId: "PVTI_1", reason: "converted" },
+    ]);
+    const cleared = selectInBulk(d, ALL, false);
+    expect(selectedIds(selectInBulk(cleared, ALL, true))).toEqual(["e1", "i2", "i3"]);
+  });
+
+  it("外すときは、選び直した送り済みの項目も外す", () => {
+    const d = toggleItem(
+      markCreated(createDraft(sample()), createdRun([sent("i1", "PVTI_1")])),
+      "i1",
+    );
+    expect(selectedIds(selectInBulk(d, ALL, false))).toEqual([]);
+  });
+
+  it("欄の状態は、まとめて選べる項目だけで決める", () => {
+    const d = createDraft(sample());
+    expect(bulkSelectionOf(d, ALL)).toBe("all");
+    expect(bulkSelectionOf(toggleItem(d, "i1"), ALL)).toBe("some");
+    expect(bulkSelectionOf(selectInBulk(d, ALL, false), ALL)).toBe("none");
+
+    // 送った項目の選択は外れるが、残りが全部選ばれていれば「全部」。
+    const partly = markCreated(d, createdRun([sent("i1", "PVTI_1")]));
+    expect(bulkSelectionOf(partly, ALL)).toBe("all");
+    // まとめて選べる項目も、選ばれている項目も無ければ、欄を出さない。
+    expect(bulkSelectionOf(partly, new Set(["i1"]))).toBeNull();
+    // 送った項目を選び直していれば、まとめて外せる。
+    const again = toggleItem(partly, "i1");
+    expect(bulkSelectionOf(again, new Set(["i1"]))).toBe("all");
+    expect(
+      bulkSelectionOf(selectInBulk(again, new Set(["i1"]), false), new Set(["i1"])),
+    ).toBeNull();
+  });
+});
+
+describe("畳んでも開いたままにする項目（#614）", () => {
+  const open = (d: Draft) =>
+    [...itemViews(d)].filter(([, v]) => v.staysOpen).map(([id]) => id);
+
+  it("ふつうの項目と、書き換える項目は畳める", () => {
+    const base = sample();
+    const items = base.items.map((it) => ({ ...it, previousItemId: `P_${it.localId}` }));
+    expect(open(createDraft(sample()))).toEqual([]);
+    expect(open(createDraft({ ...base, items }))).toEqual([]);
+  });
+
+  it("タイトルが空のまま選んでいる項目", () => {
+    const d = setTitle(createDraft(sample()), "i1", " ");
+    expect(open(d)).toEqual(["i1"]);
+    // 外せば作成は止まらない。
+    expect(open(toggleItem(d, "i1"))).toEqual([]);
+  });
+
+  it("親を失って作られる項目", () => {
+    const d = toggleItem(toggleItem(createDraft(sample()), "e1"), "i1");
+    expect(open(d)).toEqual(["i1"]);
+  });
+
+  it("GitHub で直されていた項目は、上書きを選んだあとも", () => {
+    const base = sample();
+    const items = base.items.map((it) =>
+      it.localId === "i1" ? { ...it, previousItemId: "PVTI_1" } : it,
+    );
+    const d = markEditedOnGitHub(createDraft({ ...base, items }), [
+      { itemId: "PVTI_1", title: "t", body: "b", version: "v1" },
+    ]);
+    expect(open(d)).toEqual(["i1"]);
+    expect(open(setOverwrite(d, "i1", true))).toEqual(["i1"]);
+  });
+
+  it("更新先が draft issue でなくなっていた項目は、新しく作るに倒したあとも", () => {
+    const base = sample();
+    const items = base.items.map((it) =>
+      it.localId === "i1" ? { ...it, previousItemId: "PVTI_1" } : it,
+    );
+    const d = markUnavailable(createDraft({ ...base, items }), [
+      { itemId: "PVTI_1", reason: "converted" },
+    ]);
+    expect(open(d)).toEqual(["i1"]);
+    expect(open(setUpdatesPrevious(d, "i1", false))).toEqual(["i1"]);
+  });
+
+  it("届いたか分からず、送り直せない項目", () => {
+    const d = markCreated(
+      createDraft(sample()),
+      createdRun([
+        {
+          itemId: "",
+          kind: "issue",
+          title: "i1",
+          body: "",
+          localId: "i1",
+          action: "created",
+          confirmed: false,
+        },
+      ]),
+    );
+    expect(open(d)).toEqual(["i1"]);
   });
 });
 
@@ -1669,6 +1812,7 @@ describe("itemViews", () => {
       besideConverted: false,
       orphan: false,
       removable: false,
+      staysOpen: false,
     });
     expect(view(toggleItem(draft, "i2"), "i2").selected).toBe(false);
   });
