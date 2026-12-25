@@ -17,6 +17,7 @@ import { useAnnotationDetail } from "./annotations/useAnnotationDetail";
 import { useAnnotationStates } from "./annotations/useAnnotationStates";
 import { useExclusion } from "./exclusion";
 import { useEditedDrafts } from "./annotations/useEditedDrafts";
+import { hasUsableResult } from "./annotations/interpretationHistory";
 import { useInterpretations } from "./annotations/useInterpretations";
 import { UsageGuideDialog } from "./UsageGuideDialog";
 import { projectLabel } from "../boards/grouping";
@@ -26,6 +27,7 @@ import { BoardCanvas } from "./BoardCanvas";
 import { BoardContext } from "./BoardContext";
 import { BoardMenu } from "./BoardMenu";
 import { BoardStatus } from "./BoardStatus";
+import { returnLostFocusToCanvas } from "./canvasFocus";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { AnnotationsTabContent } from "./PanelTabContents";
 import { PremiseDialog } from "./premise/PremiseDialog";
@@ -62,11 +64,12 @@ import { useSceneSize } from "./useSceneSize";
  *
  * **どの絵が変わったかは保存してみるまで分からない**（文字側はサーバーが決める）。
  * 手直しがあれば訊き、変えていない絵のものは残ると添える。**残らない場合も言う。**
- * 開き直して戻した結果は送った画像を知らず、保存のあとに一覧を取り直せなければ
- * 比べられないので、変えていない絵のものも捨てる（`keepUnchanged`）。
+ * 開き直して戻した結果に「違うかもしれない」と出ていれば、保存のあとの比べ直しでも
+ * たいてい一致しない（画像を書き出せずに出ただけなら、一致して残る）。一覧を取り直せ
+ * なければ比べられない。どちらも捨てる（`keepUnchanged`、ADR 0148）。
  */
 const DRAFTS_LOST_BY_SAVE =
-  "保存すると、変えた絵の絵解いた結果は、手直しした下書きごと捨てられます。変えていない絵のものは残ります。ただし、開き直して戻した結果と、保存のあとに絵の状態を取り直せなかったときは、変えていない絵のものも捨てられます。保存しますか？";
+  "保存すると、変えた絵の絵解いた結果は、手直しした下書きごと捨てられます。変えていない絵のものは残ります。ただし、「いまの絵と違うかもしれません」と出ている結果が保存した絵と一致しなかったときと、保存のあとに絵の状態を取り直せなかったときは、変えていない絵のものも捨てられます。保存しますか？";
 
 type Props = {
   /**
@@ -227,8 +230,9 @@ export function BoardPage({
     api,
     boardId: board.id,
     annotations,
-    // 未設定のうちは引かない。capabilities が届くまで（null）も待つ。
-    enabled: capabilities?.interpretation === true,
+    // 未設定のうちは引かない。capabilities が届くまで（null）も、注釈の一覧が
+    // 届くまでも待つ。
+    enabled: capabilities?.interpretation === true && annotationsLoaded,
   });
   // 右のパネルの置き方と開閉（`usePanelLayout`）。**束のまま持たない。** 中の関数を
   // 依存に置く `useCallback` が、置き方が変わるたびに作り直される。
@@ -534,6 +538,9 @@ export function BoardPage({
   const running = exclusive.running;
 
   // 解釈の口。詳細の帯に渡す（#201）。
+  const withResult = new Set(
+    Object.keys(interpretations).filter((id) => hasUsableResult(interpretations[id])),
+  );
   const interpretation: InterpretationProps = {
     states: interpretations,
     // 押したら詳細を開く。結果はそこに出るので、開かないと押したあとに何が
@@ -579,6 +586,13 @@ export function BoardPage({
     ? "保存してから作成先を変更できます"
     : exclusive.reasonFor("changeTarget");
 
+  // 右上の「保存」。押したボタンは消えるので、終わったら焦点をキャンバスへ戻す
+  // （`returnLostFocusToCanvas`、#616）。⌘/Ctrl+S は焦点を動かさないので要らない。
+  const saveFromButton = useCallback(async () => {
+    await save();
+    returnLostFocusToCanvas(canvasFrame.current);
+  }, [save]);
+
   // 右上に出す。ボード名・未保存・「保存」・「絵解き」（`BoardStatus`）。**描くたびに
   // 作り直さない**（ADR 0065）。依存にはプリミティブと、同一性の保たれた関数だけを置く。
   const topRightUI = useMemo(
@@ -590,7 +604,7 @@ export function BoardPage({
         renaming={renaming}
         onRename={() => void rename()}
         dirty={dirty}
-        onSave={() => void save()}
+        onSave={() => void saveFromButton()}
         onEkidoki={() => void startEkidoki()}
         canSave={canSave}
         saveBlocked={saveBlocked}
@@ -604,7 +618,7 @@ export function BoardPage({
       renaming,
       rename,
       dirty,
-      save,
+      saveFromButton,
       startEkidoki,
       canSave,
       saveBlocked,
@@ -750,6 +764,7 @@ export function BoardPage({
           annotations={annotations}
           detached={detached}
           listed={annotationsLoaded}
+          withResult={withResult}
           frames={{
             markable,
             unmarkable,

@@ -456,7 +456,7 @@ describe("AnnotationDetail", () => {
     expect(screen.queryByRole("button", { name: /^GitHub (に|で)/ })).toBeNull();
   });
 
-  // 引いた解釈はメモリにしか無い（#39）ので、開き直すと作成済みでも変更ありでも
+  // 作成した解釈は開き直すと戻らない（ADR 0148）ので、作成済みでも変更ありでも
   // 「引く前」の本文になる。状態で分けないと、作成済みなのに「まだ」と言い、変更
   // ありの次の一手が無い（#290）。
   describe("解釈の前の本文は、同期の状態で分ける", () => {
@@ -488,7 +488,7 @@ describe("AnnotationDetail", () => {
       expect(screen.queryByText(/まだ絵解きしていません/)).toBeNull();
       const hint = screen.getByText(/GitHub にあります/);
       // 開き直すと結果が消えることも言う。言わないと、出ていないのを作っていない印と読む。
-      expect(hint).toHaveTextContent(/画面を開いているあいだしか持たない/);
+      expect(hint).toHaveTextContent(/作成に使った絵解きの結果は/);
       expect(hint).toHaveTextContent(
         /開き直したり、絵を変えて保存したりすると、ここには出なくなります/,
       );
@@ -539,6 +539,7 @@ describe("AnnotationDetail", () => {
                   {
                     id: 1,
                     at: "2026-01-01T00:00:00Z",
+                    jobId: "job-1",
                     basis: { input: "input-frame-1" },
                     granularity: "issue",
                     result: interpretation,
@@ -561,6 +562,49 @@ describe("AnnotationDetail", () => {
       render(<AnnotationDetail {...withState("changed")} />);
 
       expect(screen.queryByText(/図形やつないでいない矢印、貼った画像/)).toBeNull();
+    });
+
+    // 一致しないことは、変わったことを意味しない（ADR 0148）。捨てずに言い、選ばせる。
+    // 切れると: 前に絵解いた結果を、いまの絵を読んだものとして作成する。
+    it("いまの絵と違うかもしれない結果にだけ、そのことを言う", () => {
+      const detailProps = withState("changed");
+      const shown = (mayDiffer?: boolean) => (
+        <AnnotationDetail
+          {...detailProps}
+          interpretation={{
+            ...detailProps.interpretation,
+            states: {
+              "frame-1": {
+                running: false,
+                runs: [
+                  {
+                    id: -1,
+                    at: "2026-01-01T00:00:00Z",
+                    jobId: "job-1",
+                    basis: { input: "input-frame-1" },
+                    mayDiffer,
+                    granularity: "issue",
+                    result: {
+                      summary: "s",
+                      contentHash: "h",
+                      items: [],
+                      context: { premise: "", otherItems: [], omittedOtherItems: 0 },
+                    },
+                  },
+                ],
+                selectedId: -1,
+              },
+            },
+          }}
+        />
+      );
+      const { rerender } = render(shown());
+      expect(screen.queryByText(/いまの絵と違うかもしれません/)).toBeNull();
+
+      rerender(shown(true));
+      const hint = screen.getByText(/読んだときの絵が、いまの絵と違うかもしれません/);
+      expect(hint).toHaveTextContent(/開き直す前に絵解いたもの/);
+      expect(hint).toHaveTextContent(/絵解き直すかどうかは選べます/);
     });
 
     // 失敗を出しているあいだは、解釈の前の本文と同じく出さない。読むのは失敗のほう。
@@ -802,6 +846,7 @@ describe("AnnotationDetail", () => {
                   at: "2026-01-01T00:00:00Z",
                   granularity: "",
                   result,
+                  jobId: "job-1",
                   basis: { input: "input-frame-1" },
                   created: [
                     { runId: 1, createdAt: "2026-01-02T00:00:00Z", items: [epic] },
@@ -878,6 +923,7 @@ describe("AnnotationDetail", () => {
                   at: "2026-01-01T00:00:00Z",
                   granularity: "",
                   result,
+                  jobId: "job-1",
                   basis: { input: "input-frame-1" },
                   created: [
                     { runId: 2, createdAt: "2026-01-02T00:00:00Z", items: [lost] },
@@ -990,6 +1036,7 @@ describe("AnnotationDetail", () => {
                 {
                   id: 1,
                   at: "2026-01-01T00:00:00Z",
+                  jobId: "job-1",
                   basis: { input: "input-frame-1" },
                   granularity: "issue" as const,
                   result,
@@ -1106,6 +1153,7 @@ describe("AnnotationDetail", () => {
                 {
                   id: 1,
                   at: "2026-01-01T00:00:00Z",
+                  jobId: "job-1",
                   basis: { input: "input-frame-1" },
                   granularity: "epic" as const,
                   result,
@@ -1211,6 +1259,7 @@ describe("AnnotationDetail", () => {
                 {
                   id: 1,
                   at: "2026-01-01T00:00:00Z",
+                  jobId: "job-1",
                   basis: { input: "input-frame-1" },
                   granularity: "" as const,
                   result,
@@ -1386,6 +1435,7 @@ describe("AnnotationDetail", () => {
                 {
                   id: 1,
                   at: "2026-01-01T00:00:00Z",
+                  jobId: "job-1",
                   basis: { input: "input-frame-1" },
                   granularity: "issue" as const,
                   result,
@@ -1468,6 +1518,7 @@ describe("AnnotationDetail", () => {
                   at: "2026-01-01T00:00:00Z",
                   granularity: "" as const,
                   result,
+                  jobId: "job-1",
                   basis: { input: "input-frame-1" },
                 },
               ],
@@ -1842,6 +1893,7 @@ describe("AnnotationDetail", () => {
                   at: "2026-01-01T00:00:00Z",
                   granularity,
                   result,
+                  jobId: "job-1",
                   basis: { input: "input-frame-1" },
                 },
               ],
