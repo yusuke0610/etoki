@@ -31,6 +31,8 @@ export type NotifyOptions = {
   message: string;
   /** サーバーが返した本文などの手掛かり。既定で畳む。 */
   detail?: string;
+  /** ログインが切れたための失敗か（`Failure.loginRequired`）。 */
+  loginRequired?: boolean;
   action?: NotificationAction;
   /**
    * 自動で消えるまでのミリ秒。`null` は消さない。省けば種別ごとの既定。
@@ -55,6 +57,7 @@ export type Notification = {
   kind: NotificationKind;
   message: string;
   detail: string;
+  loginRequired: boolean;
   action?: NotificationAction;
   /** 自動で消えるまでのミリ秒。`null` は消さない。 */
   duration: number | null;
