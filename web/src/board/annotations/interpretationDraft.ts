@@ -463,6 +463,56 @@ export function toggleItem(draft: Draft, localId: string): Draft {
   };
 }
 
+/**
+ * 「まとめて選ぶ」が選ぶ項目か（#614）。
+ *
+ * この下書きから送った項目は選ばない。選ぶと、作ったものは書き換えになり（ADR 0052）、
+ * 届いたか分からないものは重複しうる（ADR 0056）。どちらも 1 件ずつ見て決める。
+ * GitHub で issue に変換されたか消されていた更新先も、選んでも送れない（#434）ので
+ * 選ばない。
+ */
+function canSelectInBulk(d: DraftItem): boolean {
+  return !isSent(d) && pendingUnavailable(d) === undefined;
+}
+
+/**
+ * まとめて選ぶ欄の状態（#614）。まとめて選べる項目が 1 件も無ければ null で、欄を
+ * 出さない。
+ *
+ * `"all"` は、まとめて選べる項目が全部選ばれていること。送った項目は数えない。
+ */
+export function bulkSelectionOf(
+  draft: Draft,
+  localIds: ReadonlySet<string>,
+): "all" | "some" | "none" | null {
+  const scope = draft.items.filter((d) => localIds.has(d.item.localId));
+  const selectable = scope.filter(canSelectInBulk);
+  if (selectable.length === 0) return null;
+  if (selectable.every((d) => d.selected)) return "all";
+  return scope.some((d) => d.selected) ? "some" : "none";
+}
+
+/**
+ * まとめて選ぶ・外す（#614）。
+ *
+ * **選ぶときと外すときで、対象が違う。** 選ぶのは `canSelectInBulk` の項目だけ。外す
+ * のは範囲の全部で、選び直した送り済みの項目も外す。外して GitHub に起きることは無い。
+ */
+export function selectInBulk(
+  draft: Draft,
+  localIds: ReadonlySet<string>,
+  selected: boolean,
+): Draft {
+  return {
+    ...draft,
+    items: draft.items.map((d) =>
+      localIds.has(d.item.localId) && (!selected || canSelectInBulk(d))
+        ? { ...d, selected }
+        : d,
+    ),
+  };
+}
+
 /** 1 件だけを差し替える。 */
 function editItem(
   draft: Draft,
@@ -854,6 +904,14 @@ export type ItemView = {
   orphan: boolean;
   /** 取り除けるか（`canRemove`）。足した項目で、まだ送っていないものだけ。 */
   removable: boolean;
+  /**
+   * 畳んでも開いたままにするか（#614）。作成を止めている項目と、押す前に読ませる
+   * 文がある項目。畳むと「タイトルが空の項目があります」とだけ出て、どれのことかが
+   * 見えない。
+   *
+   * **書き換えと、送り終えたことは入れない。** 畳んでも残る行に印が出ている。
+   */
+  staysOpen: boolean;
 };
 
 /**
@@ -879,6 +937,14 @@ export function itemViews(draft: Draft): Map<string, ItemView> {
           besideConverted: d.selected && createsBesideConverted(d),
           orphan: orphans.has(d.item.localId),
           removable: canRemove(d),
+          staysOpen:
+            !canResend(d) ||
+            orphans.has(d.item.localId) ||
+            (d.selected &&
+              (d.item.title.trim() === "" ||
+                createsBesideConverted(d) ||
+                pendingGitHubEdit(d) !== undefined ||
+                pendingUnavailable(d) !== undefined)),
         },
       ];
     }),

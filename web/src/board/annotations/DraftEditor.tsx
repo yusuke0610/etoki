@@ -17,11 +17,13 @@ import { ItemLink } from "./panelParts";
 import {
   addItem,
   blockingReasons,
+  bulkSelectionOf,
   canCreateInstead,
   buildInterpretation,
   createDraft,
   createdParentOf,
   type Draft,
+  type DraftGroup,
   draftEdited,
   draftGroups,
   githubParentCandidates,
@@ -38,6 +40,7 @@ import {
   removeItem,
   renamedEpics,
   selectedActions,
+  selectInBulk,
   setBody,
   setKind,
   setOverwrite,
@@ -212,6 +215,39 @@ export function DraftEditor({
   // Validate が弾く）。選ばせる理由が無いので種別は変えさせない。
   const editableKind = granularity !== "issue";
 
+  // 畳んだ項目（#614）。**項目ごとに持つ。** まとまりで持つと、親を付け替えて移った
+  // 項目が、移った先に合わせて開いたり畳まれたりする。足した項目は入っていないので、
+  // 畳んだあとに足しても開いて出る。手直しではないので `draftEdited` には数えない。
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  // 中の欄（親・更新するか）を選び直した項目は、開いたままにする。畳まない理由
+  // （`staysOpen`）がその操作で消えると、触っている欄ごと消えて焦点が飛ぶ。
+  const unfold = (localId: string) =>
+    setFolded((prev) => new Set([...prev].filter((id) => id !== localId)));
+  const bulkTools = (items: InterpretedItem[], name: BulkName) => {
+    const ids = new Set(items.map((it) => it.localId));
+    const allFolded = items.every((it) => folded.has(it.localId));
+    return (
+      <DraftBulkTools
+        name={name}
+        selection={bulkSelectionOf(draft, ids)}
+        frozen={frozen}
+        frozenId={frozenReason !== null ? frozenId : undefined}
+        allFolded={allFolded}
+        onSelect={(selected) => setDraft((d) => selectInBulk(d, ids, selected))}
+        onFold={() =>
+          setFolded((prev) => {
+            const next = new Set(prev);
+            for (const id of ids) {
+              if (allFolded) next.delete(id);
+              else next.add(id);
+            }
+            return next;
+          })
+        }
+      />
+    );
+  };
+
   const draftOf = new Map(draft.items.map((d) => [d.item.localId, d]));
 
   // 書き換える項目の差分（ADR 0125）。作るだけの項目には比べる相手が無い。
@@ -277,6 +313,7 @@ export function DraftEditor({
       // draftGroups は下書きの項目そのものを並べ替えて返すので、引けない localId は
       // 無い。それでも既定を持つのは、無いものを「選ばれている」と倒さないため。
       view={views.get(item.localId) ?? NO_VIEW}
+      folded={folded.has(item.localId)}
       annotationId={annotationId}
       frozen={frozen}
       editableKind={editableKind}
@@ -288,6 +325,7 @@ export function DraftEditor({
       actions={{
         onParent: (value) => {
           setDraft((d) => setParent(d, item.localId, parseParentValue(value)));
+          unfold(item.localId);
           setFocusOn({ id: draftParentId(annotationId, item.localId) });
         },
         onRemove: () => {
@@ -302,8 +340,10 @@ export function DraftEditor({
         },
         onTitle: (title) => setDraft((d) => setTitle(d, item.localId, title)),
         onBody: (body) => setDraft((d) => setBody(d, item.localId, body)),
-        onUpdatesPrevious: (updates) =>
-          setDraft((d) => setUpdatesPrevious(d, item.localId, updates)),
+        onUpdatesPrevious: (updates) => {
+          setDraft((d) => setUpdatesPrevious(d, item.localId, updates));
+          unfold(item.localId);
+        },
       }}
     />
   );
@@ -323,23 +363,38 @@ export function DraftEditor({
       <div className="interpretation-result">
         <p className="summary">{draft.summary}</p>
 
-        <h3>作るもの（{selectedCount} 件を選択中）</h3>
+        <div className="draft-bulk-head">
+          <h3>作るもの（{selectedCount} 件を選択中）</h3>
+          {draft.items.length > 1 &&
+            bulkTools(
+              draft.items.map((d) => d.item),
+              ALL_ITEMS,
+            )}
+        </div>
         {groups.length === 0 ? (
           <p className="hint">作成される項目はありません。</p>
         ) : (
           <ul className="plain-list">
             {groups.map((g, i) => (
               <li key={g.epic?.localId ?? g.onGitHub?.itemId ?? `orphans-${i}`}>
-                {g.epic ? (
-                  fields(g.epic)
-                ) : g.onGitHub ? (
-                  // 書き換えないので、手直しの欄は出さない（ADR 0134）。
-                  <span className="hint">
-                    GitHub にある epic「{g.onGitHub.title}」（書き換えません）
-                  </span>
-                ) : (
-                  <span className="hint">epic に属さない issue</span>
-                )}
+                <div className="draft-bulk-head">
+                  {g.onGitHub ? (
+                    // 書き換えないので、手直しの欄は出さない（ADR 0134）。
+                    <span className="hint">
+                      GitHub にある epic「{g.onGitHub.title}」（書き換えません）
+                    </span>
+                  ) : (
+                    !g.epic && <span className="hint">epic に属さない issue</span>
+                  )}
+                  {/*
+                    まとまりが 1 つなら、上の「すべて」と同じことしかできない。
+                    1 件だけのまとまりも、その項目のチェックで足りる。
+                  */}
+                  {groups.length > 1 &&
+                    itemsOf(g).length > 1 &&
+                    bulkTools(itemsOf(g), groupName(g, views))}
+                </div>
+                {g.epic && fields(g.epic)}
 
                 {g.issues.length > 0 && (
                   <ul className="plain-list">
@@ -418,7 +473,96 @@ const NO_VIEW: ItemView = {
   besideConverted: false,
   orphan: false,
   removable: false,
+  staysOpen: false,
 };
+
+/** まとまりの項目。epic があれば先頭。 */
+function itemsOf(g: DraftGroup): InterpretedItem[] {
+  return g.epic ? [g.epic, ...g.issues] : g.issues;
+}
+
+/** まとめて扱う口の、見える文と読み上げの名前。 */
+type BulkName = {
+  /** 見える文の頭（「すべて」「まとまりを」）。 */
+  text: string;
+  /** 読み上げの名前の頭。どのまとまりのことかを足す。 */
+  spoken: string;
+};
+
+const ALL_ITEMS: BulkName = { text: "すべて", spoken: "すべて" };
+
+/**
+ * まとまりの読み上げの名前。**epic の番号で呼ぶ。** タイトルで呼ぶと、手直しの途中で
+ * 名前が変わる（ADR 0024）。
+ */
+function groupName(g: DraftGroup, views: Map<string, ItemView>): BulkName {
+  const which = g.epic
+    ? `${views.get(g.epic.localId)?.ordinal ?? 0} 件目の epic の`
+    : g.onGitHub
+      ? `GitHub にある epic「${g.onGitHub.title}」の`
+      : "epic に属さない issue の";
+  return { text: "まとまりを", spoken: `${which}まとまりを` };
+}
+
+/**
+ * まとめて選ぶ・外す・畳む・開く（#614）。下書き全体と、epic のまとまりごとに出す。
+ *
+ * **選ぶと外すは 1 つのチェックボックスにする。** ボタンを 2 つ並べると、全部選んで
+ * いるときの「選ぶ」と、1 件も選んでいないときの「外す」が押せないボタンになり、理由を
+ * 出すことになる（ADR 0039）。一部だけ選んでいれば中間の印にし、押すと全部選ぶ。
+ *
+ * **畳むのは止めない。** 見え方が変わるだけなので、作成中も保存中も押せる。
+ */
+function DraftBulkTools({
+  name,
+  selection,
+  frozen,
+  frozenId,
+  allFolded,
+  onSelect,
+  onFold,
+}: {
+  name: BulkName;
+  /** まとめて選べる項目が無ければ null（`bulkSelectionOf`）。チェックを出さない。 */
+  selection: "all" | "some" | "none" | null;
+  frozen: boolean;
+  frozenId: string | undefined;
+  allFolded: boolean;
+  onSelect: (selected: boolean) => void;
+  onFold: () => void;
+}) {
+  const fold = allFolded ? "開く" : "畳む";
+  return (
+    <div className="draft-bulk">
+      {selection !== null && (
+        <label>
+          <input
+            type="checkbox"
+            checked={selection === "all"}
+            // 中間の印は属性に無く、要素に直に書くしかない。
+            ref={(el) => {
+              if (el) el.indeterminate = selection === "some";
+            }}
+            disabled={frozen}
+            onChange={() => onSelect(selection !== "all")}
+            aria-label={`${name.spoken}選ぶ`}
+            aria-describedby={frozenId}
+          />
+          {name.text}選ぶ
+        </label>
+      )}
+      <button
+        type="button"
+        className="quiet"
+        onClick={onFold}
+        aria-label={`${name.spoken}${fold}`}
+      >
+        {name.text}
+        {fold}
+      </button>
+    </div>
+  );
+}
 
 /** 項目 1 件への操作。どれも下書きのその項目だけを書き換える。 */
 type ItemActions = {
@@ -441,6 +585,7 @@ type ItemActions = {
 function DraftItemFields({
   item,
   view,
+  folded,
   annotationId,
   frozen,
   editableKind,
@@ -454,6 +599,11 @@ function DraftItemFields({
   item: InterpretedItem;
   /** 項目の見え方（`itemViews`、#565）。どの印を出すかはここから決める。 */
   view: ItemView;
+  /**
+   * 畳むか（#614）。畳むと、選ぶ・種別・タイトル・印の 1 行だけにする。
+   * `view.staysOpen` の項目は畳まない。
+   */
+  folded: boolean;
   /**
    * 説明文の id を注釈ごとに分けるために持つ。
    *
@@ -493,13 +643,17 @@ function DraftItemFields({
     besideConverted,
     orphan,
     removable,
+    staysOpen,
   } = view;
   const { onToggle, onKind, onTitle, onBody, onUpdatesPrevious, onParent, onRemove } =
     actions;
   const unconfirmedId = `draft-unconfirmed-${annotationId}-${item.localId}`;
+  const showsHeadOnly = folded && !staysOpen;
 
   return (
-    <div className={`draft-item${selected ? "" : " unselected"}`}>
+    <div
+      className={`draft-item${selected ? "" : " unselected"}${showsHeadOnly ? " folded" : ""}`}
+    >
       <div className="draft-head">
         <input
           type="checkbox"
@@ -568,28 +722,30 @@ function DraftItemFields({
         )}
       </div>
 
-      {/*
+      {!showsHeadOnly && (
+        <>
+          {/*
         分からないことを分からないと出す（中核思想 3）。**「失敗しました」とは
         書かない。** GitHub が受理したあとで応答だけを失った場合も、受理せずに
         返した場合も、etoki からは区別できない。
       */}
-      {unconfirmed && (
-        <p className="hint" id={unconfirmedId}>
-          {locked
-            ? "GitHub に届いたか確認できていません。作られているかもしれないので、この下書きからは送り直せません。GitHub を見て確かめてください。"
-            : "GitHub に届いたか確認できていません。選び直すと、同じ draft issue に書き直します。"}
-        </p>
-      )}
+          {unconfirmed && (
+            <p className="hint" id={unconfirmedId}>
+              {locked
+                ? "GitHub に届いたか確認できていません。作られているかもしれないので、この下書きからは送り直せません。GitHub を見て確かめてください。"
+                : "GitHub に届いたか確認できていません。選び直すと、同じ draft issue に書き直します。"}
+            </p>
+          )}
 
-      {/*
+          {/*
         作った項目は、選び直すと書き換えになることを先に言う。チェックだけ
         外れていると、作り損ねたのか作ったのかが読めない。
       */}
-      {createdItem && !unconfirmed && (
-        <p className="hint">{sentItemHint(rewritten, selected)}</p>
-      )}
+          {createdItem && !unconfirmed && (
+            <p className="hint">{sentItemHint(rewritten, selected)}</p>
+          )}
 
-      {/*
+          {/*
         **切り替えは見出しの行に置かない。** パネルは狭く、種別とタイトルが
         すでに並んでいる。同じ行に足すとタイトルが読めなくなり、押す前に中身が
         見えているという前提（ADR 0024）が崩れる。
@@ -598,7 +754,7 @@ function DraftItemFields({
         ここでは言わない。取り残しは作成ボタンの手前にまとめて出しており
         （ADR 0026）、同じことを 2 箇所で数えることになる。
       */}
-      {/*
+          {/*
         作った項目には出さない。作った ID の書き換えにしか送れないので
         （`markCreated`）、選ばせるものが無い。
 
@@ -606,31 +762,31 @@ function DraftItemFields({
         いるので、切り替えても送るものが変わらない。効かない選択肢を並べるのは
         状態を見せることにならない（中核思想 3）。
       */}
-      {item.previousItemId && !createdItem && !locked && (
-        <div className="draft-previous">
-          <select
-            value={updatesPrevious ? "update" : "create"}
-            disabled={frozen}
-            onChange={(e) => onUpdatesPrevious(e.target.value === "update")}
-            aria-label={`${ordinal} 件目を更新するか新しく作るか`}
-          >
-            <option value="update">更新する</option>
-            <option value="create">新しく作る</option>
-          </select>
-          {!updatesPrevious && (
-            <span className="hint">
-              絵解きの結果では、既存の draft issue の更新でした。
-            </span>
+          {item.previousItemId && !createdItem && !locked && (
+            <div className="draft-previous">
+              <select
+                value={updatesPrevious ? "update" : "create"}
+                disabled={frozen}
+                onChange={(e) => onUpdatesPrevious(e.target.value === "update")}
+                aria-label={`${ordinal} 件目を更新するか新しく作るか`}
+              >
+                <option value="update">更新する</option>
+                <option value="create">新しく作る</option>
+              </select>
+              {!updatesPrevious && (
+                <span className="hint">
+                  絵解きの結果では、既存の draft issue の更新でした。
+                </span>
+              )}
+            </div>
           )}
-        </div>
-      )}
-      {besideConverted && (
-        <p className="hint">
-          変換された issue とは別に、draft issue をもう 1 つ作ります。
-        </p>
-      )}
+          {besideConverted && (
+            <p className="hint">
+              変換された issue とは別に、draft issue をもう 1 つ作ります。
+            </p>
+          )}
 
-      {/*
+          {/*
         親の epic を選び直す（#436）。LLM がつなぎ違えた親子を、絵解き直さずに
         直す。**見出しの行に置かない**（「更新する / 新しく作る」と同じ理由）。
 
@@ -638,65 +794,72 @@ function DraftItemFields({
         epic を勝手に選び直しはしない（ADR 0052）。そのあいだは下の文が、親なしで
         作られることを言う。候補が無い（粒度が issue の注釈など）なら欄ごと出さない。
       */}
-      {item.kind === "issue" && parentCandidates.length > 0 && (
-        <div className="draft-parent">
-          <span aria-hidden="true">親の epic</span>
-          <select
-            id={draftParentId(annotationId, item.localId)}
-            value={parent}
-            disabled={frozen}
-            onChange={(e) => onParent(e.target.value)}
-            aria-label={`${ordinal} 件目の親の epic`}
-            aria-describedby={frozenId}
-          >
-            <option value="">なし</option>
-            {parentCandidates.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
+          {item.kind === "issue" && parentCandidates.length > 0 && (
+            <div className="draft-parent">
+              <span aria-hidden="true">親の epic</span>
+              <select
+                id={draftParentId(annotationId, item.localId)}
+                value={parent}
+                disabled={frozen}
+                onChange={(e) => onParent(e.target.value)}
+                aria-label={`${ordinal} 件目の親の epic`}
+                aria-describedby={frozenId}
+              >
+                <option value="">なし</option>
+                {parentCandidates.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-      {/*
+          {/*
         親が消えたことを黙って起こさない（ADR 0024）。作られるものが変わって
         いるので、押す前に見えている必要がある。
       */}
-      {orphan && <p className="hint">epic に属さない issue として作られます。</p>}
-      {/*
+          {orphan && <p className="hint">epic に属さない issue として作られます。</p>}
+          {/*
         作った epic の選択を外したまま送る子（ADR 0134）。epic を選び直さなくても
         つながることと、epic には触らないことを押す前に言う。
       */}
-      {createdParent !== undefined && (
-        <p className="hint">
-          {createdParent.title === undefined
-            ? "作成済みの epic の子として作られます。epic は書き換えません。"
-            : `作成済みの epic「${createdParent.title}」の子として作られます。epic は書き換えません。`}
-        </p>
-      )}
+          {createdParent !== undefined && (
+            <p className="hint">
+              {createdParent.title === undefined
+                ? "作成済みの epic の子として作られます。epic は書き換えません。"
+                : `作成済みの epic「${createdParent.title}」の子として作られます。epic は書き換えません。`}
+            </p>
+          )}
 
-      {updateDiff}
+          {updateDiff}
 
-      <DraftItemBody ordinal={ordinal} body={item.body} frozen={frozen} onBody={onBody} />
+          <DraftItemBody
+            ordinal={ordinal}
+            body={item.body}
+            frozen={frozen}
+            onBody={onBody}
+          />
 
-      {/*
+          {/*
         **取り除けるのは足した項目だけ**（#436）。絵解いた答えの項目は選択を
         外して薄く残す。何を外したかが見えなくなる（ADR 0024）。
       */}
-      {removable && (
-        <div className="draft-remove">
-          <button
-            type="button"
-            className="quiet"
-            disabled={frozen}
-            onClick={onRemove}
-            aria-label={`${ordinal} 件目を取り除く`}
-            aria-describedby={frozenId}
-          >
-            取り除く
-          </button>
-        </div>
+          {removable && (
+            <div className="draft-remove">
+              <button
+                type="button"
+                className="quiet"
+                disabled={frozen}
+                onClick={onRemove}
+                aria-label={`${ordinal} 件目を取り除く`}
+                aria-describedby={frozenId}
+              >
+                取り除く
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
