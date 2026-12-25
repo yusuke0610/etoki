@@ -244,6 +244,17 @@ export const SAVE_MESSAGES: MessageOverrides = {
 const NETWORK_FAILURE = "etoki に接続できませんでした。起動しているか確かめてください。";
 
 /**
+ * 開き直して待っていた解釈が終わったが、いまの絵には使えないときの文言（ADR 0148）。
+ *
+ * 契約の `code` は無い。ジョブは成功していて、使えないと言うのはジョブの `outdated`。
+ */
+export const INTERPRETATION_OUTDATED: Failure = {
+  message:
+    "絵解きは終わりましたが、そのあいだに絵が変わったか、GitHub への作成が記録されたので、結果は使えません。必要なら絵解き直してください。",
+  detail: "",
+};
+
+/**
  * 保存の応答を失ったときの文言（ADR 0146）。
  *
  * **「保存できませんでした」とも「保存しました」とも言わない。** 応答が届かなかった
@@ -423,6 +434,20 @@ export function canvasMermaidPasteFailure(): Failure {
   return {
     message:
       "mermaid の図はキャンバスに直接貼れません。キャンバスはそのままです。文字のまま置くなら、テキストを入力している最中に貼り付けてください。",
+    detail: "",
+  };
+}
+
+/**
+ * キャンバスに落とした Excalidraw のライブラリのファイルを止めた（ADR 0149）。
+ *
+ * `ErrorCode` を持たない。サーバーには何も送っていない。打ち手まで言う。図形だけを
+ * 使いたいなら、描いたところから写せばよい。
+ */
+export function libraryFileDropFailure(): Failure {
+  return {
+    message:
+      "ライブラリのファイル（.excalidrawlib）は取り込めません。キャンバスはそのままです。図形を使うなら、excalidraw.com などで開いて、図形をコピーして貼り付けてください。",
     detail: "",
   };
 }

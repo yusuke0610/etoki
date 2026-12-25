@@ -108,6 +108,9 @@ export async function exportAnnotationImage(
  * （ADR 0123）。**画像そのものを持ち回らない。** 解釈ごとに数 MB を抱えることに
  * なる。**要素を比べない。** 範囲に写る要素を etoki が選ぶと、境界にまたがる
  * 要素の帰属を自分で持つことになる（ADR 0018 と同じ理由で、写ったものを比べる）。
+ *
+ * **送った側の要約は Go が計算する**（`usecase.imageDigest`、ADR 0148）。計算を変える
+ * なら両方を直す。`testdata/image-digest.json` を両方のテストが読む。
  */
 export async function imageDigest(
   image: AnnotationImage | undefined,
