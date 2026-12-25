@@ -62,7 +62,8 @@ git switch -c <prefix>/<短い説明>
 `make lint` と `make test`。UI かハンドラを触ったなら `make test-e2e` も通す
 （`make test` には含まれない）。保存・作成のように画面とサーバーをまたぐ流れか、
 ビルドと配り方を触ったなら `make test-e2e-stack` も通す（CI でも回る、
-[ADR 0097](docs/adr/0097-stack-e2e-in-ci.md)）。**各ターゲットが何をするかは `make help`。**
+[ADR 0097](docs/adr/0097-stack-e2e-in-ci.md)）。goroutine か、プロセスの中の共有の状態を
+触ったなら `make test-race` も通す（CI でも回る）。**各ターゲットが何をするかは `make help`。**
 一覧を書き写した場所を作ると、Makefile に足したものが漏れたまま残る。
 
 **`api/openapi.yaml` を変えたら `make codegen` の生成物を同じコミットに含める**
@@ -250,8 +251,8 @@ linux/amd64 のイメージを作り、`make image-check` で確かめてから
 ## CI
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) が PR ごとに走る。job は
-`check` と `e2e` と `e2e-stack` の 3 つで、並べて走る。E2E は lint / test の結果を
-使わないので、後ろで待たせない（#269）。
+`check` と `race` と `e2e` と `e2e-stack` の 4 つで、並べて走る。E2E は lint / test の
+結果を使わないので、後ろで待たせない（#269）。
 
 | job         | ステップ                                          | 中身                                                                                                                                  |
 | ----------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -259,24 +260,35 @@ linux/amd64 のイメージを作り、`make image-check` で確かめてから
 | `check`     | `setup` / `lint` / `test` / `build` / `vulncheck` | 手元と同じ `make` ターゲット                                                                                                          |
 | `check`     | `codegen drift`                                   | 生成物が `api/openapi.yaml` と一致し、コミットされていること                                                                          |
 | `check`     | `web audit`（定期実行のときだけ）                 | `make audit-web`。受け入れていない web の依存の advisory で落とす（[ADR 0142](docs/adr/0142-weekly-web-audit-with-accepted-list.md)） |
+| `race`      | `setup` / `race`                                  | 手元と同じ `make` ターゲット。Go のテストを競合の検出つきで回す（#619）                                                               |
 | `e2e`       | `setup` / `e2e`                                   | 手元と同じ `make` ターゲット                                                                                                          |
 | `e2e-stack` | `setup` / `e2e-stack`                             | 手元と同じ `make` ターゲット。実物の etoki と偽の上流に繋ぐ（[ADR 0097](docs/adr/0097-stack-e2e-in-ci.md)）                           |
 
 **CI は手元と同じ入口（`nix develop --command make …`）を通る。** CI 専用の
 セットアップ手順を持たないことで、「手元では通るが CI で落ちる」の原因を devShell の
-外に閉じ込めている。落ちたら手元で同じ `make` を叩けば再現する。
+外に閉じ込めている。落ちたら、まず手元で同じ `make` を叩いて確かめる（flaky な
+E2E は 1 回では再現しないことがある。下の「E2E は…」）。
 
 e2e が落ちたときは Playwright のレポートが artifact（`playwright-report`）に、
 e2e-stack が落ちたときは `playwright-stack-report` に上がる。
 
+**E2E は、再試行で通ったテスト（flaky）があっても落ちる**
+（[ADR 0147](docs/adr/0147-fail-ci-on-flaky-e2e.md)）。手元の `make` は再試行しない
+ので、1 回では再現しないことがある。artifact の trace と、Playwright の
+`--repeat-each` で原因を探す。差分と関係の無い flaky で止まった PR は、落ちた job を
+回し直して進めてよいが、**原因は issue に残す。** 残さないと、緑に隠れていたころと
+同じになる。
+
 ### 必須の check
 
-**main のルールセット「Require CI」が、3 つの job を必須の status check にしている**
-（[ADR 0133](docs/adr/0133-require-ci-checks-in-a-separate-ruleset.md)）。どれかが
+**main のルールセット「Require CI」が、`check`・`e2e`・`e2e-stack` を必須の
+status check にしている**（[ADR 0133](docs/adr/0133-require-ci-checks-in-a-separate-ruleset.md)）。どれかが
 緑でないとマージできない。bypass を持たないので、管理者も通れない（外すには
 ルールセットを無効にする）。発行元は GitHub Actions に限り、「最新の main に追従
 していること」は課さない。`image.yml` は `paths` で走らない PR があるので入れて
-いない。ルールセットはリポジトリの設定で、ファイルには残らない。
+いない。`race` も入れていない（ADR 0133 の追記）。落ちていてもマージはできるので、
+`/land` の「CI が緑」で止める。ルールセットはリポジトリの設定で、ファイルには
+残らない。
 
 **job 名を変える PR は、マージの直前にルールセットの check 名も直す。** 必須の
 check は名前で照らすので、直さないと古い名前の check がいつまでも付かず、その PR

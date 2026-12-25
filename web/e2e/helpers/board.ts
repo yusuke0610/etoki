@@ -320,6 +320,59 @@ export async function drawRectangle(page: Page): Promise<void> {
 }
 
 /**
+ * 詳細の「キャンバスで見る」で寄せた frame の中に、矩形を 1 つ描く。
+ *
+ * 寄せるとその frame がキャンバスの真ん中に来る。印（`.annotation-overlay-frame`）
+ * は frame の上に重ねて描いてあるので、寄せ終わって動かなくなった、真ん中を含む
+ * 印の中に描けば frame の中に入る。入ったかは保存したシーンで確かめる。
+ */
+export async function drawInsideShownFrame(page: Page): Promise<void> {
+  const canvasBox = await page.locator(".excalidraw canvas").first().boundingBox();
+  if (!canvasBox) throw new Error("キャンバスが表示されていない");
+
+  // 寄せるのは動きを付けてあるので、印が止まるまで待つ。
+  let last: string | null = null;
+  await expect
+    .poll(async () => {
+      const boxes = await page.locator(".annotation-overlay-frame").evaluateAll((els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        }),
+      );
+      const cx = canvasBox.x + canvasBox.width / 2;
+      const cy = canvasBox.y + canvasBox.height / 2;
+      const shown = boxes.find(
+        (b) => b.x < cx && cx < b.x + b.width && b.y < cy && cy < b.y + b.height,
+      );
+      const key = shown ? JSON.stringify(shown) : null;
+      const settled = key !== null && key === last;
+      last = key;
+      return settled;
+    })
+    .toBe(true);
+  const frame = JSON.parse(last ?? "null") as {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+
+  // 図形ツールはショートカットで選ぶ（`drawRectangle` と同じ）。キャンバスに焦点を
+  // 移すために frame の中の何も無いところを押してから選ぶ。
+  await page.mouse.click(frame.x + frame.width * 0.2, frame.y + frame.height * 0.8);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("r");
+  await page.mouse.move(frame.x + frame.width * 0.4, frame.y + frame.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(frame.x + frame.width * 0.6, frame.y + frame.height * 0.6, {
+    steps: 10,
+  });
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: "元に戻す" })).toBeEnabled();
+}
+
+/**
  * `.excalidraw` ファイルを取り込む（ADR 0045）。入力は隠してあるので、メニューの
  * ボタンではなく入力に直接渡す。未保存なら確認が出るので、それを見る spec は
  * 先に `dialog` を拾っておく。

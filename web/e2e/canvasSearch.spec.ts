@@ -35,18 +35,14 @@ test.describe("キャンバス内を検索", () => {
 
   // 切れると: 面を開いたままキャンバスを触ってから押すと、焦点がキャンバスに残り、
   // もう一度入力欄を押すことになる。ライブラリは同じ面を開き直しても焦点を入れない。
-  // **面は固定して開いておく。** 固定しないと、メニューを開いた時点で面が閉じ、
-  // 押すと開き直したライブラリが焦点を入れるので、直さなくても通る。固定できるのは
-  // キャンバスが広いときだけなので、画面を広げる。
+  // **画面を広げる。** 検索の面が固定されたまま残るのは、キャンバスが広いときだけ。
+  // 狭いと、メニューを開いた時点で面が閉じ、押すと開き直したライブラリが焦点を
+  // 入れるので、直さなくても通る。
   test("開いたままもう一度押すと、入力欄に焦点が戻り、打った語が選ばれる", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 2400, height: 900 });
     await openBoardWithMock(page, baseMock());
-    // 固定のボタンはライブラリのタブの見出しにしか無い。固定はサイドバーごとに
-    // 効くので、ライブラリで固定してから検索のタブへ移る。
-    await page.locator(".excalidraw .sidebar-trigger").click();
-    await page.locator(".excalidraw .sidebar__dock").click();
     await chooseFromMenu(page, "キャンバス内を検索");
     const input = page.locator(".excalidraw .layer-ui__search input");
     await input.fill("ログイン");

@@ -587,6 +587,34 @@ export function changeInterpretationInput(mock: ApiMock, annotationId: string): 
   );
 }
 
+/**
+ * 別のタブで、絵の中に図形を 1 つ描き足して保存した、に当たる書き換え。文字は
+ * 変わらないので `interpretationInput` はそのまま。次に開いたときに効く。
+ */
+export function drawElsewhere(mock: ApiMock, frameId: string): void {
+  const detail = mock.details[BOARD_ID];
+  if (!detail) throw new Error("ボードがモックに無い");
+  const scene = JSON.parse(detail.scene) as {
+    elements: { id: string; x: number; y: number }[];
+  };
+  const frame = scene.elements.find((el) => el.id === frameId);
+  if (!frame) throw new Error(`frame ${frameId} がシーンに無い`);
+  const drawn = {
+    ...ELEMENT_BASE,
+    id: "drawn-elsewhere",
+    type: "rectangle",
+    x: frame.x + 40,
+    y: frame.y + 100,
+    width: 120,
+    height: 60,
+    frameId,
+  };
+  mock.details[BOARD_ID] = {
+    ...detail,
+    scene: JSON.stringify({ ...scene, elements: [...scene.elements, drawn] }),
+  };
+}
+
 export function authRequiredMock(): ApiMock {
   const mock = baseMock();
   mock.session = { status: 200, body: signedOut() };
