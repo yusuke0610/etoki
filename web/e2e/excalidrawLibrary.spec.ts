@@ -136,6 +136,12 @@ test.describe("Excalidraw のライブラリの入口", () => {
     await expect(
       page.getByText("ライブラリのファイル（.excalidrawlib）は取り込めません"),
     ).toBeVisible();
+    // 打ち手の句。無くても上の検査は通るので、別に見る。
+    await expect(
+      page.getByText(
+        "図形を使うなら、excalidraw.com などで開いて、図形をコピーして貼り付けてください。",
+      ),
+    ).toBeVisible();
     await expect(page.locator(".excalidraw .library-menu")).toHaveCount(0);
   });
 
