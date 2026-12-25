@@ -7,7 +7,7 @@ import {
   interpret,
   openBoardWithMock,
 } from "./helpers/board";
-import { baseMock, interpretation } from "./helpers/fixtures";
+import { baseMock, createdRun, interpretation } from "./helpers/fixtures";
 
 /**
  * 件数の多い下書きを、畳んで見渡し、まとめて選ぶ・外す（#614、ADR 0024 の追記）。
@@ -97,14 +97,75 @@ test.describe("件数の多い下書き", () => {
   // 焦点ごと消える。
   test("畳まずに残した項目の親を選び直しても、その欄に焦点が残る", async ({ page }) => {
     const { detail } = await openManyItems(page);
+    await detail.getByRole("button", { name: "すべて畳む" }).click();
     await detail.getByLabel("1 件目を作成する", { exact: true }).click();
     await detail.getByLabel("2 件目を作成する", { exact: true }).click();
-    await detail.getByRole("button", { name: "すべて畳む" }).click();
 
     const parent = detail.getByLabel("2 件目の親の epic", { exact: true });
     await parent.selectOption({ label: "通知（7 件目）" });
     await expect(parent).toBeFocused();
     await expect(detail.locator(".draft-body")).toHaveCount(1);
+  });
+
+  test("畳める項目が無ければ、畳むボタンを出さない", async ({ page }) => {
+    const { detail } = await openManyItems(page);
+    await expect(detail.getByRole("button", { name: "すべて畳む" })).toBeVisible();
+    for (let n = 1; n <= 6; n++) {
+      await detail.getByLabel(`${n} 件目のタイトル`, { exact: true }).fill("");
+    }
+    await expect(
+      detail.getByRole("button", { name: "1 件目の epic のまとまりを畳む", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      detail.getByRole("button", { name: "7 件目の epic のまとまりを畳む" }),
+    ).toBeVisible();
+  });
+
+  // epic だけ作れて止まった下書き。残りの子が誰の下に作られるかは、押す前に要る。
+  test("作成済みの epic の子として作ることは、畳んでも読める", async ({ page }) => {
+    const mock = baseMock();
+    mock.createItems = {
+      status: 201,
+      body: {
+        ...createdRun(),
+        items: createdRun().items.slice(0, 1),
+        incomplete: true,
+        error: "github: rate limited",
+      },
+    };
+    await openBoardWithMock(page, mock);
+    await interpret(annotationCard(page, "ログイン"));
+    const detail = annotationDetail(page, "ログイン");
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    const note = detail.getByText(
+      "作成済みの epic「ログイン基盤」の子として作られます。epic は書き換えません。",
+    );
+    await expect(note).toHaveCount(2);
+
+    await detail.getByRole("button", { name: "すべて畳む" }).click();
+    await expect(detail.locator(".draft-body")).toHaveCount(0);
+    await expect(note).toHaveCount(2);
+  });
+
+  // 送った項目だけが残ると、まとめて選べるものは無い。外し終えると欄ごと消えるので、
+  // 焦点を置き直さないと Escape も届かない。
+  test("選び直した送り済みの項目をまとめて外すと、焦点は項目に移る", async ({ page }) => {
+    await openBoardWithMock(page, baseMock());
+    await interpret(annotationCard(page, "ログイン"));
+    const detail = annotationDetail(page, "ログイン");
+    await detail.getByRole("button", { name: "GitHub に作成する" }).click();
+    await expect(detail.getByText("3 件を作成しました。")).toBeVisible();
+    const all = detail.getByRole("checkbox", { name: "すべて選ぶ" });
+    await expect(all).toHaveCount(0);
+
+    await detail.getByLabel("2 件目を作成する", { exact: true }).click();
+    await expect(all).toBeChecked();
+    await all.focus();
+    await page.keyboard.press("Space");
+
+    await expect(detail.getByText("作るもの（0 件を選択中）")).toBeVisible();
+    await expect(all).toHaveCount(0);
+    await expect(detail.getByLabel("1 件目を作成する", { exact: true })).toBeFocused();
   });
 
   test("全部外してから 1 つのまとまりを選ぶと、それだけを送る", async ({ page }) => {
@@ -118,6 +179,8 @@ test.describe("件数の多い下書き", () => {
     await all.click();
     await expect(detail.getByText("作るもの（0 件を選択中）")).toBeVisible();
     await expect(all).not.toBeChecked();
+    // 欄が残っているなら、焦点は動かさない。
+    await expect(all).toBeFocused();
 
     await billing.click();
     await expect(billing).toBeChecked();
@@ -125,7 +188,8 @@ test.describe("件数の多い下書き", () => {
     await expect(all).toBeChecked({ indeterminate: true });
 
     await detail.getByRole("button", { name: "GitHub に作成する" }).click();
-    await expect.poll(() => mock.createRequests.length).toBe(1);
+    await expect(detail.getByText("3 件を作成しました。")).toBeVisible();
+    expect(mock.createRequests).toHaveLength(1);
     expect(mock.createRequests[0]?.items.map((it) => it.localId)).toEqual([
       "e2",
       "i2-0",

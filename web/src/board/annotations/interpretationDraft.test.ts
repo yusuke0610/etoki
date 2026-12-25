@@ -217,8 +217,14 @@ describe("まとめて選ぶ・外す（#614）", () => {
     // 送った項目の選択は外れるが、残りが全部選ばれていれば「全部」。
     const partly = markCreated(d, createdRun([sent("i1", "PVTI_1")]));
     expect(bulkSelectionOf(partly, ALL)).toBe("all");
-    // まとめて選べる項目が残っていなければ、欄を出さない。
+    // まとめて選べる項目も、選ばれている項目も無ければ、欄を出さない。
     expect(bulkSelectionOf(partly, new Set(["i1"]))).toBeNull();
+    // 送った項目を選び直していれば、まとめて外せる。
+    const again = toggleItem(partly, "i1");
+    expect(bulkSelectionOf(again, new Set(["i1"]))).toBe("all");
+    expect(
+      bulkSelectionOf(selectInBulk(again, new Set(["i1"]), false), new Set(["i1"])),
+    ).toBeNull();
   });
 });
 

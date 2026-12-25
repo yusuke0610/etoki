@@ -192,11 +192,15 @@ export function DraftEditor({
   //   中から探させない。
   // - 親か種別を選び直したら、同じ項目のその欄。項目は別の epic の下へ移って
   //   描き直されるので、置かないと焦点が文書の先頭へ飛ぶ。
+  // - まとめて外したら、押した欄が消えたときだけ（`ifLost`）、その範囲の項目の
+  //   チェック（#614）。
   //
   // **毎回新しいオブジェクトで頼む。** 同じ欄をもう一度選び直したときも効かせる。
-  const [focusOn, setFocusOn] = useState<{ id: string } | null>(null);
+  const [focusOn, setFocusOn] = useState<{ id: string; ifLost?: boolean } | null>(null);
   useEffect(() => {
     if (focusOn === null) return;
+    const active = document.activeElement;
+    if (focusOn.ifLost && active !== null && active !== document.body) return;
     document.getElementById(focusOn.id)?.focus();
   }, [focusOn]);
   // 取り除いたら「項目を足す」へ戻す。押したボタンが消えると、焦点が文書の先頭へ
@@ -230,19 +234,33 @@ export function DraftEditor({
     setFolded((prev) => new Set([...prev].filter((id) => id !== localId)));
   const bulkTools = (items: InterpretedItem[], name: BulkName) => {
     const ids = new Set(items.map((it) => it.localId));
-    const allFolded = items.every((it) => folded.has(it.localId));
+    // 畳まない項目は数えない。数えると、何も畳まれないのにボタンの名前だけが変わる。
+    const foldable = items
+      .map((it) => it.localId)
+      .filter((id) => !views.get(id)?.staysOpen);
+    const allFolded = foldable.every((id) => folded.has(id));
+    // 押した欄が消えたときに焦点を置く先。選べない項目のチェックは焦点を受け取らない。
+    const landing = items.find((it) => !views.get(it.localId)?.locked);
     return (
       <DraftBulkTools
         name={name}
         selection={bulkSelectionOf(draft, ids)}
         frozen={frozen}
         frozenId={frozenReason !== null ? frozenId : undefined}
-        allFolded={allFolded}
-        onSelect={(selected) => setDraft((d) => selectInBulk(d, ids, selected))}
+        fold={foldable.length === 0 ? null : allFolded ? "開く" : "畳む"}
+        onSelect={(selected) => {
+          setDraft((d) => selectInBulk(d, ids, selected));
+          if (landing) {
+            setFocusOn({
+              id: draftSelectId(annotationId, landing.localId),
+              ifLost: true,
+            });
+          }
+        }}
         onFold={() =>
           setFolded((prev) => {
             const next = new Set(prev);
-            for (const id of ids) {
+            for (const id of foldable) {
               if (allFolded) next.delete(id);
               else next.add(id);
             }
@@ -527,20 +545,20 @@ function DraftBulkTools({
   selection,
   frozen,
   frozenId,
-  allFolded,
+  fold,
   onSelect,
   onFold,
 }: {
   name: BulkName;
-  /** まとめて選べる項目が無ければ null（`bulkSelectionOf`）。チェックを出さない。 */
+  /** 押しても何も変わらないなら null（`bulkSelectionOf`）。チェックを出さない。 */
   selection: "all" | "some" | "none" | null;
   frozen: boolean;
   frozenId: string | undefined;
-  allFolded: boolean;
+  /** 押すと起きること。畳める項目が無ければ null で、ボタンを出さない。 */
+  fold: "開く" | "畳む" | null;
   onSelect: (selected: boolean) => void;
   onFold: () => void;
 }) {
-  const fold = allFolded ? "開く" : "畳む";
   return (
     <div className="draft-bulk">
       {selection !== null && (
@@ -560,15 +578,17 @@ function DraftBulkTools({
           {name.text}選ぶ
         </label>
       )}
-      <button
-        type="button"
-        className="quiet"
-        onClick={onFold}
-        aria-label={`${name.spoken}${fold}`}
-      >
-        {name.text}
-        {fold}
-      </button>
+      {fold !== null && (
+        <button
+          type="button"
+          className="quiet"
+          onClick={onFold}
+          aria-label={`${name.spoken}${fold}`}
+        >
+          {name.text}
+          {fold}
+        </button>
+      )}
     </div>
   );
 }
@@ -665,6 +685,7 @@ function DraftItemFields({
     >
       <div className="draft-head">
         <input
+          id={draftSelectId(annotationId, item.localId)}
           type="checkbox"
           checked={selected}
           // **押し直せない項目は選ばせない**（ADR 0056）。押せない理由は
@@ -829,18 +850,26 @@ function DraftItemFields({
         いるので、押す前に見えている必要がある。
       */}
           {orphan && <p className="hint">epic に属さない issue として作られます。</p>}
-          {/*
+        </>
+      )}
+
+      {/*
         作った epic の選択を外したまま送る子（ADR 0134）。epic を選び直さなくても
         つながることと、epic には触らないことを押す前に言う。
-      */}
-          {createdParent !== undefined && (
-            <p className="hint">
-              {createdParent.title === undefined
-                ? "作成済みの epic の子として作られます。epic は書き換えません。"
-                : `作成済みの epic「${createdParent.title}」の子として作られます。epic は書き換えません。`}
-            </p>
-          )}
 
+        **畳んでも残す**（#614）。`staysOpen` には入れない。epic だけ作れて止まると残りの
+        子が全部これになり、直すものが無いのに 1 件も畳めなくなる。
+      */}
+      {createdParent !== undefined && (
+        <p className="hint">
+          {createdParent.title === undefined
+            ? "作成済みの epic の子として作られます。epic は書き換えません。"
+            : `作成済みの epic「${createdParent.title}」の子として作られます。epic は書き換えません。`}
+        </p>
+      )}
+
+      {!showsHeadOnly && (
+        <>
           {updateDiff}
 
           <DraftItemBody
@@ -881,6 +910,11 @@ function DraftItemFields({
  */
 function draftTitleId(annotationId: string, localId: string): string {
   return `draft-title-${annotationId}-${localId}`;
+}
+
+/** 選ぶ欄の id。まとめて外す欄が消えたあとに焦点を移すのに使う（#614）。 */
+function draftSelectId(annotationId: string, localId: string): string {
+  return `draft-select-${annotationId}-${localId}`;
 }
 
 /** 種別の欄の id。選び直したあとに焦点を戻すのに使う（#436）。 */

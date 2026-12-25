@@ -476,10 +476,11 @@ function canSelectInBulk(d: DraftItem): boolean {
 }
 
 /**
- * まとめて選ぶ欄の状態（#614）。まとめて選べる項目が 1 件も無ければ null で、欄を
- * 出さない。
+ * まとめて選ぶ欄の状態（#614）。押しても何も変わらないなら null で、欄を出さない。
  *
  * `"all"` は、まとめて選べる項目が全部選ばれていること。送った項目は数えない。
+ * **まとめて選べる項目が無くても、選ばれている項目があれば `"all"`。** 選び直した
+ * 送り済みの項目や、選んだあとに更新先が無くなった項目を、まとめて外せるようにする。
  */
 export function bulkSelectionOf(
   draft: Draft,
@@ -487,9 +488,10 @@ export function bulkSelectionOf(
 ): "all" | "some" | "none" | null {
   const scope = draft.items.filter((d) => localIds.has(d.item.localId));
   const selectable = scope.filter(canSelectInBulk);
-  if (selectable.length === 0) return null;
+  const anySelected = scope.some((d) => d.selected);
+  if (selectable.length === 0) return anySelected ? "all" : null;
   if (selectable.every((d) => d.selected)) return "all";
-  return scope.some((d) => d.selected) ? "some" : "none";
+  return anySelected ? "some" : "none";
 }
 
 /**
