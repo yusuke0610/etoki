@@ -103,6 +103,24 @@ describe("Notifications", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  // 押したら消える「再試行」と違い、戻ってきてから押すので残す（#615）。
+  it("ログインが切れた失敗には別のタブで開く口を添え、押しても残す", () => {
+    const { notify } = setup();
+    notify({ kind: "error", message: "保存できませんでした", loginRequired: true });
+
+    const link = screen.getByRole("link", { name: "別のタブでログイン" });
+    expect(link).toHaveAttribute("target", "_blank");
+    link.addEventListener("click", (e) => e.preventDefault());
+    fireEvent.click(link);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("ほかの失敗にはログインの口を出さない", () => {
+    const { notify } = setup();
+    notify({ kind: "error", message: "保存できませんでした" });
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
   // フォーカスが飛ぶと、描いている手が止まる。
   it("出てもフォーカスを奪わない", () => {
     const { notify } = setup();

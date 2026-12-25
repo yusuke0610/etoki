@@ -23,6 +23,15 @@ describe("describeFailure", () => {
     });
   });
 
+  // 切れると: 別のタブでログインする口が、どの失敗にも出ないか、関係の無い失敗に出る。
+  it("ログインが切れた失敗だけに、ログインの口を出す印を付ける", () => {
+    const expired = new ApiError(401, "login_required", "login required");
+    expect(describeFailure("保存できませんでした", expired).loginRequired).toBe(true);
+
+    const locked = new ApiError(409, "target_locked", "hint");
+    expect(describeFailure("保存できませんでした", locked).loginRequired).toBeUndefined();
+  });
+
   // 同じ 409 でも打ち手が違う。ここが畳まれると、画面は「衝突しました」としか
   // 言えなくなる（#86 の出発点）。
   it("同じステータスでも code が違えば違う打ち手を出す", () => {

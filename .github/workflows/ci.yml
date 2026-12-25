@@ -26,8 +26,8 @@ permissions:
 # E2E は lint / test の結果を使わないので、別の job にして並べて走らせる。
 # 1 つの job に直列で並べていたころは、E2E が setup・lint・test の後ろで
 # 3 分ほど待ってから動き出していた（#269）。通しの E2E（e2e-stack、ADR 0097）も
-# 同じ理由で別の job にする。どの job も手元と同じ make ターゲットを通る
-# （下の setup のコメント）。
+# 競合の検出つきの Go のテスト（race、#619）も同じ理由で別の job にする。どの job も
+# 手元と同じ make ターゲットを通る（下の setup のコメント）。
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -125,6 +125,30 @@ jobs:
           name: playwright-report
           path: web/e2e-output/
           retention-days: 7
+
+  # Go のテストを、競合の検出つきでもう一度回す（#619）。check の test は検出なしで、
+  # 競合を入れても緑のまま通る。check に足さないのは、後ろの build と vulncheck を
+  # 待たせるため。
+  race:
+    runs-on: ubuntu-latest
+    steps:
+      # check と同じく git の認証を使わず、依存コードを動かすのでトークンを残さない。
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # 要るのは Go の依存だけだが、入口は check と同じ make setup に揃える（e2e と
+      # 同じ）。
+      - name: setup
+        run: nix develop --command make setup
+
+      - name: race
+        run: nix develop --command make test-race
 
   # 実物の etoki と偽の GitHub / LLM に繋いだ E2E（ADR 0097）。モックの E2E が
   # 見ない「画面とサーバーが本物どうしで往復できるか」だけを見る。

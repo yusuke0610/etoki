@@ -88,7 +88,11 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   // ときもこれに読む（`boards.ts` の `request`、ADR 0120）。保存の場面では
   // `SAVE_MESSAGES` で言い換える。
   request_too_large: "送った内容が大きすぎます。量を減らして試してください。",
-  login_required: "ログインが必要です。ログインし直してください。",
+  // **「この画面を開いたまま」を言う。** このタブでログインすると画面を離れ、
+  // 未保存の絵を失う（下書きは手元に控えていない、ADR 0021）。別のタブで
+  // ログインすれば、セッションの cookie はこのタブにも効く（#615）。
+  login_required:
+    "ログインが切れています。この画面を開いたまま、別のタブでログインしてから、もう一度試してください。",
   // 403 は cross-site の拒否と直す場所が違う。畳まずに言い分ける。
   forbidden_project:
     "GitHub がこの Project への書き込みを拒みました。リポジトリの権限を確かめてください。",
@@ -269,6 +273,8 @@ export type Failure = {
   message: string;
   /** 開いたときだけ見える手掛かり。無ければ空文字。 */
   detail: string;
+  /** ログインが切れたための失敗か。立っていれば、別のタブでログインする口を添える。 */
+  loginRequired?: true;
 };
 
 /**
@@ -310,6 +316,7 @@ export function describeFailure(
   return {
     message: `${action}: ${known}${retryWait(e.retryAfterSeconds)}`,
     detail: e.message,
+    ...(e.code === "login_required" && { loginRequired: true }),
   };
 }
 
@@ -434,6 +441,20 @@ export function canvasMermaidPasteFailure(): Failure {
   return {
     message:
       "mermaid の図はキャンバスに直接貼れません。キャンバスはそのままです。文字のまま置くなら、テキストを入力している最中に貼り付けてください。",
+    detail: "",
+  };
+}
+
+/**
+ * キャンバスに落とした Excalidraw のライブラリのファイルを止めた（ADR 0149）。
+ *
+ * `ErrorCode` を持たない。サーバーには何も送っていない。打ち手まで言う。図形だけを
+ * 使いたいなら、描いたところから写せばよい。
+ */
+export function libraryFileDropFailure(): Failure {
+  return {
+    message:
+      "ライブラリのファイル（.excalidrawlib）は取り込めません。キャンバスはそのままです。図形を使うなら、excalidraw.com などで開いて、図形をコピーして貼り付けてください。",
     detail: "",
   };
 }
