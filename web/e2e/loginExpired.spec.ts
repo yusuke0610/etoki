@@ -20,6 +20,10 @@ const EXPIRED = {
   body: { code: "login_required", error: "login required" },
 } as const;
 
+/** 打ち手の句を全部言うこと。どれが欠けても、このタブを離れるか、押し直さずに終わる。 */
+const GUIDANCE =
+  "この画面を開いたまま、別のタブでログインしてから、もう一度試してください。";
+
 const loginLink = (page: Page) =>
   page.getByRole("alert").getByRole("link", { name: "別のタブでログイン" });
 
@@ -33,7 +37,7 @@ test.describe("ログインが切れたとき", () => {
     await saveScene(page);
 
     const notice = page.getByRole("alert");
-    await expect(notice).toContainText("この画面を開いたまま、別のタブでログイン");
+    await expect(notice).toContainText(GUIDANCE);
 
     const url = page.url();
     const opened = page.waitForEvent("popup");
@@ -59,8 +63,8 @@ test.describe("ログインが切れたとき", () => {
     const detail = await openAnnotationDetail(page, "ログイン");
     await detail.getByRole("button", { name: "絵解く" }).click();
 
-    await expect(
-      detail.getByRole("alert").getByRole("link", { name: "別のタブでログイン" }),
-    ).toBeVisible();
+    const failure = detail.getByRole("alert");
+    await expect(failure).toContainText(GUIDANCE);
+    await expect(failure.getByRole("link", { name: "別のタブでログイン" })).toBeVisible();
   });
 });
