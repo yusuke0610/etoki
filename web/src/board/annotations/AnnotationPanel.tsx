@@ -81,6 +81,8 @@ type Props = {
   runs: RunsProps;
   /** 届いたか分からない書き込みを確かめた結果で解く口（ADR 0126）。 */
   resolution: ResolutionProps;
+  /** まだ作っていない解釈の結果がある注釈の ID（`hasUsableResult`、ADR 0148）。 */
+  withResult: ReadonlySet<string>;
   /** 未保存の変更があるとき、状態表示は古い可能性がある。 */
   stale: boolean;
   /** 作成先へのリンク。組めなければ null（ADR 0025）。 */
@@ -106,6 +108,7 @@ export function AnnotationPanel({
   frames,
   runs,
   resolution,
+  withResult,
   stale,
   projectLink,
   onOpenDetail,
@@ -200,6 +203,14 @@ export function AnnotationPanel({
                     畳まずに出す。中身の一覧と続きの説明は詳細に出す。
                   */}
                   {!onCanvas && <p className="hint">{OFF_CANVAS_NOTICE}</p>}
+                  {/*
+                    開き直しても残っている結果に、詳細を開かなくても気づけるように
+                    する（ADR 0148）。気づかないと、もう一度払って絵解き直す。
+                    **状態（3 状態）は変えない。**
+                  */}
+                  {withResult.has(a.id) && (
+                    <p className="hint">絵解いた結果があります。</p>
+                  )}
                   {/*
                    **畳まない**（ADR 0056）。開発者が手を打つまで消えない。
                    */}
