@@ -135,3 +135,4 @@
 | [0146](0146-give-up-waiting-for-a-save.md)                       | 保存は待つ時間に上限を置き、応答を失ったら次の保存で書けていたかを確かめる           | 採用                               |
 | [0147](0147-fail-ci-on-flaky-e2e.md)                             | 再試行で通った E2E（flaky）でも CI を落とす                                          | 採用                               |
 | [0148](0148-keep-finished-interpretations-on-the-server.md)      | 受け取った解釈のジョブも残し、開き直したら結果を戻す                                 | 採用                               |
+| [0149](0149-close-the-excalidraw-library.md)                     | Excalidraw のライブラリの入口を閉じる                                                | 採用                               |

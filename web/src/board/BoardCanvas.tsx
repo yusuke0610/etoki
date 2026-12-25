@@ -1,8 +1,14 @@
 import { Excalidraw } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { useCallback, type ComponentProps, type ReactNode, type Ref } from "react";
+import {
+  useCallback,
+  type ComponentProps,
+  type DragEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 
-import { canvasMermaidPasteFailure } from "../api/errorMessage";
+import { canvasMermaidPasteFailure, libraryFileDropFailure } from "../api/errorMessage";
 import { ErrorBoundary } from "../app/ErrorBoundary";
 import type { Theme } from "../app/theme";
 import type { AnnotationBox } from "../excalidraw/annotationOverlay";
@@ -100,8 +106,27 @@ export function BoardCanvas({
     [onError],
   );
 
+  /**
+   * ライブラリのファイルのドロップを、Excalidraw が受ける前に止める（ADR 0149）。
+   *
+   * 受けると、隠してあるライブラリの面が開き、足した図形は再読込で消える。
+   * **ほかのファイル（画像・`.excalidraw`）は素通しする。**
+   */
+  const stopLibraryDrop = useCallback(
+    (event: DragEvent) => {
+      const files = Array.from(event.dataTransfer.files);
+      if (!files.some((file) => file.name.toLowerCase().endsWith(".excalidrawlib")))
+        return;
+      // 止めるだけだと、ブラウザがファイルを開きにいって画面を離れる。
+      event.preventDefault();
+      event.stopPropagation();
+      onError(libraryFileDropFailure());
+    },
+    [onError],
+  );
+
   return (
-    <div className="canvas-frame" ref={frameRef}>
+    <div className="canvas-frame" ref={frameRef} onDropCapture={stopLibraryDrop}>
       <Excalidraw
         excalidrawAPI={onApi}
         initialData={initialData as never}

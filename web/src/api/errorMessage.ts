@@ -439,6 +439,20 @@ export function canvasMermaidPasteFailure(): Failure {
 }
 
 /**
+ * キャンバスに落とした Excalidraw のライブラリのファイルを止めた（ADR 0149）。
+ *
+ * `ErrorCode` を持たない。サーバーには何も送っていない。打ち手まで言う。図形だけを
+ * 使いたいなら、描いたところから写せばよい。
+ */
+export function libraryFileDropFailure(): Failure {
+  return {
+    message:
+      "ライブラリのファイル（.excalidrawlib）は取り込めません。キャンバスはそのままです。図形を使うなら、excalidraw.com などで開いて、図形をコピーして貼り付けてください。",
+    detail: "",
+  };
+}
+
+/**
  * 作成先の Project が GitHub 側で見つからなかった（ADR 0037）。
  *
  * `ErrorCode` を持たない。GitHub も etoki も 200 を返していて、一覧に
