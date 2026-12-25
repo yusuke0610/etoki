@@ -39,7 +39,10 @@ export function createControlOf({
   projectAccess: ProjectAccess;
   /** GitHub が未設定なら理由。使えるなら null（ADR 0030）。 */
   creationUnavailable: string | null;
-  /** 押せるときに出す、取り消せないことと作る先の文。 */
+  /**
+   * 押せるときに出す、取り消せないことと作る先の文。作成中は、何件めまで書いたか
+   * （`creatingNotice`）。
+   */
   notice: string;
   /** ボタンの文言（`createButtonLabel`）。 */
   label: { idle: string; running: string };

@@ -16,6 +16,7 @@ import type {
   BoardTargetDisplay,
   CreateBoardRequest,
   CreatedRun,
+  CreationProgress,
   CreationConflict,
   EditedDraftIssue,
   UnavailableDraftIssue,
@@ -494,6 +495,15 @@ export const boardsApi = {
       method: "POST",
       body: JSON.stringify(interpretation),
     }),
+
+  /**
+   * 走っている作成が、いま何件めまで書いたか（ADR 0150）。結果は `createItems` の
+   * 応答が持つ。
+   */
+  creationProgress: (boardId: string, annotationId: string) =>
+    request<CreationProgress>(
+      `/api/boards/${boardId}/annotations/${annotationId}/items/progress`,
+    ),
 };
 
 /**

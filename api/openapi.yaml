@@ -1159,6 +1159,43 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/boards/{id}/annotations/{annotationId}/items/progress:
+    parameters:
+      - $ref: "#/components/parameters/BoardId"
+      - $ref: "#/components/parameters/AnnotationId"
+    get:
+      tags: [annotations]
+      operationId: getCreationProgress
+      summary: 走っている作成が、いま何件めまで書いたかを返す
+      description: |
+        `createItems` は書き終えてから 1 回だけ応答する。待っているあいだの画面が
+        件数を出すための口（ADR 0150）。**結果はここでは返さない。** 何が作られた
+        かは `createItems` の応答と、実行の履歴が持つ。
+
+        GitHub は読まない。走っている作成が無くても 200 で、`running` が false に
+        なる。
+      responses:
+        "200":
+          description: 進み具合
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreationProgress"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          description: GitHub が設定されていない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /api/boards/{id}/annotations/{annotationId}/unconfirmed/{recordId}/resolution:
     parameters:
       - $ref: "#/components/parameters/BoardId"
@@ -2866,6 +2903,23 @@ components:
           $ref: "#/components/schemas/ItemKind"
         title:
           type: string
+
+    CreationProgress:
+      type: object
+      description: 走っている作成の進み具合（ADR 0150）
+      required: [running, done, total]
+      properties:
+        running:
+          type: boolean
+          description: |
+            GitHub に書いている最中か。書く前の確かめと、書き終えて記録している
+            あいだは false で、`done` と `total` は 0
+        done:
+          type: integer
+          description: 書き終えた件数。書いている途中の 1 件は数えない
+        total:
+          type: integer
+          description: この作成で書く件数
 
     CreatedRun:
       type: object

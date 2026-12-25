@@ -1,4 +1,4 @@
-import type { SyncItem } from "../../api/types";
+import type { CreationProgress, SyncItem } from "../../api/types";
 import type { RenamedEpic, SelectedActions } from "./interpretationDraft";
 
 /**
@@ -33,6 +33,27 @@ export function creationNotice(
     return `更新は取り消せません。${target} の draft issue ${update} 件を書き換えます。${tail}`;
   }
   return `作成も更新も取り消せません。${target} に ${create} 件を作り、${update} 件を書き換えます。${tail}`;
+}
+
+/**
+ * 作成を待つあいだに帯へ出す文（ADR 0150）。何件めまで書いたか。
+ *
+ * **作るのも書き換えるのも「書く」と数える。** 待つ人が知りたいのは進んでいるか
+ * どうかで、内訳は押す前の文と、終わったあとの結果が言う。
+ *
+ * タブを閉じると止まることも言う。続きがサーバーで進むと思って閉じると、途中まで
+ * しか作られない（ADR 0051）。**「閉じると」とだけ書かない。** 絵解きの面の「×」の
+ * ことにも読めるが、面を閉じても作成は止まらない。
+ */
+export function creatingNotice(
+  { create, update }: SelectedActions,
+  progress: CreationProgress | undefined,
+): string {
+  const count =
+    progress === undefined
+      ? `${create + update} 件を GitHub に 1 件ずつ書いています。`
+      : `${progress.total} 件のうち ${progress.done} 件を GitHub に書きました。`;
+  return `${count}タブを閉じるか再読込すると、途中で止まります。`;
 }
 
 /**

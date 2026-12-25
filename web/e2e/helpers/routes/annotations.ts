@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 
 import type {
   BoardAnnotations,
+  CreationProgress,
   Interpretation,
   InterpretationResult,
   InterpretationJob,
@@ -275,6 +276,23 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
         createdCount.set(`${id}/${annotationId}`, createdOf(id, annotationId) + 1);
       }
       await json(route, mock.createItems.status, mock.createItems.body);
+    },
+  );
+
+  // 作成を待つあいだの件数（ADR 0150）。走っていなくても 200 を返す（実物と同じ）。
+  await page.route(
+    (url) =>
+      /^\/api\/boards\/[^/]+\/annotations\/[^/]+\/items\/progress$/.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      const reply = mock.creationProgress ?? {
+        status: 200,
+        body: { running: false, done: 0, total: 0 } satisfies CreationProgress,
+      };
+      await json(route, reply.status, reply.body);
     },
   );
 }

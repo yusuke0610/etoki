@@ -75,6 +75,21 @@ func (h *handlers) createItems(c *gin.Context) {
 	c.JSON(http.StatusCreated, out)
 }
 
+// getCreationProgress は走っている作成の進み具合を返す（ADR 0150）。
+func (h *handlers) getCreationProgress(c *gin.Context) {
+	if h.creations == nil {
+		h.githubNotConfigured(c)
+		return
+	}
+
+	p, err := h.creations.Progress(c.Request.Context(), c.Param("id"), c.Param("annotationId"))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, apitypes.CreationProgress{Running: p.Running, Done: p.Done, Total: p.Total})
+}
+
 // failCreate は作成のエラーを応答にする。
 //
 // 写し替えは errors.go の表が持つ。ここに残すのは記録だけで、ステータスと code を

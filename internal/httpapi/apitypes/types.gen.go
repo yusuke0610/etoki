@@ -977,6 +977,19 @@ type CreationConflict struct {
 	UnavailableItems []UnavailableDraftIssue `json:"unavailableItems,omitempty"`
 }
 
+// CreationProgress 走っている作成の進み具合（ADR 0150）
+type CreationProgress struct {
+	// Done 書き終えた件数。書いている途中の 1 件は数えない
+	Done int `json:"done"`
+
+	// Running GitHub に書いている最中か。書く前の確かめと、書き終えて記録している
+	// あいだは false で、`done` と `total` は 0
+	Running bool `json:"running"`
+
+	// Total この作成で書く件数
+	Total int `json:"total"`
+}
+
 // DetachedAnnotation 注釈にした frame をキャンバスから消して保存したあとも、GitHub 側に
 // 残っている draft issue（#111）。
 //

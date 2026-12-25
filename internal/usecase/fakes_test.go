@@ -484,9 +484,15 @@ type fakeMappings struct {
 	// afterListItemsByBoard は ListItemsByBoard が畳み込みを読んだ直後に呼ぶ。
 	// 読み終えてから別の記録が入る隙間を、テストから作るためにある。
 	afterListItemsByBoard func()
+	// beforeSaveRun は SaveRun の頭で呼ぶ。記録しているあいだに読む口を、テストから
+	// 叩くためにある。
+	beforeSaveRun func()
 }
 
 func (f *fakeMappings) SaveRun(ctx context.Context, run port.SyncRun) (int64, error) {
+	if f.beforeSaveRun != nil {
+		f.beforeSaveRun()
+	}
 	if f.saveErr != nil {
 		return 0, f.saveErr
 	}

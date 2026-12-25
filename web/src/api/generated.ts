@@ -764,6 +764,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/boards/{id}/annotations/{annotationId}/items/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ボードの ID */
+                id: components["parameters"]["BoardId"];
+                /** @description 注釈にした frame の要素 ID */
+                annotationId: components["parameters"]["AnnotationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 走っている作成が、いま何件めまで書いたかを返す
+         * @description `createItems` は書き終えてから 1 回だけ応答する。待っているあいだの画面が
+         *     件数を出すための口（ADR 0150）。**結果はここでは返さない。** 何が作られた
+         *     かは `createItems` の応答と、実行の履歴が持つ。
+         *
+         *     GitHub は読まない。走っている作成が無くても 200 で、`running` が false に
+         *     なる。
+         */
+        get: operations["getCreationProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/boards/{id}/annotations/{annotationId}/unconfirmed/{recordId}/resolution": {
         parameters: {
             query?: never;
@@ -1902,6 +1932,18 @@ export interface components {
         OtherItem: {
             kind: components["schemas"]["ItemKind"];
             title: string;
+        };
+        /** @description 走っている作成の進み具合（ADR 0150） */
+        CreationProgress: {
+            /**
+             * @description GitHub に書いている最中か。書く前の確かめと、書き終えて記録している
+             *     あいだは false で、`done` と `total` は 0
+             */
+            running: boolean;
+            /** @description 書き終えた件数。書いている途中の 1 件は数えない */
+            done: number;
+            /** @description この作成で書く件数 */
+            total: number;
         };
         /** @description 作成した run。途中で失敗しても、作れたぶんは items に入る */
         CreatedRun: {
@@ -3118,6 +3160,44 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description GitHub が設定されていない */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCreationProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ボードの ID */
+                id: components["parameters"]["BoardId"];
+                /** @description 注釈にした frame の要素 ID */
+                annotationId: components["parameters"]["AnnotationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 進み具合 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreationProgress"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
             /** @description GitHub が設定されていない */
             503: {
                 headers: {
