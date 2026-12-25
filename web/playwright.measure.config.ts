@@ -7,7 +7,7 @@ import { defineConfig, devices } from "@playwright/test";
  * 呼んで課金され、結果の良し悪しは人が読んで決める。etoki の起動と集計は
  * `scripts/measure-llm.sh` が受け持ち、繋ぐ先は `MEASURE_URL` で受け取る。
  *
- * ブラウザは devShell（`playwright-driver.browsers`）が提供する。
+ * ブラウザは devShell（nixpkgs の `playwright-driver`）が提供する。
  */
 const baseURL = process.env.MEASURE_URL;
 if (baseURL === undefined) {

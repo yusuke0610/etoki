@@ -114,7 +114,7 @@ LOAD_ENV := set -a; [ -f $(ENV_FILE) ] && . ./$(ENV_FILE); set +a;
 
 .PHONY: help setup dev dev-api dev-web build build-api build-web build-fakeupstream start \
         try-fake fake-stack measure-llm dist image image-check \
-        test test-go test-web test-scripts test-e2e test-e2e-stack lint lint-go lint-web lint-docs lint-fmt \
+        test test-go test-race test-web test-scripts test-e2e test-e2e-stack lint lint-go lint-web lint-docs lint-fmt \
         lint-nix lint-actions lint-sh lint-rules fmt \
         codegen codegen-go codegen-web migrate token-report mutate clean reset-db vulncheck audit-web
 
@@ -199,7 +199,9 @@ dist: build-web ## イメージに詰める linux/amd64 の配布物を dist/ �
 	@# 残さないため。
 	@# 公開のイメージは配布にあたるので、Go の依存のライセンスを写す（ADR 0109）。
 	@# etoki 自身は LICENSE を置くので外す。go-licenses の警告（アセンブリを読め
-	@# ない、など）は落ちたときだけ見せる。go-licenses は LICENSE しか写さないので、
+	@# ない、など）は落ちたときだけ見せる。GOROOT を渡すのは、go-licenses が標準
+	@# ライブラリをそのパスで見分けるため。無いと標準ライブラリを依存と取り違えて
+	@# 落ちる（google/go-licenses#149）。go-licenses は LICENSE しか写さないので、
 	@# モジュールの根にある NOTICE 類（取り込んだコードの表示）は別に写す。Go 本体
 	@# （標準ライブラリ）は go-licenses が数えず、Nix の Go は LICENSE を持たないので、
 	@# Go のリポジトリから写したもの（third_party/go/LICENSE）を置く。
@@ -215,7 +217,8 @@ dist: build-web ## イメージに詰める linux/amd64 の配布物を dist/ �
 		go build -trimpath -ldflags "$(GO_LDFLAGS)" -o "$$dir/etoki" ./cmd/etoki; \
 	cp -R $(WEB_DIR)/dist "$$dir/web"; \
 	cp LICENSE "$$dir/LICENSE"; \
-	GOOS=linux GOARCH=amd64 go-licenses save ./cmd/etoki --save_path "$$dir/licenses" \
+	goroot="$$(go env GOROOT)"; \
+	GOROOT="$$goroot" GOOS=linux GOARCH=amd64 go-licenses save ./cmd/etoki --save_path "$$dir/licenses" \
 		--ignore github.com/yusuke0610/etoki 2>dist/go-licenses.log \
 		|| { cat dist/go-licenses.log; exit 1; }; \
 	GOOS=linux GOARCH=amd64 go list -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' ./cmd/etoki \
@@ -294,6 +297,14 @@ test: test-go test-web test-scripts ## Go / フロントエンド / scripts の�
 
 test-go: ## Go のテストのみ実行する
 	go test ./...
+
+test-race: ## Go のテストを競合の検出つきで実行する（test には含めない）
+	@# 絵解きのジョブ、LLM の枠、ボードのロックはプロセスの中の共有の状態に寄りかかる
+	@# （ADR 0044 / 0085）。競合を入れてもふつうのテストは緑のままなので、別に回す。
+	@# test に含めないのは、ビルドし直しと計測で何倍も掛かり、手元の検査を毎回
+	@# 遅くするため。CI では PR ごとに別の job で回る（#619）。
+	@# 競合の検出には cgo（C コンパイラ）が要る。devShell の stdenv が渡す。
+	go test -race ./...
 
 test-web: ## フロントエンドのテストのみ実行する
 	cd $(WEB_DIR) && bun run test

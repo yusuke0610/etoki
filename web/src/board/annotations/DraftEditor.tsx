@@ -12,7 +12,12 @@ import type {
 import { ITEM_KIND_LABEL, itemKinds } from "./annotationLabel";
 import { createControlOf } from "./CreationSection";
 import { DetailBand, type InterpretControl } from "./DetailBand";
-import { createButtonLabel, creationNotice, leftBehindParentNote } from "./itemSummary";
+import {
+  createButtonLabel,
+  creatingNotice,
+  creationNotice,
+  leftBehindParentNote,
+} from "./itemSummary";
 import { ItemLink } from "./panelParts";
 import {
   addItem,
@@ -356,7 +361,11 @@ export function DraftEditor({
   // 作るものと書き換えるものは分けて数える（#289）。ボタンは主となる操作の緑で、
   // 赤にしない（#203）。
   const actions = selectedActions(draft);
-  const notice = creationNotice(actions, targetLabel ?? "作成先", leftBehindItems.length);
+  // 押したあとは、同じ場所で何件めまで書いたかを言う（ADR 0150）。
+  const notice =
+    creation?.status === "running"
+      ? creatingNotice(actions, creation.progress)
+      : creationNotice(actions, targetLabel ?? "作成先", leftBehindItems.length);
 
   return (
     <>

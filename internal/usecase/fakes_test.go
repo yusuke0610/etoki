@@ -56,6 +56,9 @@ type fakeBoards struct {
 	files map[string]string
 	// saved は最後に書かれた保存。何を足して何を参照として渡したかを見る。
 	saved *port.SceneWrite
+	// afterFind は Find が返す値を読み終えたあとに呼ぶ。読んでから使うまでの
+	// あいだに別のタブが動いた並びを作る。
+	afterFind func()
 }
 
 // Find は ID を突き合わせる。操作者では絞らない（ADR 0124）。
@@ -64,6 +67,9 @@ func (f *fakeBoards) Find(_ context.Context, id string) (*port.Board, error) {
 		return nil, nil
 	}
 	b := *f.board
+	if f.afterFind != nil {
+		f.afterFind()
+	}
 	return &b, nil
 }
 
@@ -478,9 +484,15 @@ type fakeMappings struct {
 	// afterListItemsByBoard は ListItemsByBoard が畳み込みを読んだ直後に呼ぶ。
 	// 読み終えてから別の記録が入る隙間を、テストから作るためにある。
 	afterListItemsByBoard func()
+	// beforeSaveRun は SaveRun の頭で呼ぶ。記録しているあいだに読む口を、テストから
+	// 叩くためにある。
+	beforeSaveRun func()
 }
 
 func (f *fakeMappings) SaveRun(ctx context.Context, run port.SyncRun) (int64, error) {
+	if f.beforeSaveRun != nil {
+		f.beforeSaveRun()
+	}
 	if f.saveErr != nil {
 		return 0, f.saveErr
 	}

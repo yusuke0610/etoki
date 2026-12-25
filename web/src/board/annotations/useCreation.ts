@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, boardsApi } from "../../api/boards";
 import {
@@ -8,6 +8,7 @@ import {
 import type { AnnotationStatus, CreatedRun, Interpretation } from "../../api/types";
 import type { Exclusion } from "../exclusion";
 import { createGenerations } from "../generation";
+import { watchCreationProgress } from "./creationProgress";
 import type { CreationState } from "./panelShared";
 
 type Options = {
@@ -72,6 +73,13 @@ export function useCreation({
   // 作成は解釈とは別の世代で管理する。共有すると、片方の実行がもう片方の
   // 応答まで無効にしてしまう。
   const [generations] = useState(createGenerations);
+  // 件数を見に行くのをやめる関数。走っている作成が無ければ null。**1 つで足りる**
+  // （作成は並走しない、`exclusion.ts`）。
+  const stopWatching = useRef<(() => void) | null>(null);
+
+  // 画面を離れたら見に行くのをやめる。見せる相手がいない。**作成は取り消さない。**
+  // 応答は離れたあとも受け取る（`onRunRecorded`）。
+  useEffect(() => () => stopWatching.current?.(), []);
 
   /**
    * 解釈結果から draft issue を作る。
@@ -90,9 +98,21 @@ export function useCreation({
       await exclusive.run("creating", async () => {
         const generation = generations.start(annotationId);
         setStates((prev) => ({ ...prev, [annotationId]: { status: "running" } }));
+        // 待っているあいだだけ件数を見に行く（ADR 0150）。**見るのをやめても作成は
+        // 止まらない。** 結果は下の応答が持つ。
+        const stop = watchCreationProgress(boardId, annotationId, (progress) => {
+          setStates((prev) =>
+            prev[annotationId]?.status === "running"
+              ? { ...prev, [annotationId]: { status: "running", progress } }
+              : prev,
+          );
+        });
+        stopWatching.current = stop;
 
         try {
-          const run = await boardsApi.createItems(boardId, annotationId, interpretation);
+          const run = await boardsApi
+            .createItems(boardId, annotationId, interpretation)
+            .finally(stop);
           // **応答が届いたら run は記録されている。** 作成の口が 201 で返すのは
           // run を記録したときだけで、途中で失敗しても作れたぶんは記録してから
           // 返す（ADR 0009）。失敗の応答（catch に落ちるもの）は記録していない。

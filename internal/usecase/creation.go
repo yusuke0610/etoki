@@ -209,6 +209,7 @@ type CreationService struct {
 	locks      *BoardLocks
 	fieldNames ProjectFieldNames
 	now        func() time.Time
+	progress   *creationProgress
 }
 
 // CreationServiceOption は CreationService の設定を差し替える。
@@ -248,6 +249,7 @@ func NewCreationService(
 		locks:      locks,
 		fieldNames: ProjectFieldNames{}.withDefaults(),
 		now:        time.Now,
+		progress:   newCreationProgress(),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -296,7 +298,13 @@ func (s *CreationService) Create(
 		CreatedAt:    s.now(),
 	}
 
-	items, createErr := s.applyItems(ctx, c, run.CreatedAt)
+	// 待っている画面に見せる件数（ADR 0150）。書き込みの順番にも記録にも関わらない。
+	wrote, finish := s.progress.start(boardID, annotationID, len(c.in.Items))
+	defer finish() // 書いている途中で panic しても残さない。2 度呼んでもよい。
+
+	items, createErr := s.applyItems(ctx, c, run.CreatedAt, wrote)
+	// **記録の前に消す。** 記録しているあいだは、もう GitHub に書いていない。
+	finish()
 	return s.recordRun(ctx, run, items, createErr)
 }
 
@@ -673,8 +681,10 @@ func draftVersion(d port.DraftIssue) string {
 // **受け取るのは確かめ終えた入力（checkedCreation）だけ**（#564）。その先の
 // 書き込み（applyOne / writeDraftIssue / setFields）も同じ値を受け取り、作成先と
 // フィールドを素の値で渡せる口を作らない（#593）。
+//
+// wrote は 1 件書き終えるごとに呼ぶ（ADR 0150）。失敗した 1 件では呼ばない。
 func (s *CreationService) applyItems(
-	ctx context.Context, c *checkedCreation, now time.Time,
+	ctx context.Context, c *checkedCreation, now time.Time, wrote func(),
 ) ([]port.SyncItem, error) {
 	var created []port.SyncItem
 
@@ -710,6 +720,7 @@ func (s *CreationService) applyItems(
 			parents.byLocalID[item.LocalID] = item.Title
 		}
 		created = append(created, saved)
+		wrote()
 	}
 
 	return created, nil

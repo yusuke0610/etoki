@@ -54,6 +54,12 @@ func TestSetupHints(t *testing.T) {
 			hint: hints.GitHub,
 		},
 		{
+			name: "作成の進み具合", method: http.MethodGet,
+			path:   "/api/boards/b/annotations/a/items/progress",
+			status: http.StatusServiceUnavailable, code: apitypes.ErrorCodeGithubNotConfigured,
+			hint: hints.GitHub,
+		},
+		{
 			name: "作成先の候補", method: http.MethodGet, path: "/api/github/repositories",
 			status: http.StatusServiceUnavailable, code: apitypes.ErrorCodeGithubNotConfigured,
 			hint: hints.GitHub,

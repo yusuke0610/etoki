@@ -81,6 +81,8 @@ func (h *handlers) toInterpretationJobResponse(job usecase.InterpretationJob, wi
 		InterpretationInput: job.Input.InterpretationInput,
 		Status:              apitypes.InterpretationJobStatus(job.Status),
 		StartedAt:           job.StartedAt,
+		ImageDigest:         job.Input.ImageDigest,
+		Outdated:            job.Outdated,
 	}
 
 	if withResult && job.Result != nil {

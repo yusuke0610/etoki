@@ -1,4 +1,5 @@
 import type { Failure } from "../api/errorMessage";
+import { LoginInNewTab } from "../auth/LoginInNewTab";
 
 type Props = {
   failure: Failure;
@@ -27,6 +28,7 @@ export function ErrorNotice({ failure, onClose, live = true }: Props) {
     <div className="error" role={live ? "alert" : undefined}>
       <div className="error-body">
         <p className="error-message">{failure.message}</p>
+        {failure.loginRequired && <LoginInNewTab />}
         {failure.detail !== "" && (
           <details className="error-detail">
             <summary>詳細</summary>

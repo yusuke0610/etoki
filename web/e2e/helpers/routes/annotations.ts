@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
+
 import type { Page } from "@playwright/test";
 
 import type {
   BoardAnnotations,
+  CreationProgress,
   Interpretation,
   InterpretationResult,
   InterpretationJob,
@@ -93,44 +96,49 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
   // ジョブが読んだ入力の要約（ADR 0123）は、始めた時点の注釈の状態の値を控える。
   // 実物も同じ保存済みシーンから両方を作る。入力が変わった保存を表すには、spec が
   // `mock.annotations` の `interpretationInput` を書き換える。
-  const jobs = new Map<
-    string,
-    { boardId: string; annotationId: string; interpretationInput: string }
-  >();
+  //
+  // **終わったジョブは、終わったときの答えを持ち続ける**（ADR 0148）。毎回
+  // `mock.interpretJobRunning` から組むと、あとで立てたときに、前に終わったジョブまで
+  // 走っていることになる。
+  type MockJob = {
+    boardId: string;
+    annotationId: string;
+    interpretationInput: string;
+    imageDigest?: string;
+    /** 始めた時点で、この注釈から作った回数。増えていれば結果はもう使えない。 */
+    created: number;
+    startedAt: string;
+    finished?: Pick<InterpretationJob, "status" | "result" | "error">;
+  };
+  const jobs = new Map<string, MockJob>();
   let seq = 0;
-  const jobOf = (
-    id: string,
-    job: { annotationId: string; interpretationInput: string },
-    withResult: boolean,
-  ): InterpretationJob => {
-    const { annotationId, interpretationInput } = job;
-    if (mock.interpretJobRunning) {
-      return {
-        id,
-        annotationId,
-        interpretationInput,
-        status: "running",
-        startedAt: "2026-10-19T09:00:00Z",
-      };
+  const createdCount = new Map<string, number>();
+  const createdOf = (boardId: string, annotationId: string) =>
+    createdCount.get(`${boardId}/${annotationId}`) ?? 0;
+  const inputOf = (boardId: string, annotationId: string) =>
+    mock.annotations[boardId]?.find((a) => a.id === annotationId)?.interpretationInput;
+  const jobOf = (id: string, job: MockJob, withResult: boolean): InterpretationJob => {
+    if (!job.finished && !mock.interpretJobRunning) {
+      job.finished =
+        mock.interpretJobError !== null
+          ? { status: "failed", error: mock.interpretJobError }
+          : // 2xx のときだけジョブが作られるので、本文は解釈の結果。
+            { status: "succeeded", result: mock.interpret.body as InterpretationResult };
     }
-    if (mock.interpretJobError !== null) {
-      return {
-        id,
-        annotationId,
-        interpretationInput,
-        status: "failed",
-        startedAt: "2026-10-19T09:00:00Z",
-        error: mock.interpretJobError,
-      };
-    }
+    const { result, ...rest } = job.finished ?? { status: "running" as const };
     return {
       id,
-      annotationId,
-      interpretationInput,
-      status: "succeeded",
-      startedAt: "2026-10-19T09:00:00Z",
-      // 2xx のときだけジョブが作られるので、本文は解釈の結果。
-      ...(withResult ? { result: mock.interpret.body as InterpretationResult } : {}),
+      annotationId: job.annotationId,
+      interpretationInput: job.interpretationInput,
+      imageDigest: job.imageDigest,
+      startedAt: job.startedAt,
+      // 実物と同じ 2 つの条件（`InterpretationJobs.markOutdated`）。
+      outdated:
+        rest.status === "succeeded" &&
+        (inputOf(job.boardId, job.annotationId) !== job.interpretationInput ||
+          createdOf(job.boardId, job.annotationId) !== job.created),
+      ...rest,
+      ...(withResult && result ? { result } : {}),
     };
   };
 
@@ -159,27 +167,43 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
       const boardId = segments[3] ?? "";
       const annotationId = segments[5] ?? "";
       // 実行中の同じ注釈には、新しく始めず走っているジョブを返す（実物と同じ）。
-      const running = mock.interpretJobRunning
+      let id = mock.interpretJobRunning
         ? [...jobs].find(
-            ([, job]) => job.boardId === boardId && job.annotationId === annotationId,
+            ([, job]) =>
+              !job.finished &&
+              job.boardId === boardId &&
+              job.annotationId === annotationId,
           )?.[0]
         : undefined;
-      let id = running;
       if (id === undefined) {
+        const image = mock.interpretRequests.at(-1)?.image;
         seq += 1;
         id = `job-${seq}`;
-        const interpretationInput =
-          mock.annotations[boardId]?.find((a) => a.id === annotationId)
-            ?.interpretationInput ?? "";
-        jobs.set(id, { boardId, annotationId, interpretationInput });
+        jobs.set(id, {
+          boardId,
+          annotationId,
+          interpretationInput: inputOf(boardId, annotationId) ?? "",
+          // 実物（`usecase.imageDigest`）と同じ計算。画面はいまのキャンバスの画像と
+          // 比べるので、値まで揃える。
+          imageDigest:
+            image &&
+            createHash("sha256")
+              .update(`${image.mediaType}\n${image.data}`)
+              .digest("hex"),
+          created: createdOf(boardId, annotationId),
+          startedAt: new Date(Date.UTC(2026, 9, 19, 9, seq - 1)).toISOString(),
+        });
       }
       const job = jobs.get(id);
+      if (!job) throw new Error(`ジョブ ${id} が無い`);
       await json(route, 202, {
         id,
         annotationId,
-        interpretationInput: job?.interpretationInput ?? "",
+        interpretationInput: job.interpretationInput,
+        imageDigest: job.imageDigest,
         status: "running",
-        startedAt: "2026-10-19T09:00:00Z",
+        startedAt: job.startedAt,
+        outdated: false,
       } satisfies InterpretationJob);
     },
   );
@@ -247,7 +271,28 @@ export async function installAnnotationRoutes(page: Page, mock: ApiMock): Promis
       if (mock.createItems.status === 201 && detail) {
         mock.details[id] = { ...detail, targetLocked: true };
       }
+      if (mock.createItems.status === 201) {
+        const annotationId = new URL(route.request().url()).pathname.split("/")[5] ?? "";
+        createdCount.set(`${id}/${annotationId}`, createdOf(id, annotationId) + 1);
+      }
       await json(route, mock.createItems.status, mock.createItems.body);
+    },
+  );
+
+  // 作成を待つあいだの件数（ADR 0150）。走っていなくても 200 を返す（実物と同じ）。
+  await page.route(
+    (url) =>
+      /^\/api\/boards\/[^/]+\/annotations\/[^/]+\/items\/progress$/.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      const reply = mock.creationProgress ?? {
+        status: 200,
+        body: { running: false, done: 0, total: 0 } satisfies CreationProgress,
+      };
+      await json(route, reply.status, reply.body);
     },
   );
 }

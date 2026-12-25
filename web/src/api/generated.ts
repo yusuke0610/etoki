@@ -679,9 +679,12 @@ export interface paths {
         };
         /**
          * 解釈のジョブを返す
-         * @description ボードを開き直したとき、走っている解釈と、終わっているが受け取って
-         *     いない解釈を知るための口（ADR 0085）。始めた順。**結果は含めない。**
-         *     取るのは `getInterpretationJob`。
+         * @description ボードを開き直したとき、走っている解釈と、終わった解釈を知るための口
+         *     （ADR 0085）。始めた順。**結果は含めない。** 取るのは
+         *     `getInterpretationJob`。
+         *
+         *     終わったジョブは、受け取ったあとも残る（ADR 0148）。成功したものは注釈
+         *     ごとに新しい数件まで、どれも終わってから一定の時間まで。
          *
          *     このボードのジョブを、始めた利用者によらず返す（ADR 0124）。
          */
@@ -718,7 +721,7 @@ export interface paths {
         post?: never;
         /**
          * 解釈のジョブを要らないものとして捨てる
-         * @description 走っていれば止める。終わっていれば結果を捨てる。**取り消しと受け取り済みを
+         * @description 走っていれば止める。終わっていれば結果を捨てる。**取り消しと結果の破棄を
          *     同じ操作にしてある。** どちらも言いたいことは「このジョブはもう要らない」で
          *     同じ（ADR 0085）。捨てたジョブは `getInterpretationJob` でも
          *     `listInterpretationJobs` でも出ない。
@@ -755,6 +758,36 @@ export interface paths {
          *     食い違うと、何も作らずに 409（`creation_conflict`）を返す（ADR 0122）。
          */
         post: operations["createItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/boards/{id}/annotations/{annotationId}/items/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ボードの ID */
+                id: components["parameters"]["BoardId"];
+                /** @description 注釈にした frame の要素 ID */
+                annotationId: components["parameters"]["AnnotationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 走っている作成が、いま何件めまで書いたかを返す
+         * @description `createItems` は書き終えてから 1 回だけ応答する。待っているあいだの画面が
+         *     件数を出すための口（ADR 0150）。**結果はここでは返さない。** 何が作られた
+         *     かは `createItems` の応答と、実行の履歴が持つ。
+         *
+         *     GitHub は読まない。走っている作成が無くても 200 で、`running` が false に
+         *     なる。
+         */
+        get: operations["getCreationProgress"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1838,10 +1871,26 @@ export interface components {
              *     と同じ作り方で、保存のあとにそちらと比べる（ADR 0123）。
              */
             interpretationInput: string;
+            /**
+             * @description このジョブが読んだ画像の要約（ADR 0148）。画像なしで読んだなら省略する。
+             *     値に意味は無く、等しいかだけを見る。画面がいまのキャンバスから書き出した
+             *     画像の要約と比べる。サーバーは画像がいまの絵と同じかを確かめられない
+             *     （ADR 0018）。
+             */
+            imageDigest?: string;
             /** @enum {string} */
             status: "running" | "succeeded" | "failed";
             /** Format: date-time */
             startedAt: string;
+            /**
+             * @description いまの絵の結果としては使えないか（ADR 0148）。`status` が `succeeded` の
+             *     ときだけ意味を持ち、ほかでは false。
+             *
+             *     true になるのは、保存で `interpretationInput` が変わったか、解釈のあとに
+             *     この注釈の run が記録されたとき。後者はそのまま作成しても 409
+             *     （`creation_conflict`）で止まる。**画像が変わったかは見ていない。**
+             */
+            outdated: boolean;
             result?: components["schemas"]["InterpretationResult"];
             error?: components["schemas"]["ErrorResponse"];
         };
@@ -1883,6 +1932,18 @@ export interface components {
         OtherItem: {
             kind: components["schemas"]["ItemKind"];
             title: string;
+        };
+        /** @description 走っている作成の進み具合（ADR 0150） */
+        CreationProgress: {
+            /**
+             * @description GitHub に書いている最中か。書く前の確かめと、書き終えて記録している
+             *     あいだは false で、`done` と `total` は 0
+             */
+            running: boolean;
+            /** @description 書き終えた件数。書いている途中の 1 件は数えない */
+            done: number;
+            /** @description この作成で書く件数 */
+            total: number;
         };
         /** @description 作成した run。途中で失敗しても、作れたぶんは items に入る */
         CreatedRun: {
@@ -3099,6 +3160,44 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description GitHub が設定されていない */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCreationProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ボードの ID */
+                id: components["parameters"]["BoardId"];
+                /** @description 注釈にした frame の要素 ID */
+                annotationId: components["parameters"]["AnnotationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 進み具合 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreationProgress"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
             /** @description GitHub が設定されていない */
             503: {
                 headers: {

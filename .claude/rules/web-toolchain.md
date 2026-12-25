@@ -64,7 +64,7 @@ props で消せない UI に外から手を入れている箇所と、ライブ�
   上げると eslint が規則を 1 つも見ないまま起動で落ちる。**外部が追いつけば
   消える固定。** 読めるようになったら、ここと `ignore` の両方を外す。
 - **`@playwright/test` は exact 指定。** devShell が渡す
-  `playwright-driver.browsers`（nixpkgs 側）と揃っていないと、要求される
+  ブラウザ（nixpkgs の `playwright-driver`）と揃っていないと、要求される
   リビジョンのブラウザが見つからず E2E が起動しない。`nix flake update` で
   `playwright-driver` が動いたら `web/package.json` も同じ値に上げる。
 

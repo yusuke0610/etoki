@@ -187,6 +187,8 @@ func NewRouter(deps Deps) *gin.Engine {
 		api.GET("/boards/:id/interpretation-jobs/:jobId", h.getInterpretationJob)
 		api.DELETE("/boards/:id/interpretation-jobs/:jobId", h.discardInterpretationJob)
 		api.POST("/boards/:id/annotations/:annotationId/items", h.createItems)
+		// 作成を待つあいだに、何件めまで書いたかを読む（ADR 0150）。
+		api.GET("/boards/:id/annotations/:annotationId/items/progress", h.getCreationProgress)
 		// 届いたか分からない書き込みを、開発者が GitHub を見て確かめた結果で解く
 		// （ADR 0126）。GitHub は読むだけだが、作成と同じく GitHub を要る口に置く。
 		api.POST("/boards/:id/annotations/:annotationId/unconfirmed/:recordId/resolution",

@@ -15,7 +15,7 @@
 | [0009](0009-partial-creation-is-recorded.md)                     | 途中まで作れた run も記録する                                                        | 採用                               |
 | [0010](0010-require-content-hash-for-creation.md)                | 作成時に解釈時点の contentHash を必須にする                                          | 採用                               |
 | [0011](0011-openapi-as-contract-ssot.md)                         | HTTP 契約の正本を OpenAPI に置き、Go と TypeScript の型を生成する                    | 採用                               |
-| [0012](0012-e2e-tests-mock-the-backend.md)                       | E2E はバックエンドを起動せず、契約の型でモックする                                   | 採用                               |
+| [0012](0012-e2e-tests-mock-the-backend.md)                       | E2E はバックエンドを起動せず、契約の型でモックする                                   | 採用（追記で改めた）               |
 | [0013](0013-reject-cross-site-browser-requests.md)               | ブラウザ由来の cross-site リクエストを Host と Origin で弾く                         | 採用                               |
 | [0014](0014-board-scoped-github-target.md)                       | 作成先の Projects v2 はボードごとに持ち、最初の作成で固定する                        | 採用                               |
 | [0015](0015-pluggable-auth-seams.md)                             | 認証は 3 つの継ぎ目で受け、GitHub App を既定実装にする                               | 一部置き換え（0106）・追記で改めた |
@@ -134,3 +134,6 @@
 | [0145](0145-keep-pending-logins-in-the-browser.md)               | 始めたログインはブラウザの cookie に持たせ、サーバーは覚えない                       | 採用                               |
 | [0146](0146-give-up-waiting-for-a-save.md)                       | 保存は待つ時間に上限を置き、応答を失ったら次の保存で書けていたかを確かめる           | 採用                               |
 | [0147](0147-fail-ci-on-flaky-e2e.md)                             | 再試行で通った E2E（flaky）でも CI を落とす                                          | 採用                               |
+| [0148](0148-keep-finished-interpretations-on-the-server.md)      | 受け取った解釈のジョブも残し、開き直したら結果を戻す                                 | 採用                               |
+| [0149](0149-close-the-excalidraw-library.md)                     | Excalidraw のライブラリの入口を閉じる                                                | 採用                               |
+| [0150](0150-show-creation-progress-from-a-separate-read.md)      | 作成の進み具合は別の口で読ませ、作成は 1 回の応答のまま待つ                          | 採用                               |

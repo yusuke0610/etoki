@@ -29,6 +29,7 @@ export function App() {
         kind: "error",
         message: failure.message,
         detail: failure.detail,
+        loginRequired: failure.loginRequired,
         ...options,
       }),
     [notify],

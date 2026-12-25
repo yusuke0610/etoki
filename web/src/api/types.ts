@@ -136,6 +136,8 @@ export type OtherItem = Schemas["OtherItem"];
 
 /** 作成した run。途中で失敗しても、作れたぶんは items に入る。 */
 export type CreatedRun = Schemas["CreatedRun"];
+/** 走っている作成が、いま何件めまで書いたか（ADR 0150）。 */
+export type CreationProgress = Schemas["CreationProgress"];
 
 /**
  * 作成を書く前に止めた 409 の本文。`ErrorResponse` に、GitHub で直されていた

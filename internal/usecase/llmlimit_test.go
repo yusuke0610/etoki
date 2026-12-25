@@ -2,6 +2,7 @@ package usecase_test
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,6 +54,40 @@ func TestLLMLimiter_RejectsBeyondMaxConcurrent(t *testing.T) {
 	// 解放すれば通る。走行数は返る。
 	acquire(t, l)()
 	second()
+}
+
+// 並行に取って返しても、枠が漏れも余りもしないこと。
+//
+// **競合の検出つき（make test-race）でだけ効くところがある。** 数え損ねは狙って
+// 起こせないので、検出なしではロックを外しても緑のまま通りうる（#619）。
+func TestLLMLimiter_ConcurrentAcquireAndRelease(t *testing.T) {
+	t.Parallel()
+
+	const callers = 8
+	l := usecase.NewLLMLimiter(usecase.LLMLimits{MaxConcurrent: callers})
+
+	var wg sync.WaitGroup
+	for range callers {
+		wg.Go(func() {
+			for range 50 {
+				release, err := l.Acquire()
+				if err != nil {
+					t.Errorf("Acquire() = %v", err)
+					return
+				}
+				release()
+			}
+		})
+	}
+	wg.Wait()
+
+	// 全部返したので、上限いっぱいまで取れて、その次は断られる。
+	for range callers {
+		acquire(t, l)
+	}
+	if _, err := l.Acquire(); !errors.Is(err, usecase.ErrConcurrencyLimited) {
+		t.Errorf("上限を超えた Acquire() = %v, want ErrConcurrencyLimited", err)
+	}
 }
 
 func TestLLMLimiter_RejectsBeyondRateLimitWithinWindow(t *testing.T) {
