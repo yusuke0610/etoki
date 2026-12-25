@@ -972,9 +972,12 @@ paths:
       operationId: listInterpretationJobs
       summary: 解釈のジョブを返す
       description: |
-        ボードを開き直したとき、走っている解釈と、終わっているが受け取って
-        いない解釈を知るための口（ADR 0085）。始めた順。**結果は含めない。**
-        取るのは `getInterpretationJob`。
+        ボードを開き直したとき、走っている解釈と、終わった解釈を知るための口
+        （ADR 0085）。始めた順。**結果は含めない。** 取るのは
+        `getInterpretationJob`。
+
+        終わったジョブは、受け取ったあとも残る（ADR 0148）。成功したものは注釈
+        ごとに新しい数件まで、どれも終わってから一定の時間まで。
 
         このボードのジョブを、始めた利用者によらず返す（ADR 0124）。
       responses:
@@ -1040,7 +1043,7 @@ paths:
       operationId: discardInterpretationJob
       summary: 解釈のジョブを要らないものとして捨てる
       description: |
-        走っていれば止める。終わっていれば結果を捨てる。**取り消しと受け取り済みを
+        走っていれば止める。終わっていれば結果を捨てる。**取り消しと結果の破棄を
         同じ操作にしてある。** どちらも言いたいことは「このジョブはもう要らない」で
         同じ（ADR 0085）。捨てたジョブは `getInterpretationJob` でも
         `listInterpretationJobs` でも出ない。
@@ -2805,7 +2808,7 @@ components:
         - `failed` … 失敗した。`error` に理由が入る。打ち手は `error.code` で分ける
 
         一覧には `result` を載せない。取るのは 1 件ずつの取得。
-      required: [id, annotationId, interpretationInput, status, startedAt]
+      required: [id, annotationId, interpretationInput, status, startedAt, outdated]
       properties:
         id:
           type: string
@@ -2816,12 +2819,29 @@ components:
           description: |
             このジョブが読んだ入力の要約。`AnnotationStatus.interpretationInput`
             と同じ作り方で、保存のあとにそちらと比べる（ADR 0123）。
+        imageDigest:
+          type: string
+          x-go-type-skip-optional-pointer: true
+          description: |
+            このジョブが読んだ画像の要約（ADR 0148）。画像なしで読んだなら省略する。
+            値に意味は無く、等しいかだけを見る。画面がいまのキャンバスから書き出した
+            画像の要約と比べる。サーバーは画像がいまの絵と同じかを確かめられない
+            （ADR 0018）。
         status:
           type: string
           enum: [running, succeeded, failed]
         startedAt:
           type: string
           format: date-time
+        outdated:
+          type: boolean
+          description: |
+            いまの絵の結果としては使えないか（ADR 0148）。`status` が `succeeded` の
+            ときだけ意味を持ち、ほかでは false。
+
+            true になるのは、保存で `interpretationInput` が変わったか、解釈のあとに
+            この注釈の run が記録されたとき。後者はそのまま作成しても 409
+            （`creation_conflict`）で止まる。**画像が変わったかは見ていない。**
         result:
           $ref: "#/components/schemas/InterpretationResult"
         error:

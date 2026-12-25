@@ -7,6 +7,9 @@ import type { CreatedRun, Granularity, InterpretationResult } from "../../api/ty
  * **無制限にはしない。** 解釈結果は epic / issue の一覧を丸ごと抱えるので、
  * 引き直すほどメモリに積み上がる。一方で、見比べるのは直近の数回なので、
  * 古いものを持ち続ける理由も無い。
+ *
+ * サーバーが残すジョブの数（`usecase.MaxFinishedJobs`）と揃えてある。ずれると、
+ * 開き直す前後で選べる結果の数が変わる（ADR 0148）。
  */
 export const MAX_INTERPRETATIONS = 5;
 
@@ -17,16 +20,17 @@ export const MAX_INTERPRETATIONS = 5;
  * **文字側はサーバーが、画像は画面が持つ。** 文字・名前・粒度・種別・矢印の
  * つながりは保存済みシーンから読むので、サーバーが要約を返す
  * （`InterpretationJob.interpretationInput`）。画像はキャンバスから書き出す
- * （ADR 0018）ので、送った画像の要約を手元で持つ。
+ * （ADR 0018）ので、いまの画像の要約は画面が作る。読んだ画像の要約はジョブが
+ * 名乗る（`InterpretationJob.imageDigest`、ADR 0148）。
  */
 export type InterpretationBasis = {
   /** サーバーが返した文字側の入力の要約。値に意味は無く、等しいかだけを見る。 */
   input: string;
   /**
-   * 送った画像の要約（`imageDigest`）。画像なしで読んだなら null。
+   * 画像の要約（`imageDigest`）。画像なしなら null。
    *
-   * **省略は「知らない」。** 開き直して戻したジョブは、どの画像を送ったかが
-   * 手元に無い。知らないものを同じと読まず、保存のあとは捨てる。
+   * **省略は「知らない」。** いまのキャンバスから書き出せなかったとき。知らない
+   * ものを同じと読まず、保存のあとは捨てる。
    */
   image?: string | null;
 };
@@ -40,7 +44,17 @@ export type InterpretationRun = {
    * 使うと、表示のために持っている値が識別子を兼ねることになる。
    */
   id: number;
-  /** 実行時刻（ISO 8601）。どれがいつのものかを並べて見せるために持つ。 */
+  /**
+   * この結果のジョブ。**受け取ったあとも、サーバーに残っている**（ADR 0148）。
+   * 結果を捨てるときと、作成したときに、ジョブも捨てるために持つ。
+   */
+  jobId: string;
+  /**
+   * 始めた時刻（ISO 8601）。どれがいつのものかを並べて見せるために持つ。
+   *
+   * **サーバーの時刻を使う。** 受け取った時刻にすると、開き直して戻した結果が
+   * 全部「いま」になる。
+   */
   at: string;
   /**
    * 実行したときの粒度。
@@ -57,6 +71,12 @@ export type InterpretationRun = {
   result: InterpretationResult;
   /** この解釈が読んだ入力。保存のあとに残すかを決める（ADR 0123）。 */
   basis: InterpretationBasis;
+  /**
+   * 開き直して戻したとき、いまのキャンバスの画像が読んだ画像と一致しなかった
+   * （ADR 0148）。**「違う」とは言い切れない。** 画面の倍率が違う端末では、変えて
+   * いない絵でも一致しない。捨てずに出して、そのことを言う。
+   */
+  mayDiffer?: boolean;
   /**
    * この解釈から作ったもの。作成の 1 回ごとに 1 要素で、古い順。
    *
@@ -183,17 +203,39 @@ export function cancelFailed(
  * 新しいものを先頭に積み、上限を超えたぶんは古いほうから落とす。積んだものを
  * そのまま選択する。引き直した直後に出ているのが前の結果では、押した操作と
  * 画面が食い違う。
+ *
+ * **開き直しで先に戻していたら、積まずにそれを選ぶ**（ADR 0148）。手直しと作成の
+ * 結果は、先に在るほうの id に結び付いている。
  */
 export function addInterpretation(
   prev: InterpretationState = emptyInterpretation,
   run: InterpretationRun,
 ): InterpretationState {
+  const known = prev.runs.find((r) => r.jobId === run.jobId);
   return {
     running: false,
     failure: undefined,
-    runs: [run, ...prev.runs].slice(0, MAX_INTERPRETATIONS),
-    selectedId: run.id,
+    runs: known ? prev.runs : [run, ...prev.runs].slice(0, MAX_INTERPRETATIONS),
+    selectedId: (known ?? run).id,
   };
+}
+
+/**
+ * 開き直して、サーバーに残っていた結果を戻す（ADR 0148）。`restored` は新しい順。
+ *
+ * **開いてから絵解いた結果の後ろに置き、選択も動かさない。** 引くのを待つあいだに
+ * 絵解いた結果のほうが新しい。走っているものと失敗の知らせにも触らない。
+ */
+export function restoreInterpretations(
+  prev: InterpretationState = emptyInterpretation,
+  restored: readonly InterpretationRun[],
+): InterpretationState {
+  const known = new Set(prev.runs.map((r) => r.jobId));
+  const runs = [...prev.runs, ...restored.filter((r) => !known.has(r.jobId))].slice(
+    0,
+    MAX_INTERPRETATIONS,
+  );
+  return { ...prev, runs, selectedId: prev.selectedId ?? runs[0]?.id ?? null };
 }
 
 /** 解釈に失敗した。過去の結果と選択は残す。 */
@@ -257,6 +299,19 @@ export function sameBasis(
   return read.input === now.input && read.image === now.image;
 }
 
+/**
+ * いまの入力で読んだのと同じ解釈だけを残す。残すものは、いまの画像と一致したので
+ * 「違うかもしれない」の印も外す。
+ */
+export function sameRuns(
+  runs: readonly InterpretationRun[],
+  now: InterpretationBasis | undefined,
+): InterpretationRun[] {
+  return runs
+    .filter((r) => sameBasis(r.basis, now))
+    .map((r) => (r.mayDiffer ? { ...r, mayDiffer: undefined } : r));
+}
+
 /** `keepUnchanged` の答え。 */
 export type KeptInterpretation = {
   /** 残した状態。残すものが無ければ undefined。 */
@@ -283,7 +338,7 @@ export function keepUnchanged(
   prev: InterpretationState,
   now: InterpretationBasis | undefined,
 ): KeptInterpretation {
-  const runs = prev.runs.filter((r) => sameBasis(r.basis, now));
+  const runs = sameRuns(prev.runs, now);
   const keepsJob = prev.running && sameBasis(prev.jobBasis, now);
   const intact = runs.length === prev.runs.length && (!prev.running || keepsJob);
 
@@ -306,6 +361,21 @@ export function selectedInterpretation(
 ): InterpretationRun | undefined {
   if (!state) return undefined;
   return state.runs.find((r) => r.id === state.selectedId);
+}
+
+/**
+ * まだ作っていない解釈の結果が手元にあるか。一覧のカードに出す（ADR 0148）。
+ *
+ * **作成したあとは、それより前に読んだ結果を数えない。** 同じ絵の run が増えたので、
+ * 作成しても 409 で止まる（ADR 0122）。数えると、作り終えた絵に「まだ見ていない
+ * 結果がある」と読める印が残る。
+ */
+export function hasUsableResult(state: InterpretationState | undefined): boolean {
+  if (!state) return false;
+  const created = state.runs.flatMap((r) => (r.created ?? []).map((c) => c.runId));
+  if (created.length === 0) return state.runs.length > 0;
+  const last = Math.max(...created);
+  return state.runs.some((r) => !r.created && r.result.baseRunId === last);
 }
 
 /**

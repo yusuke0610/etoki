@@ -1,9 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { holdSave } from "./helpers/api";
 import {
   annotationCard,
   annotationDetail,
+  drawInsideShownFrame,
   drawRectangle,
   interpret,
   openAnnotationDetail,
@@ -27,59 +28,6 @@ import { ANNOTATION_IDS, baseMock } from "./helpers/fixtures";
 
 /** 結果の 1 件目のタイトル。解釈が出ているかをこれで見る。 */
 const FIRST_TITLE = "1 件目のタイトル";
-
-/**
- * 詳細の「キャンバスで見る」で寄せた frame の中に、矩形を 1 つ描く。
- *
- * 寄せるとその frame がキャンバスの真ん中に来る。印（`.annotation-overlay-frame`）
- * は frame の上に重ねて描いてあるので、寄せ終わって動かなくなった、真ん中を含む
- * 印の中に描けば frame の中に入る。入ったかは保存したシーンで確かめる。
- */
-async function drawInsideShownFrame(page: Page): Promise<void> {
-  const canvasBox = await page.locator(".excalidraw canvas").first().boundingBox();
-  if (!canvasBox) throw new Error("キャンバスが表示されていない");
-
-  // 寄せるのは動きを付けてあるので、印が止まるまで待つ。
-  let last: string | null = null;
-  await expect
-    .poll(async () => {
-      const boxes = await page.locator(".annotation-overlay-frame").evaluateAll((els) =>
-        els.map((el) => {
-          const r = el.getBoundingClientRect();
-          return { x: r.x, y: r.y, width: r.width, height: r.height };
-        }),
-      );
-      const cx = canvasBox.x + canvasBox.width / 2;
-      const cy = canvasBox.y + canvasBox.height / 2;
-      const shown = boxes.find(
-        (b) => b.x < cx && cx < b.x + b.width && b.y < cy && cy < b.y + b.height,
-      );
-      const key = shown ? JSON.stringify(shown) : null;
-      const settled = key !== null && key === last;
-      last = key;
-      return settled;
-    })
-    .toBe(true);
-  const frame = JSON.parse(last ?? "null") as {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  };
-
-  // 図形ツールはショートカットで選ぶ（`drawRectangle` と同じ）。キャンバスに焦点を
-  // 移すために frame の中の何も無いところを押してから選ぶ。
-  await page.mouse.click(frame.x + frame.width * 0.2, frame.y + frame.height * 0.8);
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("r");
-  await page.mouse.move(frame.x + frame.width * 0.4, frame.y + frame.height * 0.4);
-  await page.mouse.down();
-  await page.mouse.move(frame.x + frame.width * 0.6, frame.y + frame.height * 0.6, {
-    steps: 10,
-  });
-  await page.mouse.up();
-  await expect(page.getByRole("button", { name: "元に戻す" })).toBeEnabled();
-}
 
 test.describe("保存のあとに残す解釈", () => {
   test("描き足した絵の解釈だけを捨て、変えていない絵の解釈は残す", async ({ page }) => {
