@@ -114,7 +114,7 @@ LOAD_ENV := set -a; [ -f $(ENV_FILE) ] && . ./$(ENV_FILE); set +a;
 
 .PHONY: help setup dev dev-api dev-web build build-api build-web build-fakeupstream start \
         try-fake fake-stack measure-llm dist image image-check \
-        test test-go test-web test-scripts test-e2e test-e2e-stack lint lint-go lint-web lint-docs lint-fmt \
+        test test-go test-race test-web test-scripts test-e2e test-e2e-stack lint lint-go lint-web lint-docs lint-fmt \
         lint-nix lint-actions lint-sh lint-rules fmt \
         codegen codegen-go codegen-web migrate token-report mutate clean reset-db vulncheck audit-web
 
@@ -294,6 +294,14 @@ test: test-go test-web test-scripts ## Go / フロントエンド / scripts の�
 
 test-go: ## Go のテストのみ実行する
 	go test ./...
+
+test-race: ## Go のテストを競合の検出つきで実行する（test には含めない）
+	@# 絵解きのジョブ、LLM の枠、ボードのロックはプロセスの中の共有の状態に寄りかかる
+	@# （ADR 0044 / 0085）。競合を入れてもふつうのテストは緑のままなので、別に回す。
+	@# test に含めないのは、ビルドし直しと計測で何倍も掛かり、手元の検査を毎回
+	@# 遅くするため。CI では PR ごとに別の job で回る（#619）。
+	@# 競合の検出には cgo（C コンパイラ）が要る。devShell の stdenv が渡す。
+	go test -race ./...
 
 test-web: ## フロントエンドのテストのみ実行する
 	cd $(WEB_DIR) && bun run test
