@@ -83,6 +83,45 @@ func TestProgress_IsClearedWhenCreationEnds(t *testing.T) {
 	}
 }
 
+// 書き終えて記録しているあいだは、もう GitHub に書いていない。契約の `running` は
+// 書いている最中だけ true。途中で止まったときの記録でも同じ。
+func TestProgress_IsNotRunningWhileRecording(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]*fakeGitHub{
+		"書き終えた":   {fields: projectFields()},
+		"途中で失敗した": {fields: projectFields(), failOnTitle: "返金導線の整理"},
+	}
+	for name, gh := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			mappings := &fakeMappings{}
+			svc := newCreationService(t, gh, mappings)
+			recording := 0
+			mappings.beforeSaveRun = func() {
+				recording++
+				got, err := svc.Progress(t.Context(), "board-1", "annot-1")
+				if err != nil {
+					t.Errorf("Progress() = %v", err)
+				}
+				if got != (usecase.CreationProgress{}) {
+					t.Errorf("記録しているあいだの進み具合 = %+v, want 書いていない", got)
+				}
+			}
+
+			_, err := svc.Create(
+				t.Context(), "board-1", "annot-1", currentContentHash(t), nil, interpretation(), nil)
+			if failed := gh.failOnTitle != ""; failed != (err != nil) {
+				t.Fatalf("Create() = %v", err)
+			}
+			if recording != 1 {
+				t.Errorf("記録した回数 = %d, want 1", recording)
+			}
+		})
+	}
+}
+
 func TestProgress_UnknownBoard(t *testing.T) {
 	t.Parallel()
 

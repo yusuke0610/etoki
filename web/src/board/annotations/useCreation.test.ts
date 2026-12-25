@@ -144,7 +144,7 @@ describe("useCreation", () => {
       vi.useFakeTimers();
       const response = deferred<CreatedRun>();
       vi.spyOn(boardsApi, "createItems").mockReturnValue(response.promise);
-      const { hook } = setup();
+      const { hook, onRunRecorded } = setup();
       act(() => {
         void hook.result.current.creation.create("a1", 3, interpretation);
       });
@@ -152,7 +152,7 @@ describe("useCreation", () => {
         act(async () => {
           await vi.advanceTimersByTimeAsync(PROGRESS_INTERVAL_MS);
         });
-      return { hook, response, tick };
+      return { hook, response, tick, onRunRecorded };
     }
 
     it("書き終えた件数を見に行き、書いていないあいだの 0 では上書きしない", async () => {
@@ -160,6 +160,7 @@ describe("useCreation", () => {
         .spyOn(boardsApi, "creationProgress")
         .mockResolvedValueOnce({ running: false, done: 0, total: 0 })
         .mockResolvedValueOnce({ running: true, done: 2, total: 5 })
+        .mockResolvedValueOnce({ running: true, done: 3, total: 5 })
         .mockResolvedValue({ running: false, done: 0, total: 0 });
       const { hook, tick } = startHeld();
       // すぐ終わる作成では問い合わせない。
@@ -169,14 +170,19 @@ describe("useCreation", () => {
       expect(progress).toHaveBeenCalledWith("b1", "a1");
       expect(hook.result.current.creation.states.a1).toEqual({ status: "running" });
       await tick();
-      const shown = {
+      expect(hook.result.current.creation.states.a1).toEqual({
         status: "running",
         progress: { running: true, done: 2, total: 5 },
-      };
-      expect(hook.result.current.creation.states.a1).toEqual(shown);
+      });
       await tick();
-      expect(progress).toHaveBeenCalledTimes(3);
-      expect(hook.result.current.creation.states.a1).toEqual(shown);
+      const last = {
+        status: "running",
+        progress: { running: true, done: 3, total: 5 },
+      };
+      expect(hook.result.current.creation.states.a1).toEqual(last);
+      await tick();
+      expect(progress).toHaveBeenCalledTimes(4);
+      expect(hook.result.current.creation.states.a1).toEqual(last);
     });
 
     it("見に行けなくても、作成は失敗にせず、続けて見に行く", async () => {
@@ -191,6 +197,27 @@ describe("useCreation", () => {
       expect(hook.result.current.creation.states.a1).toMatchObject({
         progress: { done: 1 },
       });
+    });
+
+    // 切れると: ボードを移ったあとも、作成の応答が返るまで 1 秒おきに問い合わせる。
+    it("画面を離れたら見に行くのをやめ、作成の応答は受け取る", async () => {
+      const progress = vi
+        .spyOn(boardsApi, "creationProgress")
+        .mockResolvedValue({ running: true, done: 1, total: 5 });
+      const { hook, response, tick, onRunRecorded } = startHeld();
+      await tick();
+      expect(progress).toHaveBeenCalledTimes(1);
+
+      hook.unmount();
+      await tick();
+      await tick();
+      expect(progress).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        response.resolve(created);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(onRunRecorded).toHaveBeenCalledWith("b1");
     });
 
     it("作成が終わったら見に行くのをやめ、遅れて届いた件数で結果を消さない", async () => {

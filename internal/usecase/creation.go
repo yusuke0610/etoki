@@ -300,9 +300,11 @@ func (s *CreationService) Create(
 
 	// 待っている画面に見せる件数（ADR 0150）。書き込みの順番にも記録にも関わらない。
 	wrote, finish := s.progress.start(boardID, annotationID, len(c.in.Items))
-	defer finish()
+	defer finish() // 書いている途中で panic しても残さない。2 度呼んでもよい。
 
 	items, createErr := s.applyItems(ctx, c, run.CreatedAt, wrote)
+	// **記録の前に消す。** 記録しているあいだは、もう GitHub に書いていない。
+	finish()
 	return s.recordRun(ctx, run, items, createErr)
 }
 
