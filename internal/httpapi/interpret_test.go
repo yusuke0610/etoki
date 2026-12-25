@@ -826,3 +826,60 @@ func TestInterpretJobs_ReportsInterpretationInput(t *testing.T) {
 			states[0].InterpretationInput, job.InterpretationInput)
 	}
 }
+
+// 開き直した画面が結果を戻すかを決める材料を、一覧でも取得でも返す（ADR 0148）。
+// 一覧に載らないと、画面は使えない結果まで 1 件ずつ取りに行く。
+func TestInterpretationJobs_ReturnsWhatReopenNeeds(t *testing.T) {
+	t.Parallel()
+
+	r := newInterpretRouter(t, &stubLLM{text: validInterpretation})
+	id := createBoard(t, r, "設計会")
+	version := saveAnnotatedScene(t, r, id)
+
+	// 値は testdata/image-digest.json の 1 つ目の case。
+	const wantDigest = "e941e6bd57ca5f05cc3b137b81225b0dd7de2f6bbf0a7311a5e509c80dfe9e99"
+	body := map[string]any{"image": map[string]any{"mediaType": "image/png", "data": "iVBORw0K"}}
+	started := startInterpretation(t, r, id, "annot-1", body)
+	if started.ImageDigest != wantDigest {
+		t.Errorf("始めたジョブの imageDigest = %q, want %q", started.ImageDigest, wantDigest)
+	}
+	job := interpretAndWait(t, r, id, "annot-1", body)
+
+	read := func() (one, listed apitypes.InterpretationJob) {
+		t.Helper()
+		rec := do(t, r, http.MethodGet, jobPath(id, job.ID), nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET job: status = %d (%s)", rec.Code, rec.Body)
+		}
+		one = decode[apitypes.InterpretationJob](t, rec)
+		rec = do(t, r, http.MethodGet, jobPath(id, ""), nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET jobs: status = %d (%s)", rec.Code, rec.Body)
+		}
+		for _, j := range decode[[]apitypes.InterpretationJob](t, rec) {
+			if j.ID == job.ID {
+				return one, j
+			}
+		}
+		t.Fatal("終わったジョブが一覧に無い")
+		return
+	}
+
+	one, listed := read()
+	for name, got := range map[string]apitypes.InterpretationJob{"取得": one, "一覧": listed} {
+		if got.ImageDigest != wantDigest || got.Outdated {
+			t.Errorf("%s = (%q, outdated %v), want (%q, false)", name, got.ImageDigest, got.Outdated, wantDigest)
+		}
+	}
+
+	// 注釈の消えたシーンを保存すると、どちらにも印が付く。
+	rec := do(t, r, http.MethodPut, "/api/boards/"+id+"/scene",
+		saveSceneBody(`{"type":"excalidraw","elements":[]}`, version))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save scene: %d %s", rec.Code, rec.Body)
+	}
+	one, listed = read()
+	if !one.Outdated || !listed.Outdated {
+		t.Errorf("保存のあとの outdated = (取得 %v, 一覧 %v), want 両方 true", one.Outdated, listed.Outdated)
+	}
+}

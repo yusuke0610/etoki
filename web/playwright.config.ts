@@ -39,13 +39,16 @@ export default defineConfig({
 
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
+  // **再試行で通っても落とす**（ADR 0147）。再試行は緑にするためではなく、
+  // 不安定なのか壊れているのかを分け、2 回目の trace を残すために置く。
   retries: process.env.CI ? 2 : 0,
+  failOnFlakyTests: !!process.env.CI,
   // Excalidraw のキャンバスは描画が重い。CI では並列度を 2 に抑えて、
   // 実装ではなくマシンの都合で落ちるのを避ける。1 にするとランナー（4 vCPU）が
   // 遊んだまま全件を直列に回し、CI の 8 割が E2E 待ちになっていた（#269）。
   // 同じ大きさの手元では、2 にしても 1 のときに無かった失敗や flaky は
   // 出なかった。4 では flaky が出た。
-  // 上げるなら、retries に吸われて緑のまま延びていないかを CI のログで見てから。
+  // 上げるなら、flaky で落ちる回が増えないかを CI で見てから。
   workers: process.env.CI ? 2 : undefined,
 
   reporter: process.env.CI
