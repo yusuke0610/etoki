@@ -49,3 +49,22 @@ E2E はコミット前と CI で回す。
   も同じバージョンに上げる必要がある。片方だけ動かすと E2E が起動しない。
 - キャンバスの操作は Excalidraw のショートカットに依存する。ライブラリ更新で
   ショートカットが変わると `scene.spec.ts` が落ちる。
+
+## 追記（2026-12-25）: devShell が渡すブラウザを Chromium だけにする
+
+`playwright-driver.browsers` は Firefox と WebKit も含む。E2E は Chromium でしか
+回さないのに、`make setup` は CI でも手元でも全部を落としていた。main の CI が、
+使わない WebKit の取得の失敗で落ちたこともある（2026-10-16）。
+
+**`selectBrowsers` で Firefox と WebKit を外す。** ブラウザとその依存は
+約 2.4 GB（323 パス）から約 1.0 GB（131 パス）に減る。バージョンの揃え方（上の「決定」）は
+変わらない。
+
+採らなかった案:
+
+- **nixpkgs の `browsers-chromium` を使う。** 名前は合うが、headless の起動に要る
+  `chromium-headless-shell` が入っておらず、E2E が起動しない。
+- **`chromium-headless-shell` だけにする。** さらに半分になるが、画面を出して
+  調べる `--headed` が使えなくなる。
+
+ほかのブラウザでも E2E を回すと決めたら、ここで外したものを戻す。

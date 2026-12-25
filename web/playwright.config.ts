@@ -8,7 +8,7 @@ import { defineConfig, devices } from "@playwright/test";
  * テストが鍵とネットワークに依存する。ここで確かめたいのは「開発者が押した
  * ときだけ動く」という画面側の約束であって、外部連携そのものではない。
  *
- * ブラウザは devShell（`playwright-driver.browsers`）が提供する。
+ * ブラウザは devShell（nixpkgs の `playwright-driver`）が提供する。
  * `PLAYWRIGHT_BROWSERS_PATH` は shellHook で設定済みなので、ここでは触らない。
  */
 
