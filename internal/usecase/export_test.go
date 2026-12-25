@@ -8,6 +8,7 @@ var (
 	ConnectionsSection       = connectionsSection
 	ConnectionsSectionMaxLen = connectionsSectionMaxLen
 	ParseInterpretation      = parseInterpretation
+	ImageDigest              = imageDigest
 )
 
 // InterpretationJobTimeout は解釈のジョブが走り続けてよい上限を返す。

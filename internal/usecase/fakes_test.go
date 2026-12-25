@@ -56,6 +56,9 @@ type fakeBoards struct {
 	files map[string]string
 	// saved は最後に書かれた保存。何を足して何を参照として渡したかを見る。
 	saved *port.SceneWrite
+	// afterFind は Find が返す値を読み終えたあとに呼ぶ。読んでから使うまでの
+	// あいだに別のタブが動いた並びを作る。
+	afterFind func()
 }
 
 // Find は ID を突き合わせる。操作者では絞らない（ADR 0124）。
@@ -64,6 +67,9 @@ func (f *fakeBoards) Find(_ context.Context, id string) (*port.Board, error) {
 		return nil, nil
 	}
 	b := *f.board
+	if f.afterFind != nil {
+		f.afterFind()
+	}
 	return &b, nil
 }
 

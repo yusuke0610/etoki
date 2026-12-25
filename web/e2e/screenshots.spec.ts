@@ -26,6 +26,7 @@ import {
   picker,
   saveScene,
   startNewBoard,
+  waitForBoard,
   openPremiseDialog,
   openUsageGuide,
 } from "./helpers/board";
@@ -38,6 +39,7 @@ import {
   baseMock,
   board,
   createdRun,
+  drawElsewhere,
   editedOnGitHubConflict,
   historyRuns,
   interpretation,
@@ -295,6 +297,24 @@ test.describe("スクリーンショット", () => {
     await interpret(card);
     await detail.getByText(/作るものは無い、と読みました/).waitFor();
     await shot(page, "63-nothing-to-create");
+  });
+
+  // 開き直して戻した結果（ADR 0148）。カードの 1 行と、画像が一致しなかったときの
+  // 文を撮る。
+  test("開き直して戻した結果を撮る", async ({ page }) => {
+    const mock = await openBoardWithMock(page, baseMock());
+    await interpret(annotationCard(page, "ログイン"));
+    await annotationDetail(page, "ログイン").getByLabel("1 件目のタイトル").waitFor();
+
+    drawElsewhere(mock, ANNOTATION_IDS.uncreated);
+    await page.reload();
+    await waitForBoard(page, BOARD_NAME);
+    await page.getByText("絵解いた結果があります。").waitFor();
+    await shot(page, "96-restored-card");
+
+    const detail = await openAnnotationDetail(page, "ログイン");
+    await detail.getByText(/いまの絵と違うかもしれません/).waitFor();
+    await shot(page, "97-restored-may-differ");
   });
 
   // 1 回の呼び出しを待つ上限に当たった時間切れ（#444）。鍵ではなく待つ上限を

@@ -1,0 +1,30 @@
+{
+  "rule": "メディアタイプ・改行・base64（標準の字母、詰め物あり）をつないだ文字列の SHA-256 を 16 進で書く",
+  "why": "この計算は Go（internal/usecase/interpretation_jobs.go の imageDigest）と TypeScript（web/src/excalidraw/image.ts の imageDigest）の 2 箇所にある。サーバーはジョブが読んだ画像の要約を返し、画面はいまのキャンバスから書き出した画像の要約と比べる（ADR 0148）。片方だけ変えると、変えていない絵の結果まで「違う」と読み、保存のたびに捨てる。判定対象をここに置いて両方から読ませる。",
+  "cases": [
+    {
+      "name": "バイト列の長さが 3 の倍数",
+      "mediaType": "image/png",
+      "data": "iVBORw0K",
+      "digest": "e941e6bd57ca5f05cc3b137b81225b0dd7de2f6bbf0a7311a5e509c80dfe9e99"
+    },
+    {
+      "name": "base64 の末尾に詰め物が 1 つ付く",
+      "mediaType": "image/png",
+      "data": "iVBORw0KGgo=",
+      "digest": "daf0baa821ed7e9cd25b11c0f6e59de2db2a3e959a97850ed531b9884db1c0e5"
+    },
+    {
+      "name": "base64 の末尾に詰め物が 2 つ付く",
+      "mediaType": "image/png",
+      "data": "iVBORw==",
+      "digest": "e1ba80573fbce6c18ad652b47b5d7c529c912e011eb92538df1590073c13d3f9"
+    },
+    {
+      "name": "base64url と違う字（+ と /）が出る",
+      "mediaType": "image/png",
+      "data": "++///v+/",
+      "digest": "afe5670a1b0118ee9be6683400e8dfac406de4245ff6c039c10eea2244d9ae6a"
+    }
+  ]
+}
