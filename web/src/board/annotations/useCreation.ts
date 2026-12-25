@@ -8,6 +8,7 @@ import {
 import type { AnnotationStatus, CreatedRun, Interpretation } from "../../api/types";
 import type { Exclusion } from "../exclusion";
 import { createGenerations } from "../generation";
+import { watchCreationProgress } from "./creationProgress";
 import type { CreationState } from "./panelShared";
 
 type Options = {
@@ -90,9 +91,20 @@ export function useCreation({
       await exclusive.run("creating", async () => {
         const generation = generations.start(annotationId);
         setStates((prev) => ({ ...prev, [annotationId]: { status: "running" } }));
+        // 待っているあいだだけ件数を見に行く（ADR 0150）。**見るのをやめても作成は
+        // 止まらない。** 結果は下の応答が持つ。
+        const stopWatching = watchCreationProgress(boardId, annotationId, (progress) => {
+          setStates((prev) =>
+            prev[annotationId]?.status === "running"
+              ? { ...prev, [annotationId]: { status: "running", progress } }
+              : prev,
+          );
+        });
 
         try {
-          const run = await boardsApi.createItems(boardId, annotationId, interpretation);
+          const run = await boardsApi
+            .createItems(boardId, annotationId, interpretation)
+            .finally(stopWatching);
           // **応答が届いたら run は記録されている。** 作成の口が 201 で返すのは
           // run を記録したときだけで、途中で失敗しても作れたぶんは記録してから
           // 返す（ADR 0009）。失敗の応答（catch に落ちるもの）は記録していない。

@@ -1,6 +1,7 @@
 import { type Failure } from "../../api/errorMessage";
 import type {
   CreatedRun,
+  CreationProgress,
   EditedDraftIssue,
   SyncRun,
   UnavailableDraftIssue,
@@ -16,7 +17,11 @@ import type {
 
 /** 注釈 1 つぶんの作成の進み具合。 */
 export type CreationState =
-  | { status: "running" }
+  | {
+      status: "running";
+      /** いま何件めまで書いたか（ADR 0150）。読めるまでは無い。 */
+      progress?: CreationProgress;
+    }
   | { status: "done"; run: CreatedRun }
   | {
       status: "error";

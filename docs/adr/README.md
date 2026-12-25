@@ -134,3 +134,4 @@
 | [0145](0145-keep-pending-logins-in-the-browser.md)               | 始めたログインはブラウザの cookie に持たせ、サーバーは覚えない                       | 採用                               |
 | [0146](0146-give-up-waiting-for-a-save.md)                       | 保存は待つ時間に上限を置き、応答を失ったら次の保存で書けていたかを確かめる           | 採用                               |
 | [0147](0147-fail-ci-on-flaky-e2e.md)                             | 再試行で通った E2E（flaky）でも CI を落とす                                          | 採用                               |
+| [0150](0150-show-creation-progress-from-a-separate-read.md)      | 作成の進み具合は別の口で読ませ、作成は 1 回の応答のまま待つ                          | 採用                               |

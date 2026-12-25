@@ -9,6 +9,7 @@ import type {
   BoardSummary,
   Capabilities,
   CreatedRun,
+  CreationProgress,
   DetachedAnnotation,
   ErrorResponse,
   Interpretation,
@@ -112,6 +113,11 @@ export type ApiMock = {
    */
   jobDiscards: string[];
   createItems: Reply<CreatedRun>;
+  /**
+   * 作成を待つあいだに返す件数（ADR 0150）。無ければ「走っていない」を返す。
+   * 作成を止めておくなら `holdCreation`。
+   */
+  creationProgress?: Reply<CreationProgress>;
   /**
    * 作成で受け取ったリクエストボディ。届いた順に積む。
    *
@@ -410,6 +416,16 @@ async function holdRoute(
     await hold;
     await route.fallback();
   });
+}
+
+/** 作成を「作成中」のまま止める。解決するまで応答を返さない。 */
+export function holdCreation(page: Page, hold: Promise<void>): Promise<void> {
+  return holdRoute(
+    page,
+    (url) => /^\/api\/boards\/[^/]+\/annotations\/[^/]+\/items$/.test(url.pathname),
+    "POST",
+    hold,
+  );
 }
 
 /** 保存を「保存中」のまま止める。解決するまで応答を返さない。 */

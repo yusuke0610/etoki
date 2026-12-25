@@ -34,7 +34,10 @@ export type CreateControl =
       running: boolean;
       /** 押せない理由。押せるなら null（表は `exclusion.ts` と `blockingReasons`）。 */
       blocked: string | null;
-      /** 押せるときに出す、取り消せないことと作る先の文。 */
+      /**
+       * 押せるときに出す、取り消せないことと作る先の文。作成中は、何件めまで
+       * 書いたか（`creatingNotice`）。
+       */
       notice: string;
       /** ボタンの文言。待つあいだと押す前（`createButtonLabel`）。 */
       label: { idle: string; running: string };

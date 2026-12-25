@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { SyncItem } from "../../api/types";
-import { createButtonLabel, creationNotice, leftBehindParentNote } from "./itemSummary";
+import {
+  createButtonLabel,
+  creatingNotice,
+  creationNotice,
+  leftBehindParentNote,
+} from "./itemSummary";
 
 const TARGET = "acme/web › #1 ロードマップ";
 
@@ -85,6 +90,22 @@ describe("leftBehindParentNote", () => {
   it("触らないものに issue が無ければ、何も言わない", () => {
     expect(leftBehindParentNote(renamed, [item("epic", "通知")])).toBeUndefined();
     expect(leftBehindParentNote(renamed, [])).toBeUndefined();
+  });
+});
+
+describe("creatingNotice（ADR 0150）", () => {
+  it("読めるまでは、書く件数だけを言う", () => {
+    expect(creatingNotice({ create: 2, update: 1 }, undefined)).toBe(
+      "3 件を GitHub に 1 件ずつ書いています。タブを閉じるか再読込すると、途中で止まります。",
+    );
+  });
+
+  it("読めたら、何件めまで書いたかを言う", () => {
+    expect(
+      creatingNotice({ create: 2, update: 1 }, { running: true, done: 1, total: 3 }),
+    ).toBe(
+      "3 件のうち 1 件を GitHub に書きました。タブを閉じるか再読込すると、途中で止まります。",
+    );
   });
 });
 
