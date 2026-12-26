@@ -13,7 +13,42 @@
       "Bash(make lint:*)",
       "Bash(make test:*)",
       "Bash(make test-e2e:*)",
-      "Bash(go test:*)"
+      "Bash(go test:*)",
+      "Bash(git fetch origin main)",
+      "Bash(git switch --no-track -c * origin/main)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git push -u origin HEAD)",
+      "Bash(gh pr ready * -R yusuke0610/etoki)",
+      "Bash(gh pr edit * -R yusuke0610/etoki --body-file tmp/*)",
+      "Bash(gh search commits:*)",
+      "Bash(make test-race)",
+      "Bash(make test-e2e-stack)",
+      "Bash(make codegen)",
+      "Bash(make fmt)",
+      "Bash(make mutate:*)",
+      "Bash(bunx vitest run:*)",
+      "Bash(bunx playwright test:*)",
+      "Bash(.claude/skills/triage/issues.sh)",
+      "Bash(.claude/skills/pr-watch/status.sh:*)",
+      "Bash(echo:*)"
+    ],
+    "ask": [
+      "Bash(gh pr merge:*)",
+      "Bash(gh api *PUT*)",
+      "Bash(gh api *PATCH*)",
+      "Bash(gh api *DELETE*)",
+      "Bash(gh api *mutation*erge*)",
+      "Bash(gh api */merges*)"
+    ],
+    "deny": [
+      "Bash(git push *--force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git push -uf*)",
+      "Bash(git push * -uf*)",
+      "Bash(git push *+*)",
+      "Bash(git push *--mirror*)"
     ]
   }
 }

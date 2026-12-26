@@ -137,3 +137,4 @@
 | [0148](0148-keep-finished-interpretations-on-the-server.md)      | 受け取った解釈のジョブも残し、開き直したら結果を戻す                                 | 採用                               |
 | [0149](0149-close-the-excalidraw-library.md)                     | Excalidraw のライブラリの入口を閉じる                                                | 採用                               |
 | [0150](0150-show-creation-progress-from-a-separate-read.md)      | 作成の進み具合は別の口で読ませ、作成は 1 回の応答のまま待つ                          | 採用                               |
+| [0151](0151-review-at-the-issue-and-the-pr.md)                   | push の確認を外し、人が見る場所を issue と PR に置く                                 | 採用                               |

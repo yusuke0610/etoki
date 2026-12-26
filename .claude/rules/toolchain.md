@@ -14,7 +14,7 @@ paths:
   - "flake.lock"
   # YAML の検査を足す・変える日に触る先。
   - ".github/workflows/**"
-  # Bash(gh api:*) の許可。
+  # 権限（allow / ask / deny）の形。
   - ".claude/settings.json"
 ---
 
@@ -47,8 +47,19 @@ paths:
 - **`ci.yml` の job 名は、main のルールセット「Require CI」の必須の check 名。**
   ルールセットはリポジトリの設定でコメントを書けないので、ここに置く。名前を
   変える・job を足す・減らす手順は `CONTRIBUTING.md`「必須の check」（ADR 0133）。
-- **`.claude/settings.json` の `Bash(gh api:*)` は読み取りに限定できない。**
-  許可のパターンはコマンドの前方一致なので、`gh api -X POST` も同じ許可に入る。
-  `pr-review` の指摘取得とスレッド解決に要るので入れているが、**書き込みも
-  通す判断**であって、うっかり広いわけではない。JSON にコメントを書けないので
-  ここに置いてある。
+- **`.claude/settings.json` の権限。** 判断は ADR 0151。JSON にコメントを書けない
+  ので、形の理由をここに置く。
+  - **`Bash(gh api:*)` は読み取りに限定できない。** `gh api -X POST` も同じ許可に
+    入る。指摘の取得と返信、PR の作成に要るので入れていて、**POST も通す判断。**
+    マージに届くものは、`allow` より先に見られる `ask` で当てる。
+  - **`ask` は `-X PUT` ではなく、値（`*PUT*`）で当てる。** `gh api -X PUT:*` と
+    書くと、後ろに置いた `-X PUT`・`-XPUT`・`--method=PUT` が抜ける。代わりに、
+    題名や本文に PUT などの語を直に書いたものと、`$(…)` の結果を埋めたもの（値が
+    分からない）は、読むだけでも訊かれる。
+  - **それでも抜ける形がある。訊かれるのを避けるために使わない。** 小文字の
+    `-X put`（`gh` が大文字にして送る）、GraphQL の本文をファイルで渡す形、`-X` の
+    無い POST での更新（`pulls/<番号>` に `-f state=closed` など）。
+  - **push の許可は `git push -u origin HEAD` の 1 つだけ。** `git push:*` では、
+    どの枝にも確認なしで届く。この形でも、main に居れば main に届く（ADR 0151）。
+    `deny` は force push の書き方を並べたもので、`+` は refspec での force。
+  - **`Bash(echo:*)`** は、`/rv` が検査の終了コードを出すのに要る。

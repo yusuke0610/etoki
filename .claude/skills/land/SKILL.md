@@ -74,8 +74,8 @@ git fetch origin main && git branch -r --contains <merge_commit_sha>   # origin/
 1. `merge_commit_sha` の親が、いまの main かを見る（GitHub は遅れて作り直す）。
 
    ```sh
-   sha=$(gh api "repos/yusuke0610/etoki/pulls/<番号>" --jq .merge_commit_sha)
-   gh api "repos/yusuke0610/etoki/commits/$sha" --jq '.parents[].sha'
+   gh api "repos/yusuke0610/etoki/pulls/<番号>" --jq .merge_commit_sha
+   gh api "repos/yusuke0610/etoki/commits/<上の SHA>" --jq '.parents[].sha'   # $(…) で埋めると許可を訊かれる
    ```
 
 2. `gh api -X PATCH "repos/yusuke0610/etoki/pulls/<番号>" -f state=closed` のあと、
