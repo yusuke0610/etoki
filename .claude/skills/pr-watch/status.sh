@@ -8,9 +8,12 @@
 # 使い方: .claude/skills/pr-watch/status.sh [PR 番号...]（省けば開いている PR 全部）
 set -euo pipefail
 
-# REST で引く。クラウドのセッションでは GraphQL が塞がれている。
-nwo="$(gh api 'repos/{owner}/{repo}' --jq .full_name)"
+# 読むリポジトリは決め打ちにする（issues.sh と同じ）。gh の既定（GH_REPO や手元の
+# checkout）から引くと、fork の同じ番号の PR を読み、/issue-to-pr がその緑で etoki の
+# PR の draft を外しうる。
+nwo="yusuke0610/etoki"
 
+# REST で引く。クラウドのセッションでは GraphQL が塞がれている。
 if [ "$#" -gt 0 ]; then
 	prs=("$@")
 else
