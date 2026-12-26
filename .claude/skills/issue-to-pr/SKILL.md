@@ -31,8 +31,9 @@ disable-model-invocation: true
   とおりかを見て、「次の一手」から続ける。どれかが違えば止まる。
 
 入口を通ったら作り、コミット・push・CI の結果のたびに書き直す。書くのは、枝と PR の
-番号、issue から読んだこと（完了条件と、やらないこと）、CI を直した回数、失敗ごとの
-job・落ちたテストかステップ・原因・直し方、次の一手。
+番号、issue から読んだこと（完了条件と、やらないこと）、最後に push か回し直しを
+した時刻、CI を直した回数、失敗ごとの job・落ちたテストかステップ・原因・直し方、
+次の一手。
 
 ## 入口
 
@@ -72,6 +73,7 @@ git status --short
 | ----------------------------------------------------------------------------------------------- | ------------------------------------ |
 | CI の失敗を直して push したのが **3 回**になっても、緑にならない                                | ここ                                 |
 | 同じ失敗（job と、落ちたテストかステップが同じ）が **2 回**続いた。回し直したあとの失敗も入れる | ここ                                 |
+| push か回し直しから **60 分**たっても、CI が終わったと確かめられない                            | ここ                                 |
 | `/rv` で「聞く」に分類したものが出た。`/rv` の打ち切りで指摘が残った                            | `/rv`「指摘の分類」「打ち切り条件」  |
 | 「重い」変更が要ると分かった                                                                    | `CONTRIBUTING.md`「マージ」          |
 | 状態判定か冪等性に触ると分かった                                                                | ルートの `CLAUDE.md`「実装の進め方」 |
@@ -115,7 +117,7 @@ git fetch origin main && git switch --no-track -c <prefix>/<短い説明> origin
   冪等性に当たらないか。
 
 ```sh
-git push -u origin HEAD
+git push -u origin HEAD && date
 gh api -X POST "repos/yusuke0610/etoki/pulls" -F draft=true -f base=main -f head='<枝>' \
   -f title='<題名>' -F body=@tmp/issue-to-pr/<番号>-body.md --jq '"\(.number) \(.html_url)"'
 ```
@@ -126,7 +128,7 @@ gh api -X POST "repos/yusuke0610/etoki/pulls" -F draft=true -f base=main -f head
 ### 5. CI を待つ
 
 ```sh
-sleep 240; .claude/skills/pr-watch/status.sh <PR の番号>   # 背景で回し、決まるまで繰り返す
+sleep 240; date; .claude/skills/pr-watch/status.sh <PR の番号>   # 背景で回し、全部の job が終わるまで繰り返す
 ```
 
 **`head=` が手元の HEAD と同じことを確かめてから、`ci=` を読む。** `ci=` は、必須で
@@ -154,7 +156,7 @@ gh api "repos/yusuke0610/etoki/actions/jobs/<上の id>/logs" >tmp/issue-to-pr/<
 みなす。
 
 ```sh
-gh api -X POST "repos/yusuke0610/etoki/actions/runs/<details_url の runs/ の番号>/rerun-failed-jobs"
+gh api -X POST "repos/yusuke0610/etoki/actions/runs/<details_url の runs/ の番号>/rerun-failed-jobs" && date
 ```
 
 ## 終わる
