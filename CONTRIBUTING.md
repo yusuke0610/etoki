@@ -80,6 +80,14 @@ drift で落ちる（下の「CI」）。
 実行すればスキルが読まれるので、ここに写しても読まれる先は増えず、スキルを
 直した日にここだけが古くなる。
 
+## issue から PR まで任せる
+
+**issue を 1 件渡し、CI が緑の PR まで任せるなら `/issue-to-pr <番号>`。** 人が見る
+のは issue と PR で、途中の push に確認は要らない
+（[ADR 0151](docs/adr/0151-review-at-the-issue-and-the-pr.md)）。着手しない条件、
+途中で止まる条件、直す回数の上限は
+[`.claude/skills/issue-to-pr/SKILL.md`](.claude/skills/issue-to-pr/SKILL.md) が正本。
+
 ## Pull Request を出す
 
 ### タイトル
