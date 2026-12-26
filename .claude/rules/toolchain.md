@@ -62,4 +62,6 @@ paths:
   - **push の許可は `git push -u origin HEAD` の 1 つだけ。** `git push:*` では、
     どの枝にも確認なしで届く。この形でも、main に居れば main に届く（ADR 0151）。
     `deny` は force push の書き方を並べたもので、`+` は refspec での force。
+    push の後ろに別のコマンドをつなぐと、そちらの `-f` に当たって拒否されることが
+    ある（`cut -f1` で起きた）。push は単独で打つ。
   - **`Bash(echo:*)`** は、`/rv` が検査の終了コードを出すのに要る。
