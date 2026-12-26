@@ -175,9 +175,10 @@ gh api -X POST "repos/yusuke0610/etoki/actions/runs/<details_url の runs/ の�
    .claude/skills/pr-watch/status.sh <PR の番号>
    ```
 
-2. flaky なテストを回し直していたら、原因を `/file-issues` で issue に残す。
-3. `/pr-watch`「受け取り口」に渡す内容と、変更の重さを報告する。「軽い」なら
+2. `/pr-watch`「受け取り口」に渡す内容と、変更の重さを報告する。「軽い」なら
    full review は要らないので、`/land` に渡すと書く。
+3. flaky なテストを回し直していたら、原因を `/file-issues` で issue に残す。許可を
+   訊かれるので、報告を先に出す。
 
 ## PR 本文に足すこと
 
