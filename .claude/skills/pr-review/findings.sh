@@ -9,14 +9,17 @@
 set -euo pipefail
 
 pr="${1:?PR 番号を渡す}"
-nwo="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
+# 読むリポジトリは決め打ちにする（/pr-watch の status.sh と同じ）。gh の既定（GH_REPO や
+# 手元の checkout）から引くと、fork の同じ番号の PR を読み、etoki に指摘が残っていても
+# 「未解決スレッド 0 件」と出す。
+nwo="yusuke0610/etoki"
 
 # レビューが来たかどうかを先に出す。指摘 0 件は「指摘が無い」ではなく
 # 「まだ来ていない」でもありうるので、両者を区別できる材料を残す。
 # author.login は bot アカウントの状態次第で null になりうるので、test() に
 # 渡す前に空文字へ正規化する。そうしないと jq が型エラーで落ち、
 # set -euo pipefail によりこの後の処理も止まる（#127）。
-gh pr view "$pr" --json reviews \
+gh pr view "$pr" -R "$nwo" --json reviews \
 	--jq '[.reviews[] | select((.author.login // "") | test("coderabbit"))]
 	      | "CodeRabbit review \(length) 件 / 最新 \(map(.submittedAt) | max // "なし")"'
 
