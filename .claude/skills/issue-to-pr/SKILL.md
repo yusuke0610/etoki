@@ -27,8 +27,10 @@ disable-model-invocation: true
 ここで数える。会話が圧縮されても続けられるようにするため。
 
 - **無ければ**「入口」から始める。
-- **あれば**、いまの枝と、PR（作っていれば）の番号・枝・開いていることが記録の
-  とおりかを見て、「次の一手」から続ける。どれかが違えば止まる。
+- **あれば**、いまの枝と、その枝の PR の番号・開いていることが記録のとおりかを
+  見て、「次の一手」から続ける。PR を作った直後に途切れて番号と push の時刻が
+  無ければ、GitHub から取って書き足し、「CI を待つ」から続ける。ほかのどれかが
+  違えば止まる。
 
 入口を通ったら作り、コミット・push・CI の結果のたびに書き直す。書くのは、枝と PR の
 番号、issue から読んだこと（完了条件と、やらないこと）、最後に push か回し直しを
@@ -119,11 +121,12 @@ git fetch origin main && git switch --no-track -c <prefix>/<短い説明> origin
 ```sh
 git push -u origin HEAD && date
 gh api -X POST "repos/yusuke0610/etoki/pulls" -F draft=true -f base=main -f head='<枝>' \
-  -f title='<題名>' -F body=@tmp/issue-to-pr/<番号>-body.md --jq '"\(.number) \(.html_url)"'
+  -F title=@tmp/issue-to-pr/<番号>-title.txt -F body=@tmp/issue-to-pr/<番号>-body.md --jq '"\(.number) \(.html_url)"'
 ```
 
-本文は `CONTRIBUTING.md`「Pull Request を出す」に、下の「PR 本文に足すこと」を
-加える。
+題名もファイルで渡す。直に書くと、`PUT` や `DELETE` を含む題名で許可を訊かれる。
+ファイルの末尾に改行を入れない（題名に付く）。本文は `CONTRIBUTING.md`「Pull Request
+を出す」に、下の「PR 本文に足すこと」を加える。
 
 ### 5. CI を待つ
 
@@ -163,11 +166,13 @@ gh api -X POST "repos/yusuke0610/etoki/actions/runs/<details_url の runs/ の�
 
 `ci=緑` で、`head=` が手元の HEAD と同じなら終わる。
 
-1. 本文を仕上げ、draft を外す。
+1. 本文を仕上げ、draft を外す。外すまでのあいだの push は防げないので、最後に
+   `head=` と `ci=` を取り直し、変わっていたら報告する。
 
    ```sh
    gh pr edit <PR の番号> -R yusuke0610/etoki --body-file tmp/issue-to-pr/<番号>-body.md
    gh pr ready <PR の番号> -R yusuke0610/etoki
+   .claude/skills/pr-watch/status.sh <PR の番号>
    ```
 
 2. flaky なテストを回し直していたら、原因を `/file-issues` で issue に残す。

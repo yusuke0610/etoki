@@ -78,8 +78,15 @@ git fetch origin main && git branch -r --contains <merge_commit_sha>   # origin/
    gh api "repos/yusuke0610/etoki/commits/<上の SHA>" --jq '.parents[].sha'   # $(…) で埋めると許可を訊かれる
    ```
 
-2. `gh api -X PATCH "repos/yusuke0610/etoki/pulls/<番号>" -f state=closed` のあと、
-   `-f state=open`。**開いたことを必ず確かめる。** 閉じたまま残ると、一覧に出ない。
+2. close と reopen を 1 つのコマンドで続ける。別々に打つと、2 つめの許可が下りない
+   ときに閉じたまま残る。**`open` と出たことを必ず確かめる。** 閉じたまま残ると、
+   一覧に出ない。
+
+   ```sh
+   gh api -X PATCH "repos/yusuke0610/etoki/pulls/<番号>" -f state=closed --jq .state &&
+     gh api -X PATCH "repos/yusuke0610/etoki/pulls/<番号>" -f state=open --jq .state
+   ```
+
 3. reopen より後に始まった check-run が全部終わるまで待つ。それまでは古い緑が見える。
 
 ## Dependabot の PR
