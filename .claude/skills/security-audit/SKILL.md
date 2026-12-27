@@ -54,7 +54,7 @@ worktree の中の `make` は、`flake.nix` か `flake.lock` が元のチェッ�
 ## 2. 前回を読む
 
 ```sh
-gh issue view 64 --json body,comments
+gh issue view 64 -R yusuke0610/etoki --json body,comments
 gh api --paginate repos/yusuke0610/etoki/security-advisories \
   -q '.[] | "\(.ghsa_id) [\(.state)] \(.severity) \(.summary)"'
 ```
@@ -159,10 +159,12 @@ gh api --paginate repos/yusuke0610/etoki/security-advisories \
 
 ## 7. 書く
 
-- **#64 の本文**: 先に今の本文を `tmp/` に控えてから `gh issue edit 64 --body-file`。
-  冒頭の「最終点検」の日付と commit を書き換える。
+- **#64 の本文**: 先に今の本文を `tmp/` に控えてから
+  `gh issue edit 64 -R yusuke0610/etoki --body-file`。冒頭の「最終点検」の日付と
+  commit を書き換える。
 - **#64 のコメント**: 前回のコメントと同じ見出し（測ったもの / 本文に足したもの /
-  本文から外したもの / 確かめて課題にしなかったもの）で `gh issue comment 64`。
+  本文から外したもの / 確かめて課題にしなかったもの）で
+  `gh issue comment 64 -R yusuke0610/etoki`。
 - **advisory の下書き**: `state: draft` の JSON を作って送る。本文の見出しは既存の
   下書きに揃える（概要 / 影響を受ける構成 / 原因 / 影響 / 直し方の候補 / テスト）。
 
